@@ -298,7 +298,7 @@ test('fine-tuned playback speed persists across relaunch and adjusts remaining t
   await expect(screen.getByTestId('player.scrubberScope')).toBeHidden();
 
   await screen.getByTestId('player.speed').tap();
-  await screen.getByRole('button', /Fine-Tune Speed/).tap();
+  await screen.getByTestId('player.speed.custom').tap();
   await delay(500);
   await expect(screen.getByTestId('speed.readout')).toHaveText(/^1×$/);
   await pressSpeedControl(screen.getByTestId('speed.preset.150'));
@@ -318,6 +318,51 @@ test('fine-tuned playback speed persists across relaunch and adjusts remaining t
   await expect(screen.getByTestId('player.playPause')).toHaveAccessibleName('Pause playback');
   await screen.getByTestId('player.playPause').tap();
   await expect(screen.getByTestId('player.speed')).toContainText(/1[.,]55/);
+});
+
+test('dragging the fine-tune speed slider thumb updates and persists the rate', async ({ device, screen }) => {
+  await device.openApp(bundle, { relaunch: true, launchArguments: [...fixture, '-e2e-reset-fixture'] });
+  await openListeningBookPaused(screen);
+
+  await screen.getByTestId('player.speed').tap();
+  await screen.getByTestId('player.speed.custom').tap();
+  await delay(500);
+  await expect(screen.getByTestId('speed.readout')).toHaveText(/^1×$/);
+
+  const slider = screen.getByTestId('speed.slider');
+  const box = await slider.boundingBox();
+  if (!box) throw new Error('Speed slider has no bounds');
+
+  // At 1.0x within 0.5...3.0, progress = (1.0 - 0.5) / (3.0 - 0.5) = 0.2.
+  const thumbSize = 24;
+  const inset = thumbSize / 2;
+  const span = box.width - thumbSize;
+  const thumbX = box.x + inset + 0.2 * span;
+  const thumbY = box.y + box.height / 2;
+
+  const client = createAgentDeviceClient({ session: NATIVE_WORKER_SESSION });
+  await client.interactions.pan({
+    x: thumbX,
+    y: thumbY,
+    dx: Math.round(span * 0.35),
+    dy: 0,
+    durationMs: 400,
+  });
+
+  const readout = screen.getByTestId('speed.readout');
+  await expect(readout).not.toHaveText(/^1×$/);
+  const persistedRate = (await readout.textContent())?.trim();
+  if (!persistedRate || /^1×$/.test(persistedRate)) {
+    throw new Error(`Expected updated speed readout, got ${JSON.stringify(persistedRate)}`);
+  }
+
+  await pressSpeedControl(screen.getByRole('button', 'Done'));
+  await device.openApp(bundle, { relaunch: true, launchArguments: fixture });
+  await openListeningBookPaused(screen);
+  await screen.getByTestId('player.speed').tap();
+  await screen.getByTestId('player.speed.custom').tap();
+  await delay(500);
+  await expect(screen.getByTestId('speed.readout')).toHaveText(persistedRate);
 });
 
 test('single-file chaptered book toggles scrubber between full book and current chapter', {

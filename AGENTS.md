@@ -136,7 +136,7 @@ These rules apply to iOS and Android alike:
 
 iOS specifics:
 
-- Before a release build, run the native E2E suite (`e2e/`) and the retained Swift tests serially. Suites share process-wide state (the `Audiobooks` folder, `MPNowPlayingInfoCenter`), so the shared scheme marks both test targets non-parallelizable.
+- Before a release build, run the native E2E suite (`e2e/`) and the retained Swift tests serially. Suites share process-wide state (the `Audiobooks` folder, `MPNowPlayingInfoCenter`), so the shared scheme marks all three test targets non-parallelizable.
 - StoreKit tests load the `Products.storekit` copy bundled in the app, because Xcode Cloud test runs can't read the repository copy.
 - The `PagelessStoreKitSetup` test bundle runs first in the scheme and only loads that configuration into storekitd, so the `PagelessTests` host launches into the local StoreKit environment. `docs/ios/purchases.md` → Local StoreKit testing has the reason.
 - In-memory test containers pass `cloudKitDatabase: .none` to `ModelConfiguration`. The default picks up the app's CloudKit entitlement and fails validation. The one intentional CloudKit validation is `SchemaCompatibilityTests`, on a file-backed temp store.

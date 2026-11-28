@@ -89,7 +89,10 @@ struct EqualizerSheet: View {
                 value: equalizer.preampDB,
                 range: EqualizerConfiguration.preampRange,
                 step: 1,
-                onChange: { equalizer.setPreamp($0) }
+                onChange: {
+                    guard equalizer.isEnabled else { return }
+                    equalizer.setPreamp($0)
+                }
             )
             .accessibilityLabel("Volume Boost")
             .accessibilityValue("+\(Int(equalizer.preampDB)) dB")
@@ -204,9 +207,12 @@ struct EqualizerSheet: View {
                 value: gain,
                 range: EqualizerConfiguration.bandRange,
                 step: 1,
-                onChange: { equalizer.setBandGain(band, dB: $0) }
+                onChange: {
+                    guard equalizer.isEnabled else { return }
+                    equalizer.setBandGain(band, dB: $0)
+                }
             )
-            .frame(width: 40, height: 180)
+            .frame(width: 44, height: 180)
             .accessibilityLabel("\(band.shortLabel) Hz band")
             .accessibilityValue("\(gainLabel(gain)) dB")
 
@@ -253,8 +259,13 @@ private struct EqualizerHorizontalSlider: View {
     let step: Double
     let onChange: (Double) -> Void
 
+    @GestureState private var isDragging = false
+    @State private var dragStartValue: Double?
+    @State private var coordinateSpaceID = UUID()
+
     private let trackHeight: CGFloat = 6
     private let thumbSize: CGFloat = 24
+    private let hitTargetSize: CGFloat = 44
 
     var body: some View {
         GeometryReader { geo in
@@ -273,42 +284,69 @@ private struct EqualizerHorizontalSlider: View {
                     .fill(Color.primary.opacity(0.7))
                     .frame(width: max(thumbX, trackHeight), height: trackHeight)
 
-                Circle()
-                    .fill(Color.white)
+                Color.clear
+                    .frame(width: hitTargetSize, height: hitTargetSize)
+                    .contentShape(Rectangle())
                     .overlay(
-                        Circle().strokeBorder(Color.primary.opacity(0.12), lineWidth: 0.5)
+                        Circle()
+                            .fill(Color.white)
+                            .overlay(
+                                Circle().strokeBorder(Color.primary.opacity(0.12), lineWidth: 0.5)
+                            )
+                            .frame(width: thumbSize, height: thumbSize)
+                            .shadow(color: .black.opacity(0.2), radius: 3, y: 1.5)
                     )
-                    .frame(width: thumbSize, height: thumbSize)
-                    .shadow(color: .black.opacity(0.2), radius: 3, y: 1.5)
                     .position(x: thumbX, y: geo.size.height / 2)
+                    .highPriorityGesture(
+                        DragGesture(minimumDistance: 0, coordinateSpace: .named(coordinateSpaceID))
+                            .updating($isDragging) { _, state, _ in
+                                state = true
+                            }
+                            .onChanged { drag in
+                                let start = dragStartValue ?? value
+                                if dragStartValue == nil {
+                                    dragStartValue = start
+                                }
+                                let delta = Double(drag.translation.width / span) * rangeSpan
+                                let clamped = snappedValue(start + delta)
+                                if clamped != value {
+                                    onChange(clamped)
+                                }
+                            }
+                    )
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .contentShape(Rectangle())
-            .gesture(
-                DragGesture(minimumDistance: 0)
-                    .onChanged { drag in
-                        let fraction = min(max(Double((drag.location.x - inset) / span), 0), 1)
-                        let raw = range.lowerBound + fraction * rangeSpan
-                        let snapped = (raw / step).rounded() * step
-                        let clamped = min(max(snapped, range.lowerBound), range.upperBound)
-                        if clamped != value {
-                            onChange(clamped)
-                        }
-                    }
-            )
+            .coordinateSpace(name: coordinateSpaceID)
         }
-        .frame(height: 36)
-        .accessibilityElement()
-        .accessibilityAdjustableAction { direction in
-            switch direction {
-            case .increment:
-                onChange(min(range.upperBound, value + step))
-            case .decrement:
-                onChange(max(range.lowerBound, value - step))
-            @unknown default:
-                break
+        .frame(height: hitTargetSize)
+        .onChange(of: isDragging) { wasDragging, nowDragging in
+            if wasDragging && !nowDragging {
+                dragStartValue = nil
             }
         }
+        .onDisappear {
+            dragStartValue = nil
+        }
+        .accessibilityElement()
+        .accessibilityAdjustableAction { direction in
+            let next: Double
+            switch direction {
+            case .increment:
+                next = snappedValue(value + step)
+            case .decrement:
+                next = snappedValue(value - step)
+            @unknown default:
+                return
+            }
+            if next != value {
+                onChange(next)
+            }
+        }
+    }
+
+    private func snappedValue(_ raw: Double) -> Double {
+        let snapped = (raw / step).rounded() * step
+        return min(max(snapped, range.lowerBound), range.upperBound)
     }
 }
 
@@ -319,8 +357,13 @@ private struct EqualizerVerticalSlider: View {
     let step: Double
     let onChange: (Double) -> Void
 
+    @GestureState private var isDragging = false
+    @State private var dragStartValue: Double?
+    @State private var coordinateSpaceID = UUID()
+
     private let trackWidth: CGFloat = 6
     private let thumbSize: CGFloat = 22
+    private let hitTargetSize: CGFloat = 44
 
     var body: some View {
         GeometryReader { geo in
@@ -341,40 +384,68 @@ private struct EqualizerVerticalSlider: View {
                     .fill(Color.primary.opacity(0.7))
                     .frame(width: trackWidth, height: fillHeight)
 
-                Circle()
-                    .fill(Color.white)
+                Color.clear
+                    .frame(width: hitTargetSize, height: hitTargetSize)
+                    .contentShape(Rectangle())
                     .overlay(
-                        Circle().strokeBorder(Color.primary.opacity(0.12), lineWidth: 0.5)
+                        Circle()
+                            .fill(Color.white)
+                            .overlay(
+                                Circle().strokeBorder(Color.primary.opacity(0.12), lineWidth: 0.5)
+                            )
+                            .frame(width: thumbSize, height: thumbSize)
+                            .shadow(color: .black.opacity(0.2), radius: 3, y: 1.5)
                     )
-                    .frame(width: thumbSize, height: thumbSize)
-                    .shadow(color: .black.opacity(0.2), radius: 3, y: 1.5)
                     .position(x: geo.size.width / 2, y: thumbY)
+                    .highPriorityGesture(
+                        DragGesture(minimumDistance: 0, coordinateSpace: .named(coordinateSpaceID))
+                            .updating($isDragging) { _, state, _ in
+                                state = true
+                            }
+                            .onChanged { drag in
+                                let start = dragStartValue ?? value
+                                if dragStartValue == nil {
+                                    dragStartValue = start
+                                }
+                                // Dragging up (negative height) increases gain.
+                                let delta = Double(-drag.translation.height / span) * rangeSpan
+                                let clamped = snappedValue(start + delta)
+                                if clamped != value {
+                                    onChange(clamped)
+                                }
+                            }
+                    )
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .contentShape(Rectangle())
-            .gesture(
-                DragGesture(minimumDistance: 0)
-                    .onChanged { drag in
-                        let fraction = min(max(Double((geo.size.height - inset - drag.location.y) / span), 0), 1)
-                        let raw = range.lowerBound + fraction * rangeSpan
-                        let snapped = (raw / step).rounded() * step
-                        let clamped = min(max(snapped, range.lowerBound), range.upperBound)
-                        if clamped != value {
-                            onChange(clamped)
-                        }
-                    }
-            )
+            .coordinateSpace(name: coordinateSpaceID)
+        }
+        .onChange(of: isDragging) { wasDragging, nowDragging in
+            if wasDragging && !nowDragging {
+                dragStartValue = nil
+            }
+        }
+        .onDisappear {
+            dragStartValue = nil
         }
         .accessibilityElement()
         .accessibilityAdjustableAction { direction in
+            let next: Double
             switch direction {
             case .increment:
-                onChange(min(range.upperBound, value + step))
+                next = snappedValue(value + step)
             case .decrement:
-                onChange(max(range.lowerBound, value - step))
+                next = snappedValue(value - step)
             @unknown default:
-                break
+                return
+            }
+            if next != value {
+                onChange(next)
             }
         }
+    }
+
+    private func snappedValue(_ raw: Double) -> Double {
+        let snapped = (raw / step).rounded() * step
+        return min(max(snapped, range.lowerBound), range.upperBound)
     }
 }
