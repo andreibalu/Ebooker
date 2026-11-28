@@ -2,6 +2,8 @@ import { expect } from 'e2e';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { test, tapVisibleCenter } from './native-actions.js';
 import { bundle, iosMajorVersion } from '../support/simulator.js';
+import { startFakeAudiobookshelf } from '../support/fake-audiobookshelf.js';
+import { openConnectSheet, signIn } from '../support/abs-signin.js';
 
 const fixture = ['-e2e-fixture', '-onboardingComplete', 'YES', '-startOnFreeBooks', 'NO',
   '-shelvesSource', 'librivox', '-e2e-fake-recap', 'The traveller reached the harbour.',
@@ -149,6 +151,47 @@ test('welcome-back card: a streaming free book shows it too', async ({ app, devi
   await expect(screen.getByTestId('welcomeBack.moment')).toBeHidden();
   await expect(screen.getByTestId('welcomeBack.text')).toBeHidden();
   await app.screenshot('welcome-back-streaming-book');
+});
+
+// A streaming-only Audiobookshelf book can't resume without its server, so the card hides while
+// the detail view is offline. The fixture is offline unless -e2e-online is passed, and "online"
+// also needs a reachable server: the detail view's own item fetch decides, so this signs in to the
+// fake server first. Neither launch taps Resume (the track URL points at the refusing port 9).
+test('welcome-back card: a streaming server book hides it offline and shows it online', async ({ app, device, screen, nativeKeyboard }) => {
+  const server = await startFakeAudiobookshelf();
+  try {
+    const base = ['-e2e-fixture', '-onboardingComplete', 'YES', '-startOnFreeBooks', 'NO',
+      '-shelvesSource', 'librivox', '-e2e-welcome-days', '5', '-e2e-welcome-server-book'];
+    const openServerBook = async () => {
+      await screen.getByTestId('libraryTab').tap();
+      await screen.scrollUntilVisible(screen.getByTestId('book.card.E2E-Server-Book'));
+      await screen.getByTestId('book.card.E2E-Server-Book').tap();
+      await expect(screen.getByTestId('book.play')).toBeVisible();
+    };
+    // Sign in to the fake server; the login lives in the Keychain across the relaunches below.
+    await device.openApp(bundle, { relaunch: true, launchArguments: [...base, '-e2e-online', '-e2e-reset-fixture'] });
+    await openConnectSheet(screen);
+    await signIn(screen, nativeKeyboard, server.serverURL);
+    await expect(screen.getByTestId('abs.browse')).toBeVisible({ timeout: 30_000 });
+
+    // Offline (no -e2e-online): hidden from the first frame, with the detail itself loaded.
+    await device.openApp(bundle, { relaunch: true, launchArguments: base });
+    await openServerBook();
+    await expect(screen.getByTestId('welcomeBack.card')).toBeHidden();
+    await app.screenshot('welcome-back-server-book-offline');
+
+    // Online and signed in: the detail's item fetch reaches the server, and the card shows.
+    server.requests.length = 0;
+    await device.openApp(bundle, { relaunch: true, launchArguments: [...base, '-e2e-online'] });
+    await openServerBook();
+    await expect.poll(() => server.requests.some((request) => request.startsWith('GET /api/items/abs-hobbit')),
+      { timeout: 30_000 }).toBe(true);
+    await expect(screen.getByTestId('welcomeBack.card')).toBeVisible();
+    await expect(screen.getByTestId('welcomeBack.elapsed')).toHaveText('You last listened 5 days ago');
+    // The fetch answered before this point, so a late "offline" verdict would have hidden it by now.
+    await expect(screen.getByTestId('welcomeBack.card')).toBeVisible();
+    await app.screenshot('welcome-back-server-book-online');
+  } finally { await server.close(); }
 });
 
 test('welcome-back card: Resume applies the On Resume rewind', async ({ app, device, screen }) => {

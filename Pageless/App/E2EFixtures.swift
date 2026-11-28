@@ -283,6 +283,31 @@ enum E2EFixtures {
             streaming.progressTime = 200
             streaming.progressUpdatedAt = streaming.lastPlayedAt
         }
+        // A streaming Audiobookshelf book (no files here) left 200 s in, aged like the listening
+        // book. Its item id is the fake server's `abs-hobbit`, so a signed-in launch can fetch it and
+        // a launch without a connection can't. Don't combine with `-e2e-moment-search`, which seeds
+        // another `E2E Server Book`.
+        if ProcessInfo.processInfo.arguments.contains("-e2e-welcome-server-book") {
+            let days = argument("-e2e-welcome-days").flatMap(Double.init) ?? 5
+            let server = Audiobook(title: "E2E Server Book", author: "Fixture Author",
+                                   folderName: "E2E-Server-Book", totalDuration: 300)
+            server.isDownloaded = false
+            server.absItemID = "abs-hobbit"
+            context.insert(server)
+            let serverTrack = AudioTrack(title: "E2E Server Chapter", originalFileName: "server.mp3",
+                                         storedFileName: "server.mp3", orderIndex: 0, duration: 300,
+                                         audiobook: server)
+            // Port 9 (discard) refuses connections, so a stray Resume fails fast.
+            serverTrack.remoteURLString = "http://127.0.0.1:9/api/items/abs-hobbit/file/1"
+            context.insert(serverTrack)
+            server.tracks.append(serverTrack)
+            server.lastPlayedAt = Date.now.addingTimeInterval(-days * 86_400)
+            server.currentTrackIndex = 0
+            server.currentTime = 200
+            server.progressTrackIndex = 0
+            server.progressTime = 200
+            server.progressUpdatedAt = server.lastPlayedAt
+        }
         if ProcessInfo.processInfo.arguments.contains("-e2e-moment-search") {
             let orphan = Audiobook(title: "E2E Missing Audio", author: "Fixture Author",
                                    folderName: "E2E-Missing-Audio", totalDuration: 300)

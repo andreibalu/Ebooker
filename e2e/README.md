@@ -73,6 +73,7 @@ DEBUG-only launch hooks:
 | `-e2e-moment-analysis declined` | Every smart-save analysis declines, on any iOS, for the fallback name and notice. Turns smart save on like the transcript hook. |
 | `-e2e-welcome-days <n>` | On initial fixture seeding, sets the listening book's last-played date n days ago and saved/current progress to 200 seconds. |
 | `-e2e-welcome-streaming` | On initial seeding, adds `E2E Streaming Book`: a free LibriVox book kept as a stream (no files here, two chapters at unreachable 127.0.0.1:9 URLs), saved 200 s in and last played five days ago (or `-e2e-welcome-days <n>` days). It shows the universal welcome-back card on a streaming book without touching a network or `E2E Server Book`. |
+| `-e2e-welcome-server-book` | On initial seeding, adds `E2E Server Book`: a streaming Audiobookshelf book (no files here, item id `abs-hobbit` from the fake server, track at unreachable 127.0.0.1:9), saved 200 s in and last played five days ago (or `-e2e-welcome-days <n>` days). Signed in to the fake server it is online; without a connection it is offline. Don't combine with `-e2e-moment-search`, which seeds another `E2E Server Book`. |
 | `-e2e-persisted-recap <text>` | With welcome-days seeding, stores a matching recap at the saved position. |
 | `-e2e-persisted-recap-anchor <seconds>` | Anchors that recap at this position instead (saved progress is 200 s). |
 | `-e2e-abs-legacy-progress` | Clears each Audiobookshelf book's local progress write timestamp, as saved by builds before it existed. |
