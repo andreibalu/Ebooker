@@ -89,10 +89,8 @@ struct EqualizerSheet: View {
                 value: equalizer.preampDB,
                 range: EqualizerConfiguration.preampRange,
                 step: 1,
-                onChange: {
-                    guard equalizer.isEnabled else { return }
-                    equalizer.setPreamp($0)
-                }
+                // Volume Boost stays adjustable with the EQ off; the tap applies it once EQ is on.
+                onChange: { equalizer.setPreamp($0) }
             )
             .accessibilityLabel("Volume Boost")
             .accessibilityValue("+\(Int(equalizer.preampDB)) dB")
