@@ -100,3 +100,20 @@ Adopted after the decision review: Opus 5.5 `high` is the review of record, with
 ## Layer notes
 
 (Each implementer adds a section below.)
+
+### Core
+
+Public API: `SleepTimerSettingsKey`, `SleepTimerRewindOption` (`defaultOption` = 30 s), `SleepTimerDurationScale` (`clamped` also snaps values above 30 to the nearest 5 min) in `Models/PlaybackSettings.swift`; `SleepFadePolicy` and `SleepTimerExtension` in `Services/SleepFadePolicy.swift`; `SleepTimerShakeDetecting`, `ShakePeakDetector` and `CoreMotionShakeDetector` in `Services/SleepTimerShakeDetector.swift`. On `AudioPlayerManager`: `setSleepTimer(seconds:)`, `extendSleepTimer(by:)`, `sleepTimerShakeSettingChanged()`, and `init(loadPreparation:shakeDetector:)` for injection.
+
+Gaps decided here:
+
+- **Load restore.** `load()` restores full volume at commit only when no fade is under way. A file boundary inside the window (a chapter spanning files, a natural track end) keeps fading instead of jumping to full for one tick. The load's own autoplay calls `play(reconcileABS: false, restartsSleepFade: false)`, so a track change inside the window doesn't count as the user's Play and doesn't push the end.
+- **Chapter fade and Play.** Play inside a chapter fade restores 1.0, but the chapter stepper takes the level back down on its next tick. The boundary can't move, so only minute timers restart the fade.
+- **Chapter window.** It is re-measured at arm and on every boundary refresh while no fade is running, and when the boundary itself changes. A refresh in the middle of a fade for the same boundary (a track commit or a chapter rebuild) keeps the window.
+- **Chapter expiry** pauses and clears without restoring volume, like minute expiry. It resets the interruption controller and opens the shake grace unless the book finished.
+- **Grace shake and the minute-timer stepper.** A shake in the grace arms the 10-min timer, then calls `play()`. Neither the grace arm, a shake extend nor a shake convert writes `lastSleepTimerSeconds`. Only `setSleepTimer` writes it, for the user's own choice.
+- **The DEBUG override** applies to `extendSleepTimer(by:)` only, not to shakes, which are physical-device-only.
+- **Persisting the cross-track rewind.** It relies on the load commit's existing `pauseCurrentItemWithoutInvalidatingLoad()`, which persists with `force` and reports ABS. `navigate` gained `breakStart:` and `completion:`, and the completion ends the background task. The same-track path persists and reports explicitly after its seek.
+- **Invalid seconds.** `setSleepTimer` treats 0, a negative value other than -1, NaN and infinity as Off, and writes no last-used value for them.
+- **No `-e2e-sleep-timer-rewind-seconds` hook.** E2E can set the rewind through the launch-argument domain (`-sleepTimerRewindSeconds 15`) or the sheet's picker, and can seed a start position of at least the rewind plus the compressed timer.
+- **Not unit-tested,** because decision 11 doesn't list them: the manager's shake wiring (start/stop, grace, convert) and the fade stepper's timing. They need a physical iPhone or E2E.
