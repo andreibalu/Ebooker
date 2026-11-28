@@ -166,8 +166,9 @@ test('the chapter list marks the current chapter and jumps to another', async ({
 test('an imported M4B shows its embedded chapters and plays from the chosen one', {
   timeout: 300_000,
 }, async ({ device, screen }) => {
-  // A reset launch empties the fixture folder, so the file goes in after it.
+  // A reset launch empties the fixture folder, so wait for launch to finish before copying the file.
   await device.openApp(bundle, { relaunch: true, launchArguments: [...fixture, '-e2e-reset-fixture'] });
+  await expect(screen.getByTestId('importButton')).toBeVisible();
   const m4b = fileURLToPath(new URL('../../PagelessTests/Fixtures/chaptered.m4b', import.meta.url));
   copyFileSync(m4b, join(appDataPath(), 'Library', 'Application Support', 'E2EFixtures', 'chaptered.m4b'));
   await device.openApp(bundle, { relaunch: true, launchArguments: [...fixture, '-e2e-import', '-e2e-import-file', 'chaptered.m4b'] });
@@ -199,6 +200,7 @@ async function saveChapterSleepEvidence(name: string) {
 
 async function openChapteredSleepBook(device: { openApp: (bundle: string, options: { relaunch: boolean; launchArguments: string[] }) => Promise<unknown> }, screen: Screen) {
   await device.openApp(bundle, { relaunch: true, launchArguments: [...fixture, '-e2e-reset-fixture'] });
+  await expect(screen.getByTestId('importButton')).toBeVisible();
   copyFileSync(fileURLToPath(new URL('../../PagelessTests/Fixtures/chaptered.m4b', import.meta.url)),
     join(appDataPath(), 'Library', 'Application Support', 'E2EFixtures', 'chaptered.m4b'));
   await device.openApp(bundle, { relaunch: true, launchArguments: [...fixture, '-e2e-import', '-e2e-import-file', 'chaptered.m4b', '-skipForwardSeconds', '2'] });

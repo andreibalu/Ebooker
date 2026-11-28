@@ -580,7 +580,10 @@ test('ABS storage controls keep downloads on disconnect and remove all audio wit
     await tapVisibleCenter(screen.getByTestId('abs.settings.removeDownloads'));
     await expect(screen.getByText('Your books, progress, moments, and EQ stay in Unpaged. Audio will stream from your server.')).toBeVisible();
     // The dialog presents as a popover with no Cancel button; tapping outside it cancels.
-    await tapVisibleCenter(screen.getByTestId('abs.settings.downloadSize'));
+    const dismissRegion = screen.getByTestId('PopoverDismissRegion');
+    const dismissBox = await dismissRegion.boundingBox();
+    if (!dismissBox) throw new Error('Confirmation popover dismiss region has no bounds');
+    await dismissRegion.tap({ position: { x: dismissBox.width / 2, y: 80 } });
     await expect(screen.getByTestId('abs.settings.removeDownloads.confirm')).toBeHidden();
     await expect(screen.getByTestId('abs.settings.removeDownloads')).toBeEnabled();
     await tapVisibleCenter(screen.getByTestId('abs.settings.removeDownloads'));
