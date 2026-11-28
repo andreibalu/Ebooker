@@ -82,6 +82,7 @@ test('reading activity opens aggregate stats from saved reading sessions', async
   await screen.getByTestId('readingActivity').tap();
   await expect(screen.getByText('Reading').first()).toBeVisible();
   await expect(screen.getByText(/listening across 1 session and 1 day/).first()).toContainText('42m');
+  await screen.scrollUntilVisible(screen.getByText('with Author.').first());
   await expect(screen.getByText('with Author.').first()).toBeVisible();
 });
 
