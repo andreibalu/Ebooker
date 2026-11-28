@@ -129,3 +129,17 @@ Gaps decided here:
 - **Last used formatting.** Added `PlayerQuickActionDisplay.lastUsedSleepTimerTitle(seconds:)`, returning `"Last used: End of chapter"` for `-1`, `"Last used: <N> min"` for finite positive values, and `nil` otherwise (hiding the chip). The UI never writes `lastSleepTimerSeconds`.
 - **Rewind picker layout.** Uses a `Menu` (`player.sleep.rewind`) over `SleepTimerRewindOption.allCases` with `ViewThatFits(in: .horizontal)` so the title/caption and selected value stack cleanly without squeezing at 320 pt or accessibility text sizes.
 - **Accessibility & Dynamic Type.** Preset buttons explicitly set `.accessibilityLabel(option.title)` so existing E2E queries (`getByRole('button', '15 minutes')`) keep matching. Fixed-geometry rows (header, active timer eyebrow/actions, 2-column preset grid, custom stepper) cap Dynamic Type to `.accessibility1` / `.accessibility2`, and all custom-card buttons use `.buttonStyle(.plain)` or `TactileScaleButtonStyle` to stay clean with Button Shapes.
+
+### E2E & Docs
+
+Files: `Pageless/App/E2EFixtures.swift`, `e2e/tests/player.e2e.ts`, `e2e/README.md`, `e2e/COVERAGE.md`, `docs/ios/playback.md`, `support.md`, `privacy-policy.md`.
+
+Gaps decided here:
+
+- **No new DEBUG hook.** The expiry-rewind test uses the shipping 30 s default (key unset after reset) with `-e2e-sleep-timer-seconds 4`. It skips to about 02:00 with `-skipForwardSeconds 60`, reads the scrubber before Play, measures wall-clock time to the expiry pause, and asserts the paused position is `before + played − 30` within ±1 s at each bound. A relaunch then shows the rewound position was saved.
+- **Extend test** runs under `-e2e-sleep-timer-seconds 600`, so +5 min adds 600 s: the sheet's `player.sleep.remaining` moves from about 10:00 to about 20:00, well clear of the 1 s countdown tick.
+- **Last used** is checked across a relaunch, so the chip proves the stored key, not view state. The custom test checks that a reset run shows no chip (decision 8's reset).
+- **Existing minute and chapter tests** needed no change: a preset and End of chapter dismiss the sheet, and the presets keep their accessibility labels.
+- **Docs.** `support.md` keeps the End-of-chapter FAQ and adds a "How does the sleep timer work?" answer. `privacy-policy.md` adds a bullet to "What stays on your device". The "Last updated" dates were left alone, as recent edits did. The orchestrator updates the Gists.
+- **Reset race fixed in the test helper.** `waitForResetLaunch` waits for the seeded library after a reset launch, before the test copies `chaptered.m4b` in and relaunches. Without it, the chapter-sleep tests failed every time on this branch right after the M4B import test, with "Already in Library": the store kept the previous test's row and no reseed happened. They passed on `main` in the same order once, so the race is timing-dependent; the branch's launch path may be slower, but that isn't measured.
+- **Results** (final run, revision in the PR evidence): `player.e2e.ts` 19 of 20, with the known `fine-tuned playback speed…` watchdog flake; `accessibility-layout.e2e.ts` 6 of 6.
