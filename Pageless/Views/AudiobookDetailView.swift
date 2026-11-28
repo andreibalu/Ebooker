@@ -104,7 +104,9 @@ struct AudiobookDetailView: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 24) {
-                WelcomeBackRecapCard(audiobook: audiobook, openPlayer: openPlayer)
+                WelcomeBackRecapCard(audiobook: audiobook,
+                                     isOffline: isABSOffline || !NetworkMonitor.shared.isConnected,
+                                     openPlayer: openPlayer)
                 header
                 if audiobook.isAudiobookshelfBook {
                     ABSDownloadControls(book: audiobook, isOffline: isABSOffline || !NetworkMonitor.shared.isConnected)
