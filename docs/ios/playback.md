@@ -47,6 +47,8 @@ Progress math in `Audiobook` compares `orderIndex` with the positional index int
 
 `SleepTimerSheet` arms it from the player's `player.sleep` quick action. `setSleepTimer(seconds:)` takes any finite positive seconds (presets, Custom… and Last used), `SleepTimerOption.endOfChapter` (the `-1` sentinel) or nil for Off; 0, other negatives, NaN and infinity count as Off. `SleepTimerOption` is only the preset list, and `SleepTimerDurationScale` (`Models/PlaybackSettings.swift`) owns the custom range and step sizes.
 
+`SleepTimerSheet` has no `NavigationStack` toolbar (a plain header with the navigation bar hidden), because a system toolbar node covers controls during iOS 27 E2E hit-testing. Custom… is a −/+ stepper, not a `Slider`, for the same E2E watchdog reason as the speed and EQ sliders. Preset buttons keep `SleepTimerOption.title` as their accessibility label, which E2E taps by.
+
 ### End of chapter
 
 - End of chapter sets `AVPlayerItem.forwardPlaybackEndTime` from the chapter list, and the end notification is handled before the normal track advance.
