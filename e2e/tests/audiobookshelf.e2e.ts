@@ -5,7 +5,7 @@ import { appDataPath, bundle, terminate, writeAppBool } from '../support/simulat
 import { existsSync, readFileSync, readdirSync, rmSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import {
-  ABS_API_KEY, ABS_PASSWORD, ABS_USERNAME, startFakeAudiobookshelf, type FakeAudiobookshelf,
+  ABS_API_KEY, startFakeAudiobookshelf, type FakeAudiobookshelf,
 } from '../support/fake-audiobookshelf.js';
 
 // `-e2e-online` lets NetworkMonitor report a connection; the fixture is offline by default.

@@ -43,7 +43,7 @@ Names come from `NLTagger` person names. Its name model is a downloadable langua
 
 ## Welcome-back recaps
 
-The AI layer of the welcome-back card (`playback.md` → Welcome-back card). The card itself shows for every listener; a recap is added inside it only when everything holds: iOS 26, the local-AI gate (`useLocalAIFeatures`), Plus, model availability, the default-on `AISettingsKey.welcomeBackRecaps` setting, and downloaded audio, because the recap transcribes local files. The E2E hooks bypass these gates, as before. Settings → Playback → Welcome-back cards turns the whole card off; recaps off or unavailable leaves the card in place without a recap.
+The AI layer of the welcome-back card (`playback.md` → Welcome-back card). The card itself shows for every listener; a recap is added inside it only when everything holds: iOS 26, the local-AI gate (`useLocalAIFeatures`), Plus, model availability, the default-on `AISettingsKey.welcomeBackRecaps` setting, and downloaded audio, because the recap transcribes local files. The E2E hooks bypass only the local-AI setting and Plus, and `-e2e-fake-recap` also skips model availability; iOS 26, the recap setting and downloaded audio still apply. Settings → Playback → Welcome-back cards turns the whole card off; recaps off or unavailable leaves the card in place without a recap.
 
 - Passive: a failed or declined generation removes only the loading row and leaves the rest of the card. It never asks for speech permission.
 - A recap replaces the "Where you left off" headline and adds the text row; without one neither appears. While generating, the card shows its loading row beside the position and moment.

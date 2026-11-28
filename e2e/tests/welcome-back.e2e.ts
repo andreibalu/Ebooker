@@ -188,7 +188,9 @@ test('welcome-back card: a streaming server book hides it offline and shows it o
       { timeout: 30_000 }).toBe(true);
     await expect(screen.getByTestId('welcomeBack.card')).toBeVisible();
     await expect(screen.getByTestId('welcomeBack.elapsed')).toHaveText('You last listened 5 days ago');
-    // The fetch answered before this point, so a late "offline" verdict would have hidden it by now.
+    // The server logs a request before answering, so give the app time to handle the response:
+    // a fetch that resolved as offline (failure or cached answer) would hide the card meanwhile.
+    await new Promise((resolve) => setTimeout(resolve, 3_000));
     await expect(screen.getByTestId('welcomeBack.card')).toBeVisible();
     await app.screenshot('welcome-back-server-book-online');
   } finally { await server.close(); }
