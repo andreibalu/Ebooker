@@ -128,13 +128,17 @@ export function screenColor(point: { x: number; y: number }): { r: number; g: nu
     const y = Math.round(point.y * scale);
     const row = rawHeight < 0 ? y : rawHeight - 1 - y;
     const pixel = bmp.readUInt32LE(bmp.readUInt32LE(10) + (row * width + x) * 4);
-    const channel = (maskOffset: number): number => {
-      const mask = bmp.readUInt32LE(maskOffset);
+    const isBitfields = bmp.readUInt32LE(30) === 3;
+    const masks = isBitfields
+      ? { r: bmp.readUInt32LE(54), g: bmp.readUInt32LE(58), b: bmp.readUInt32LE(62) }
+      : { r: 0x00ff0000, g: 0x0000ff00, b: 0x000000ff };
+    const channel = (mask: number): number => {
+      if (mask === 0) throw new Error('Invalid BMP color mask: 0');
       let shift = 0;
       while (((mask >>> shift) & 1) === 0) shift += 1;
       return (pixel & mask) >>> shift;
     };
-    return { r: channel(54), g: channel(58), b: channel(62) };
+    return { r: channel(masks.r), g: channel(masks.g), b: channel(masks.b) };
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }

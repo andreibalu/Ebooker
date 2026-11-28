@@ -231,8 +231,15 @@ private struct SpeedSlider: View {
     let onChange: (Double) -> Void
     let onCommit: (Double) -> Void
 
+    @GestureState private var isDragging = false
+    @State private var dragStartValue: Double?
+    @State private var latestDragValue: Double?
+    @State private var coordinateSpaceID = UUID()
+
     private let trackHeight: CGFloat = 6
     private let thumbSize: CGFloat = 24
+    private let hitTargetSize: CGFloat = 44
+    private let accessibilityStep: Double = 0.25
 
     var body: some View {
         GeometryReader { geo in
@@ -251,44 +258,74 @@ private struct SpeedSlider: View {
                     .fill(Color.amber)
                     .frame(width: max(thumbX, trackHeight), height: trackHeight)
 
-                Circle()
-                    .fill(Color.white)
+                Color.clear
+                    .frame(width: hitTargetSize, height: hitTargetSize)
+                    .contentShape(Rectangle())
                     .overlay(
-                        Circle().strokeBorder(Color.primary.opacity(0.12), lineWidth: 0.5)
+                        Circle()
+                            .fill(Color.white)
+                            .overlay(
+                                Circle().strokeBorder(Color.primary.opacity(0.12), lineWidth: 0.5)
+                            )
+                            .frame(width: thumbSize, height: thumbSize)
+                            .shadow(color: .black.opacity(0.2), radius: 3, y: 1.5)
                     )
-                    .frame(width: thumbSize, height: thumbSize)
-                    .shadow(color: .black.opacity(0.2), radius: 3, y: 1.5)
                     .position(x: thumbX, y: geo.size.height / 2)
+                    .highPriorityGesture(
+                        DragGesture(minimumDistance: 0, coordinateSpace: .named(coordinateSpaceID))
+                            .updating($isDragging) { _, state, _ in
+                                state = true
+                            }
+                            .onChanged { drag in
+                                let start = dragStartValue ?? value
+                                if dragStartValue == nil {
+                                    dragStartValue = start
+                                }
+                                let delta = Double(drag.translation.width / span) * rangeSpan
+                                let next = snappedValue(start + delta)
+                                latestDragValue = next
+                                onChange(next)
+                            }
+                    )
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .contentShape(Rectangle())
-            .gesture(
-                DragGesture(minimumDistance: 0)
-                    .onChanged { drag in
-                        onChange(snappedValue(forX: drag.location.x, inset: inset, span: span))
-                    }
-                    .onEnded { drag in
-                        onCommit(snappedValue(forX: drag.location.x, inset: inset, span: span))
-                    }
-            )
+            .coordinateSpace(name: coordinateSpaceID)
         }
-        .frame(height: 36)
+        .frame(height: hitTargetSize)
+        .onChange(of: isDragging) { wasDragging, nowDragging in
+            if wasDragging && !nowDragging {
+                commitDragIfNeeded()
+            }
+        }
+        .onDisappear {
+            commitDragIfNeeded()
+        }
         .accessibilityElement()
         .accessibilityAdjustableAction { direction in
+            let delta: Double
             switch direction {
             case .increment:
-                onCommit(min(range.upperBound, value + step))
+                delta = accessibilityStep
             case .decrement:
-                onCommit(max(range.lowerBound, value - step))
+                delta = -accessibilityStep
             @unknown default:
-                break
+                return
             }
+            let next = snappedValue(value + delta)
+            guard abs(next - value) >= 0.001 else { return }
+            onCommit(next)
         }
     }
 
-    private func snappedValue(forX x: CGFloat, inset: CGFloat, span: CGFloat) -> Double {
-        let fraction = min(max(Double((x - inset) / span), 0), 1)
-        let raw = range.lowerBound + fraction * (range.upperBound - range.lowerBound)
+    private func commitDragIfNeeded() {
+        guard let start = dragStartValue else { return }
+        let committed = latestDragValue ?? start
+        dragStartValue = nil
+        latestDragValue = nil
+        onCommit(committed)
+    }
+
+    private func snappedValue(_ raw: Double) -> Double {
         let snapped = (raw / step).rounded() * step
         return min(max(snapped, range.lowerBound), range.upperBound)
     }

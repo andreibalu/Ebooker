@@ -1,4 +1,6 @@
 import { expect } from 'e2e';
+import { createAgentDeviceClient } from 'agent-device';
+import { NATIVE_WORKER_SESSION } from '../session.js';
 import { test, tapVisibleCenter, expandEqualizerSheet, expandSheet } from './native-actions.js';
 import { setSystemAppearance } from '../support/simulator.js';
 
@@ -30,6 +32,60 @@ test('EQ preset enabled state persists and reset returns flat', async ({ device,
   await screen.scrollUntilVisible(screen.getByRole('button', 'Reset to Flat'));
   await screen.getByRole('button', 'Reset to Flat').tap();
   await expect(screen.getByTestId('equalizer.preset.flat')).toBeSelected();
+});
+
+test('equalizer band sliders ignore off-thumb vertical swipes and move when dragging a thumb', async ({ device, screen }) => {
+  await device.openApp(bundle, { relaunch: true, launchArguments: reset });
+  await screen.getByTestId('book.card.E2E-Listening-Book').tap();
+  await screen.getByTestId('book.play').tap();
+  await expect(screen.getByTestId('player.playPause')).toHaveAccessibleName('Pause playback');
+  await screen.getByTestId('player.playPause').tap();
+  await screen.getByTestId('player.equalizer').tap();
+  await expandEqualizerSheet();
+  await tapVisibleCenter(screen.getByTestId('equalizer.enabled').getByRole('switch').last());
+  await expect(screen.getByTestId('equalizer.enabled').getByRole('switch').last()).toBeChecked();
+
+  const bandLabels = ['60 Hz band', '230 Hz band', '910 Hz band', '3.6k Hz band', '14k Hz band'];
+  const targetBand = screen.getByLabel('910 Hz band');
+  await screen.scrollUntilVisible(targetBand);
+  for (const label of bandLabels) {
+    await expect(screen.getByLabel(label)).toHaveValue('0 dB');
+  }
+
+  const client = createAgentDeviceClient({ session: NATIVE_WORKER_SESSION });
+  const box = await targetBand.boundingBox();
+  if (!box) throw new Error('910 Hz band slider has no bounds');
+
+  // Swipe vertically over the track starting well below the 0 dB center thumb (swiping up scrolls
+  // the ScrollView without collapsing the sheet detent).
+  await client.interactions.pan({
+    x: box.x + box.width / 2,
+    y: box.y + box.height - 12,
+    dx: 0,
+    dy: -120,
+    durationMs: 350,
+  });
+  await screen.scrollUntilVisible(targetBand);
+  for (const label of bandLabels) {
+    await expect(screen.getByLabel(label)).toHaveValue('0 dB');
+  }
+
+  // Drag the 910 Hz thumb (at 0 dB, vertically centered) upward to increase gain.
+  const freshBox = await targetBand.boundingBox();
+  if (!freshBox) throw new Error('910 Hz band slider lost bounds');
+  const thumbSize = 22;
+  const inset = thumbSize / 2;
+  const span = freshBox.height - thumbSize;
+  const thumbX = freshBox.x + freshBox.width / 2;
+  const thumbY = freshBox.y + freshBox.height - inset - 0.5 * span;
+  await client.interactions.pan({
+    x: thumbX,
+    y: thumbY,
+    dx: 0,
+    dy: -Math.round(span * 0.35),
+    durationMs: 400,
+  });
+  await expect(targetBand).toHaveValue(/^\+[1-9]\d? dB$/);
 });
 
 test('moment category filters select and clear a real result subset', async ({ device, screen }) => {

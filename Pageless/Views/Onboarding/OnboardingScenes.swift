@@ -262,6 +262,7 @@ private struct OBBounceChevron: View {
             .accessibilityHidden(true)
             .onAppear { updateAnimation(active: isActive) }
             .onChange(of: isActive) { _, active in updateAnimation(active: active) }
+            .onChange(of: reduceMotion) { _, _ in updateAnimation(active: isActive) }
     }
 
     private func updateAnimation(active: Bool) {
