@@ -52,7 +52,7 @@ Screenshot display types in the API lag device names: the 6.9" set (1320×2868) 
 
 ## Xcode Cloud
 
-Xcode Cloud builds start only when the owner asks for a TestFlight or App Store build; pushes start nothing. `scripts/xcode-cloud-build.sh` with no argument lists each workflow, whether it starts on push, and the branch it builds. With a workflow name it starts that workflow on its branch: `External` tests and archives for the App Store, `Internal` archives for internal TestFlight.
+Xcode Cloud builds start only when the owner asks for a TestFlight or App Store build; pushes start nothing. `scripts/xcode-cloud-build.sh` with no argument lists each workflow, whether it starts on push, and the branch it builds. With a workflow name it starts that workflow on its branch: `External` tests and archives for the App Store, `Internal` archives for internal TestFlight. `Internal` builds the `dev` branch, so point `dev` at the commit to ship first (`git push origin <sha>:refs/heads/dev`, adding `--force` when `dev` holds older commits).
 
 The `External` workflow builds `main`, so merge the version bump before starting it. An External run has three actions, and only the archive decides a release:
 
@@ -60,4 +60,4 @@ The `External` workflow builds `main`, so merge the version bump before starting
 - `Archive - iOS` uploads the build. Once it succeeds, the build appears under `/v1/builds` and processes to `VALID` within minutes.
 - `TestFlight External Testing - iOS` can stay `RUNNING` for a long time, and it leaves the run without a completion status. Poll the build's `processingState`, not the run.
 
-`ci_scripts/ci_post_clone.sh` rewrites `MARKETING_VERSION` and `CURRENT_PROJECT_VERSION` in the cloned pbxproj on every Xcode Cloud build, from `VERSION`, the branch and `CI_BUILD_NUMBER`; read it for the exact rule. Xcode Cloud therefore ignores the committed pbxproj values (they matter for local archives) and `VERSION` decides the marketing version. Once a version is approved, bump `VERSION` (and the pbxproj, for local archives) before the next build, or its upload fails with ITMS-90186 / ITMS-90062.
+`ci_scripts/ci_post_clone.sh` rewrites `MARKETING_VERSION` and `CURRENT_PROJECT_VERSION` in the cloned pbxproj on every Xcode Cloud build, from `VERSION`, the branch and `CI_BUILD_NUMBER`; read it for the exact rule. App Store Connect rejects a marketing version of more than three numbers (the upload fails at "Preparing build for App Store Connect"), so a three-part `VERSION` such as `1.8.0` is used as is on every branch. Xcode Cloud therefore ignores the committed pbxproj values (they matter for local archives) and `VERSION` decides the marketing version. Once a version is approved, bump `VERSION` (and the pbxproj, for local archives) before the next build, or its upload fails with ITMS-90186 / ITMS-90062.
