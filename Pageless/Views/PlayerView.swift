@@ -36,6 +36,7 @@ struct PlayerView: View {
     @State private var showEqualizer = false
     @State private var showChapters = false
     @State private var showPlaybackSpeed = false
+    @State private var showSleepTimer = false
 
     private var useSmartSave: Bool {
         #if DEBUG
@@ -112,6 +113,9 @@ struct PlayerView: View {
         }
         .sheet(isPresented: $showPlaybackSpeed) {
             PlaybackSpeedSheet()
+        }
+        .sheet(isPresented: $showSleepTimer) {
+            SleepTimerSheet()
         }
         .onReceive(NotificationCenter.default.publisher(for: SaveMomentAction.savedNotificationName)) { _ in
             viewModel.flashMomentSavedConfirmation()
@@ -745,16 +749,8 @@ struct PlayerView: View {
 
             segmentDivider
 
-            Menu {
-                Button("Off") {
-                    player.setSleepTimer(seconds: nil)
-                }
-                ForEach(SleepTimerOption.allCases) { option in
-                    Button(option.title) {
-                        player.setSleepTimer(seconds: option.rawValue)
-                    }
-                    .accessibilityIdentifier(option == .endOfChapter ? "player.sleep.endOfChapter" : "player.sleep.\(Int(option.rawValue))")
-                }
+            Button {
+                showSleepTimer = true
             } label: {
                 if player.sleepAtChapterEnd || player.sleepTimerEndsAt != nil {
                     TimelineView(.periodic(from: .now, by: 1)) { timeline in
@@ -781,6 +777,7 @@ struct PlayerView: View {
                     )
                 }
             }
+            .buttonStyle(TactileScaleButtonStyle())
             .accessibilityIdentifier("player.sleep")
             .frame(maxWidth: .infinity)
         }

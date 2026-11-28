@@ -117,3 +117,15 @@ Gaps decided here:
 - **Invalid seconds.** `setSleepTimer` treats 0, a negative value other than -1, NaN and infinity as Off, and writes no last-used value for them.
 - **No `-e2e-sleep-timer-rewind-seconds` hook.** E2E can set the rewind through the launch-argument domain (`-sleepTimerRewindSeconds 15`) or the sheet's picker, and can seed a start position of at least the rewind plus the compressed timer.
 - **Not unit-tested,** because decision 11 doesn't list them: the manager's shake wiring (start/stop, grace, convert) and the fade stepper's timing. They need a physical iPhone or E2E.
+
+### UI
+
+Files: `Views/SleepTimerSheet.swift` (new), `Views/PlayerView.swift`, `Views/PlayerQuickActionDisplay.swift`.
+
+Gaps decided here:
+
+- **No `NavigationStack` in `SleepTimerSheet`.** The sheet renders a plain `VStack` with a custom header (`Sleep Timer` + `Done` pill using `Color(uiColor: .label)` so contrast stays crisp in both light and dark modes) and `.toolbar(.hidden, for: .navigationBar)` so no system toolbar node covers controls during iOS 27 E2E hit-testing. Verified zero `[covered]` nodes in `agent-device` snapshots.
+- **Custom duration control.** `"Custom…"` (`player.sleep.custom`) expands inline to `minus` (`player.sleep.custom.decrement`) / readout (`player.sleep.custom.readout`) / `plus` (`player.sleep.custom.increment`) buttons stepped via `SleepTimerDurationScale` plus a full-width `Start` button (`player.sleep.custom.start`), avoiding a wide `Slider` and its E2E watchdog risk. Initializes to `SleepTimerDurationScale.clamped` of `lastSleepTimerSeconds` when positive, otherwise `20` min.
+- **Last used formatting.** Added `PlayerQuickActionDisplay.lastUsedSleepTimerTitle(seconds:)`, returning `"Last used: End of chapter"` for `-1`, `"Last used: <N> min"` for finite positive values, and `nil` otherwise (hiding the chip). The UI never writes `lastSleepTimerSeconds`.
+- **Rewind picker layout.** Uses a `Menu` (`player.sleep.rewind`) over `SleepTimerRewindOption.allCases` with `ViewThatFits(in: .horizontal)` so the title/caption and selected value stack cleanly without squeezing at 320 pt or accessibility text sizes.
+- **Accessibility & Dynamic Type.** Preset buttons explicitly set `.accessibilityLabel(option.title)` so existing E2E queries (`getByRole('button', '15 minutes')`) keep matching. Fixed-geometry rows (header, active timer eyebrow/actions, 2-column preset grid, custom stepper) cap Dynamic Type to `.accessibility1` / `.accessibility2`, and all custom-card buttons use `.buttonStyle(.plain)` or `TactileScaleButtonStyle` to stay clean with Button Shapes.
