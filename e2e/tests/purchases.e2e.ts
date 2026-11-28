@@ -3,7 +3,7 @@ import { createAgentDeviceClient } from 'agent-device';
 import { afterEach, type Device } from '@e2e-dev/mobile';
 import { test, tapVisibleCenter } from './native-actions.js';
 import { NATIVE_WORKER_SESSION } from '../session.js';
-import { bundle, resetStoreKitLedger } from '../support/simulator.js';
+import { bundle, resetStoreKitLedger, screenColor } from '../support/simulator.js';
 import { setTimeout as delay } from 'node:timers/promises';
 
 // Real purchases against the local StoreKit configuration (Products.storekit), through the real
@@ -26,10 +26,27 @@ const sheet = {
   closeCoffee: { x: 44, y: 418 },
 };
 
+/**
+ * Waits for the payment sheet, then presses one of its points. StoreKit raises the sheet some
+ * time after the tap that requested it: a few seconds on an idle Mac, much longer on a busy one
+ * or right after the simulator boots. A press before the sheet is up lands on the app, and the
+ * sheet then waits for a tap that never comes, so the test watches for the sheet's blue confirm
+ * button instead of guessing a delay.
+ */
 async function pressSheet(point: { x: number; y: number }): Promise<void> {
-  // The sheet slides up after the tap that requested it; give it time to settle.
-  await delay(4_000);
+  const deadline = Date.now() + 60_000;
+  while (!isSheetConfirmButton(screenColor(sheet.confirm))) {
+    if (Date.now() > deadline) throw new Error('The StoreKit payment sheet did not appear within 60 seconds');
+    await delay(500);
+  }
+  // The button reaches its spot while the sheet's slide-up is still settling.
+  await delay(1_000);
   await createAgentDeviceClient({ session: NATIVE_WORKER_SESSION }).interactions.press(point);
+}
+
+/** The confirm button is system blue; the app and the dimmed sheet backdrop are not. */
+function isSheetConfirmButton({ r, g, b }: { r: number; g: number; b: number }): boolean {
+  return b > 200 && r < 80 && g > 90 && g < 180;
 }
 
 /**

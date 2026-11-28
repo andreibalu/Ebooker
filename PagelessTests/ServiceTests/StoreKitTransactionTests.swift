@@ -20,6 +20,10 @@
 //  Xcode Cloud simulator. `freshPlusStore` therefore waits for the entitlement the ledger implies
 //  instead of reading it once, and a one-minute limit turns any hang into a fast failure.
 //
+//  These purchases reach the local configuration only because the scheme's PagelessStoreKitSetup
+//  bundle loaded it in an earlier process. A host launched before that buys against the Sandbox
+//  for its whole life, whatever this session sets (docs/ios/purchases.md, Local StoreKit testing).
+//
 
 import Foundation
 import StoreKit
