@@ -277,22 +277,12 @@ test('the chapter list marks the current chapter and jumps to another', async ({
   await screen.getByRole('button', 'Done').tap();
 });
 
-/**
- * `openApp` can return before the launched app has run its fixture reset. A relaunch right after
- * it (to pick up a copied-in file) then kills that launch, and the next launch keeps the previous
- * test's store: an M4B imported earlier makes the import report "Already in Library". Waiting for
- * the seeded library proves the reset ran.
- */
-async function waitForResetLaunch(screen: Screen) {
-  await expect(screen.getByTestId('book.card.E2E-Listening-Book')).toBeVisible({ timeout: 20_000 });
-}
-
 test('an imported M4B shows its embedded chapters and plays from the chosen one', {
   timeout: 300_000,
 }, async ({ device, screen }) => {
-  // A reset launch empties the fixture folder, so the file goes in after it.
+  // A reset launch empties the fixture folder, so wait for launch to finish before copying the file.
   await device.openApp(bundle, { relaunch: true, launchArguments: [...fixture, '-e2e-reset-fixture'] });
-  await waitForResetLaunch(screen);
+  await expect(screen.getByTestId('importButton')).toBeVisible();
   const m4b = fileURLToPath(new URL('../../PagelessTests/Fixtures/chaptered.m4b', import.meta.url));
   copyFileSync(m4b, join(appDataPath(), 'Library', 'Application Support', 'E2EFixtures', 'chaptered.m4b'));
   await device.openApp(bundle, { relaunch: true, launchArguments: [...fixture, '-e2e-import', '-e2e-import-file', 'chaptered.m4b'] });
@@ -324,7 +314,7 @@ async function saveChapterSleepEvidence(name: string) {
 
 async function openChapteredSleepBook(device: { openApp: (bundle: string, options: { relaunch: boolean; launchArguments: string[] }) => Promise<unknown> }, screen: Screen) {
   await device.openApp(bundle, { relaunch: true, launchArguments: [...fixture, '-e2e-reset-fixture'] });
-  await waitForResetLaunch(screen);
+  await expect(screen.getByTestId('importButton')).toBeVisible();
   copyFileSync(fileURLToPath(new URL('../../PagelessTests/Fixtures/chaptered.m4b', import.meta.url)),
     join(appDataPath(), 'Library', 'Application Support', 'E2EFixtures', 'chaptered.m4b'));
   await device.openApp(bundle, { relaunch: true, launchArguments: [...fixture, '-e2e-import', '-e2e-import-file', 'chaptered.m4b', '-skipForwardSeconds', '2'] });
@@ -404,9 +394,8 @@ test('chapter sleep stops at a track end, and Play continues with the next file'
 
 /**
  * The speed sheet's controls sit in a plain stack under the sheet's full-height Toolbar node, so
- * the runner's hit test reports them covered and can fall into a slow per-element scan that trips
- * its watchdog. The sheet draws nothing over them; press at the control's current bounds instead.
- * Known flaky on iOS 27.0 (passes about 3 runs in 5): the scan can still overrun on the first read.
+ * the runner's hit test reports them covered. The sheet draws nothing over them; press at the
+ * control's current bounds instead.
  */
 async function pressSpeedControl(target: ReturnType<Screen['getByTestId']>) {
   await expect(target).toBeVisible();
@@ -423,7 +412,7 @@ test('fine-tuned playback speed persists across relaunch and adjusts remaining t
   await expect(screen.getByTestId('player.scrubberScope')).toBeHidden();
 
   await screen.getByTestId('player.speed').tap();
-  await screen.getByRole('button', /Fine-Tune Speed/).tap();
+  await screen.getByTestId('player.speed.custom').tap();
   await delay(500);
   await expect(screen.getByTestId('speed.readout')).toHaveText(/^1×$/);
   await pressSpeedControl(screen.getByTestId('speed.preset.150'));
@@ -443,6 +432,51 @@ test('fine-tuned playback speed persists across relaunch and adjusts remaining t
   await expect(screen.getByTestId('player.playPause')).toHaveAccessibleName('Pause playback');
   await screen.getByTestId('player.playPause').tap();
   await expect(screen.getByTestId('player.speed')).toContainText(/1[.,]55/);
+});
+
+test('dragging the fine-tune speed slider thumb updates and persists the rate', async ({ device, screen }) => {
+  await device.openApp(bundle, { relaunch: true, launchArguments: [...fixture, '-e2e-reset-fixture'] });
+  await openListeningBookPaused(screen);
+
+  await screen.getByTestId('player.speed').tap();
+  await screen.getByTestId('player.speed.custom').tap();
+  await delay(500);
+  await expect(screen.getByTestId('speed.readout')).toHaveText(/^1×$/);
+
+  const slider = screen.getByTestId('speed.slider');
+  const box = await slider.boundingBox();
+  if (!box) throw new Error('Speed slider has no bounds');
+
+  // At 1.0x within 0.5...3.0, progress = (1.0 - 0.5) / (3.0 - 0.5) = 0.2.
+  const thumbSize = 24;
+  const inset = thumbSize / 2;
+  const span = box.width - thumbSize;
+  const thumbX = box.x + inset + 0.2 * span;
+  const thumbY = box.y + box.height / 2;
+
+  const client = createAgentDeviceClient({ session: NATIVE_WORKER_SESSION });
+  await client.interactions.pan({
+    x: thumbX,
+    y: thumbY,
+    dx: Math.round(span * 0.35),
+    dy: 0,
+    durationMs: 400,
+  });
+
+  const readout = screen.getByTestId('speed.readout');
+  await expect(readout).not.toHaveText(/^1×$/);
+  const persistedRate = (await readout.textContent())?.trim();
+  if (!persistedRate || /^1×$/.test(persistedRate)) {
+    throw new Error(`Expected updated speed readout, got ${JSON.stringify(persistedRate)}`);
+  }
+
+  await pressSpeedControl(screen.getByRole('button', 'Done'));
+  await device.openApp(bundle, { relaunch: true, launchArguments: fixture });
+  await openListeningBookPaused(screen);
+  await screen.getByTestId('player.speed').tap();
+  await screen.getByTestId('player.speed.custom').tap();
+  await delay(500);
+  await expect(screen.getByTestId('speed.readout')).toHaveText(persistedRate);
 });
 
 test('single-file chaptered book toggles scrubber between full book and current chapter', {

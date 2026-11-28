@@ -100,7 +100,8 @@ Progress math in `Audiobook` compares `orderIndex` with the positional index int
 - Rename is display-side: `AudioTrack.title` rows stay as imported.
 - `MiniPlayerBar` shows the book title and sets `miniSecondaryLine` (`miniPlayer.subtitle`) to `player.currentChapter?.title` when `chapters.count > 1` and the trimmed title differs from the book title, falling back to the track's `title` when it differs (`tracks.count > 1`).
 - **Mark as Finished** (`LibraryViewModel.markFinished`) unloads the book first, then moves position and progress marker to the end of the last track and reports `isFinished: true` for ABS books. It must unload: `PlaybackPersistence.persist` always writes `isFinished = false`, so a book left loaded loses the flag on the next persist (backgrounding, a periodic tick, a pending load). It skips `bookFinishedSink`, so manual cleanup does not trigger the App Store rating prompt.
-- The fine-tune speed slider applies the rate live with `setPlaybackRate(_:persist: false)` and persists once when the drag ends, so one gesture makes one SwiftData save and one widget reload.
+- The fine-tune speed slider applies the rate live with `setPlaybackRate(_:persist: false)` and persists once when the drag ends, is cancelled, or the sheet goes away (a `@GestureState` flag), so one gesture makes one SwiftData save and one widget reload.
+- The speed and Equalizer sliders are custom SwiftUI controls, not `Slider`: a wide `UISlider` makes the E2E runner scan the whole accessibility tree and trip its watchdog. Like `UISlider`, they move only from a drag that starts on the thumb (a 44 pt hit area, relative movement, no tap-to-jump), so a vertical swipe elsewhere scrolls the sheet instead of changing a gain. Each is one adjustable accessibility element; VoiceOver steps speed by 0.25×.
 - **Reset Progress** (`LibraryViewModel.resetProgress`) unloads the book if loaded, clears progress, finished state and stored recap, reports `0` (`isFinished: false`) for ABS books, and preserves saved moments.
 
 ## Equalizer
@@ -110,6 +111,7 @@ Per book, persisted in `Audiobook.equalizerConfiguration`. Bands, presets and ra
 - `EqualizerTap` is a C-level `MTAudioProcessingTap` (biquads plus a soft limiter) on the realtime audio thread. One heap-allocated state block is shared by every item's mix. The main thread writes coefficients under its `os_unfair_lock`; the audio thread takes the lock only to copy them. Keep the render callback to that pattern.
 - `AudioEqualizerService` holds live `@Published` state and builds mixes. Its `persist()` does nothing while no book is bound.
 - `EqualizerSheet` binds through `@EnvironmentObject AudioEqualizerService`.
+- Volume Boost stays adjustable while the EQ is off: `setPreamp` stores it, and the tap applies it only once the EQ is on. The presets and bands cards are disabled while the EQ is off. Don't disable Volume Boost to match them.
 
 ## Reading sessions and stats
 

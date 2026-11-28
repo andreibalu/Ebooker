@@ -46,9 +46,9 @@ struct PlaybackSpeedSheet: View {
                     Button("Done") { dismiss() }
                 }
             }
-            .presentationDetents([.medium, .large])
-            .presentationDragIndicator(.visible)
         }
+        .presentationDetents([.medium, .large])
+        .presentationDragIndicator(.visible)
         .onAppear {
             selectionHaptic.prepare()
         }
@@ -86,25 +86,25 @@ struct PlaybackSpeedSheet: View {
                     step(by: -AudioPlayerManager.playbackRateStep)
                 }
 
-                Slider(
-                    value: Binding(
-                        get: { player.playbackRate },
-                        set: { newValue in
-                            let step = AudioPlayerManager.playbackRateStep
-                            let snapped = (newValue / step).rounded() * step
-                            let normalized = AudioPlayerManager.normalizedPlaybackRate(snapped)
-                            if abs(normalized - player.playbackRate) >= 0.001 {
-                                selectionHaptic.selectionChanged()
-                                player.setPlaybackRate(normalized, persist: false)
-                            }
+                SpeedSlider(
+                    value: player.playbackRate,
+                    range: AudioPlayerManager.minPlaybackRate...AudioPlayerManager.maxPlaybackRate,
+                    step: AudioPlayerManager.playbackRateStep,
+                    onChange: { newValue in
+                        let normalized = AudioPlayerManager.normalizedPlaybackRate(newValue)
+                        if abs(normalized - player.playbackRate) >= 0.001 {
+                            selectionHaptic.selectionChanged()
+                            player.setPlaybackRate(normalized, persist: false)
                         }
-                    ),
-                    in: AudioPlayerManager.minPlaybackRate...AudioPlayerManager.maxPlaybackRate,
-                    onEditingChanged: { editing in
-                        if !editing { player.setPlaybackRate(player.playbackRate) }
+                    },
+                    onCommit: { newValue in
+                        let normalized = AudioPlayerManager.normalizedPlaybackRate(newValue)
+                        if abs(normalized - player.playbackRate) >= 0.001 {
+                            selectionHaptic.selectionChanged()
+                        }
+                        player.setPlaybackRate(normalized)
                     }
                 )
-                .tint(Color.amber)
                 .accessibilityLabel("Playback speed")
                 .accessibilityValue(PlayerQuickActionDisplay.playbackRateSymbolTitle(for: player.playbackRate))
                 .accessibilityIdentifier("speed.slider")
@@ -127,6 +127,7 @@ struct PlaybackSpeedSheet: View {
             .font(.caption2.monospacedDigit())
             .foregroundStyle(.tertiary)
             .padding(.horizontal, 54)
+            .accessibilityHidden(true)
         }
         .padding(18)
         .background(Color.cardWhite, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
@@ -218,5 +219,114 @@ struct PlaybackSpeedSheet: View {
             return "\(summary) left in book · normal speed"
         }
         return "\(summary) left in book at \(PlayerQuickActionDisplay.playbackRateSymbolTitle(for: player.playbackRate))"
+    }
+}
+
+/// Custom stepped slider matching the player scrubber and onboarding resume slider.
+/// Exposes one adjustable accessibility element instead of a UIKit `UISlider`.
+private struct SpeedSlider: View {
+    let value: Double
+    let range: ClosedRange<Double>
+    let step: Double
+    let onChange: (Double) -> Void
+    let onCommit: (Double) -> Void
+
+    @GestureState private var isDragging = false
+    @State private var dragStartValue: Double?
+    @State private var latestDragValue: Double?
+    @State private var coordinateSpaceID = UUID()
+
+    private let trackHeight: CGFloat = 6
+    private let thumbSize: CGFloat = 24
+    private let hitTargetSize: CGFloat = 44
+    private let accessibilityStep: Double = 0.25
+
+    var body: some View {
+        GeometryReader { geo in
+            let inset = thumbSize / 2
+            let span = max(geo.size.width - thumbSize, 1)
+            let rangeSpan = max(range.upperBound - range.lowerBound, step)
+            let progress = min(max((value - range.lowerBound) / rangeSpan, 0), 1)
+            let thumbX = inset + CGFloat(progress) * span
+
+            ZStack(alignment: .leading) {
+                Capsule()
+                    .fill(Color.primary.opacity(0.14))
+                    .frame(height: trackHeight)
+
+                Capsule()
+                    .fill(Color.amber)
+                    .frame(width: max(thumbX, trackHeight), height: trackHeight)
+
+                Color.clear
+                    .frame(width: hitTargetSize, height: hitTargetSize)
+                    .contentShape(Rectangle())
+                    .overlay(
+                        Circle()
+                            .fill(Color.white)
+                            .overlay(
+                                Circle().strokeBorder(Color.primary.opacity(0.12), lineWidth: 0.5)
+                            )
+                            .frame(width: thumbSize, height: thumbSize)
+                            .shadow(color: .black.opacity(0.2), radius: 3, y: 1.5)
+                    )
+                    .position(x: thumbX, y: geo.size.height / 2)
+                    .highPriorityGesture(
+                        DragGesture(minimumDistance: 0, coordinateSpace: .named(coordinateSpaceID))
+                            .updating($isDragging) { _, state, _ in
+                                state = true
+                            }
+                            .onChanged { drag in
+                                let start = dragStartValue ?? value
+                                if dragStartValue == nil {
+                                    dragStartValue = start
+                                }
+                                let delta = Double(drag.translation.width / span) * rangeSpan
+                                let next = snappedValue(start + delta)
+                                latestDragValue = next
+                                onChange(next)
+                            }
+                    )
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .coordinateSpace(name: coordinateSpaceID)
+        }
+        .frame(height: hitTargetSize)
+        .onChange(of: isDragging) { wasDragging, nowDragging in
+            if wasDragging && !nowDragging {
+                commitDragIfNeeded()
+            }
+        }
+        .onDisappear {
+            commitDragIfNeeded()
+        }
+        .accessibilityElement()
+        .accessibilityAdjustableAction { direction in
+            let delta: Double
+            switch direction {
+            case .increment:
+                delta = accessibilityStep
+            case .decrement:
+                delta = -accessibilityStep
+            @unknown default:
+                return
+            }
+            let next = snappedValue(value + delta)
+            guard abs(next - value) >= 0.001 else { return }
+            onCommit(next)
+        }
+    }
+
+    private func commitDragIfNeeded() {
+        guard let start = dragStartValue else { return }
+        let committed = latestDragValue ?? start
+        dragStartValue = nil
+        latestDragValue = nil
+        onCommit(committed)
+    }
+
+    private func snappedValue(_ raw: Double) -> Double {
+        let snapped = (raw / step).rounded() * step
+        return min(max(snapped, range.lowerBound), range.upperBound)
     }
 }

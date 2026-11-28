@@ -79,7 +79,7 @@ xcrun simctl io <udid> screenshot shot.png   # then open the png
 
 Lightweight MVVM with protocol-typed services. The source tree shows what exists. These are the conventions it can't show.
 
-- **Targets follow folders.** `Pageless/`, `PagelessTests/`, `PagelessUITests/` and `PagelessDownloadActivity/` are Xcode synchronized folders. A file added there joins its target with no `project.pbxproj` edit, and a non-code file ships in the bundle, so keep docs and scratch files out of them. The widget extension compiles its own folder plus the few app files the pbxproj names explicitly (such as `DownloadActivityAttributes.swift`).
+- **Targets follow folders.** `Pageless/`, `PagelessTests/`, `PagelessStoreKitSetup/`, `PagelessUITests/` and `PagelessDownloadActivity/` are Xcode synchronized folders. A file added there joins its target with no `project.pbxproj` edit, and a non-code file ships in the bundle, so keep docs and scratch files out of them. The widget extension compiles its own folder plus the few app files the pbxproj names explicitly (such as `DownloadActivityAttributes.swift`).
 - **Views** own `@Query`, `@AppStorage` and UI state, and create view models with `@State`.
 - **View models** are `@MainActor @Observable` classes. Services arrive through the initializer as protocol types with concrete defaults, so a caller passes only the subject (an audiobook, an item). Pass `modelContext` in explicitly.
 - **Services** without long-lived state are `struct`s behind protocols, or `enum`s of static functions (import, catalog, sync). Services that own long-lived state (playback, downloads, accounts, entitlements, network, the widget snapshot) are singletons (`static let shared`) or environment objects. Reuse them before adding another.
@@ -136,8 +136,9 @@ These rules apply to iOS and Android alike:
 
 iOS specifics:
 
-- Before a release build, run the native E2E suite (`e2e/`) and the retained Swift tests serially. Suites share process-wide state (the `Audiobooks` folder, `MPNowPlayingInfoCenter`), so the shared scheme marks both test targets non-parallelizable.
+- Before a release build, run the native E2E suite (`e2e/`) and the retained Swift tests serially. Suites share process-wide state (the `Audiobooks` folder, `MPNowPlayingInfoCenter`), so the shared scheme marks all three test targets non-parallelizable.
 - StoreKit tests load the `Products.storekit` copy bundled in the app, because Xcode Cloud test runs can't read the repository copy.
+- The `PagelessStoreKitSetup` test bundle runs first in the scheme and only loads that configuration into storekitd, so the `PagelessTests` host launches into the local StoreKit environment. `docs/ios/purchases.md` → Local StoreKit testing has the reason.
 - In-memory test containers pass `cloudKitDatabase: .none` to `ModelConfiguration`. The default picks up the app's CloudKit entitlement and fails validation. The one intentional CloudKit validation is `SchemaCompatibilityTests`, on a file-backed temp store.
 - Hold a test container in a local (`let container = try makeContainer(); let context = container.mainContext`). Chaining `.mainContext` off the call deallocates the container and crashes the host app on the first fetch.
 - Shared mocks in `PagelessTests/Mocks/` serve retained isolated tests only. A new protocol needs no mock or unit suite.
