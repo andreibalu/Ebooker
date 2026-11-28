@@ -1262,13 +1262,16 @@ final class AudioPlayerManager: NSObject, ObservableObject {
     /// pending load is abandoned by the pause, and `currentTime` would belong to the old item).
     private func expireMinuteSleepTimer() {
         let rewinds = isPlaybackActive && !isLoadingItem && pendingPlaybackTarget == nil && !isAwaitingPlayReconcile
+        // The shake grace is for a listener who drifted off: a timer that runs out on a book already
+        // paused by hand opens none, or picking up the phone would start that book.
+        let wasListening = isPlaybackActiveForInterruption
         sleepTimerTask = nil
         sleepFadeWindow = 0
         sleepTimerEndsAt = nil
         pause(restoringVolume: false)
         interruptionController.forgetPlaybackBeforeInterruption()
         if rewinds { applySleepExpiryRewind() }
-        startShakeGraceIfEnabled()
+        if wasListening { startShakeGraceIfEnabled() }
         updateShakeDetector()
     }
 

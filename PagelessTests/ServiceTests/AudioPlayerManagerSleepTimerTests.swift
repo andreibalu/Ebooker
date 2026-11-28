@@ -69,6 +69,35 @@ struct AudioPlayerManagerSleepTimerTests {
         #expect(!player.isPlaying)
     }
 
+    // MARK: - Shake grace
+
+    // Catches: a timer the listener had already paused by hand expiring later and still opening
+    // the 30 s shake grace, so picking up the phone starts a book they stopped on purpose.
+    @Test func expiryWhilePausedOpensNoShakeGrace() async {
+        let detector = FakeShakeDetector()
+        let (player, _) = await loadedPlayer(trackCount: 1, trackIndex: 0, time: 50, shakeDetector: detector)
+        player.settingsDefaults.set(true, forKey: SleepTimerSettingsKey.shakeToExtend.rawValue)
+
+        player.expireSleepTimerForTesting()
+
+        #expect(!detector.isRunning)
+        #expect(player.currentTime == 50) // nothing was playing, so no rewind either
+    }
+
+    // Catches: the fix above also closing the grace for a listener who drifted off while playing.
+    @Test func expiryWhilePlayingOpensTheShakeGrace() async {
+        let detector = FakeShakeDetector()
+        let (player, _) = await loadedPlayer(trackCount: 1, trackIndex: 0, time: 50, shakeDetector: detector)
+        player.settingsDefaults.set(true, forKey: SleepTimerSettingsKey.shakeToExtend.rawValue)
+        player.play(reconcileABS: false)
+
+        player.expireSleepTimerForTesting()
+
+        #expect(detector.isRunning)
+        player.setSleepTimer(seconds: nil) // closes the grace and its background task
+        #expect(!detector.isRunning)
+    }
+
     // MARK: - Helpers
 
     private func postInterruption(
@@ -86,22 +115,24 @@ struct AudioPlayerManagerSleepTimerTests {
         )
     }
 
-    private func makePlayer() -> AudioPlayerManager {
+    private func makePlayer(shakeDetector: SleepTimerShakeDetecting? = nil) -> AudioPlayerManager {
         let prep = AudioPlayerLoadPreparation(
             isNetworkAvailable: { true },
             makeAudioMix: { _ in nil },
             loadDuration: { _ in CMTime(seconds: 60, preferredTimescale: 600) },
             prepareSeek: { _, _ in true }
         )
-        let player = AudioPlayerManager(loadPreparation: prep)
+        let player = AudioPlayerManager(loadPreparation: prep, shakeDetector: shakeDetector ?? FakeShakeDetector())
         // An empty suite: the rewind setting reads as unset (30 s), whatever the host app stored.
         player.settingsDefaults = UserDefaults(suiteName: "sleep-timer-tests-\(UUID().uuidString)")!
         player.applyPlaybackDefaults(resumeBacktrack: 30, skipBack: 30, skipForward: 30)
         return player
     }
 
-    private func loadedPlayer(trackCount: Int, trackIndex: Int, time: Double) async -> (AudioPlayerManager, Audiobook) {
-        let player = makePlayer()
+    private func loadedPlayer(
+        trackCount: Int, trackIndex: Int, time: Double, shakeDetector: SleepTimerShakeDetecting? = nil
+    ) async -> (AudioPlayerManager, Audiobook) {
+        let player = makePlayer(shakeDetector: shakeDetector)
         let book = makeBook(trackCount: trackCount)
         await player.playTrack(at: trackIndex, in: book, time: time, autoplay: false)
         player.persistence.seekPenaltyRemaining = 0
@@ -128,4 +159,12 @@ struct AudioPlayerManagerSleepTimerTests {
             await Task.yield()
         }
     }
+}
+
+@MainActor
+private final class FakeShakeDetector: SleepTimerShakeDetecting {
+    var onShake: (@MainActor () -> Void)?
+    private(set) var isRunning = false
+    func start() { isRunning = true }
+    func stop() { isRunning = false }
 }
