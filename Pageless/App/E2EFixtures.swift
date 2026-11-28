@@ -117,7 +117,7 @@ enum E2EFixtures {
             UserDefaults.standard.removeObject(forKey: AISettingsKey.welcomeBackRecaps.rawValue)
             // The cards switch and the AI Features toggles are plain string keys. A reset run starts
             // with the defaults (cards on, AI off), so a UI toggle in one test never leaks into the next.
-            for key in ["welcomeBackCards", "useLocalAIFeatures", "useSmartMomentNaming", "useSmartSummary"] {
+            for key in [PlaybackSettingKey.welcomeBackCards.rawValue, "useLocalAIFeatures", "useSmartMomentNaming", "useSmartSummary"] {
                 UserDefaults.standard.removeObject(forKey: key)
             }
             // UIKit scene restoration would otherwise reopen whatever screen the previous run

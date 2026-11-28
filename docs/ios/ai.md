@@ -7,6 +7,7 @@ Read this before changing smart save, moment naming, transcription, recaps or we
 - `FoundationModels` and `SpeechAnalyzer` need iOS 26; the deployment target is lower. Real services (`MomentNamingService`, `RecapService`, `SpeechAnalyzerTranscriptionService`, `FoundationModelGeneration`) are `@available(iOS 26, *)`. View-model default initializers pick the real service or its `Unavailable…` stub with `if #available(iOS 26, *)`.
 - Result, context and error types (`MomentAnalysis`, `AIPassageContext`, `MomentNamingError`, `RecapError`, `RecapGenerationResult`, `SegmentTranscriptionError`) live in the protocol files, which import only Foundation, so older-iOS callers and mocks need no gating.
 - An AI surface renders only when all of these hold: `AppleIntelligenceCapability` (whose `isSmartNamingAvailable` checks model availability only, not speech recognition), Plus (`PlusEntitlementStore.shared.isPlus`, see `purchases.md`), the off-by-default `useLocalAIFeatures` setting, and the feature's own toggle. Copy an existing surface's gate (`PlayerView.useSmartSave`) when adding one.
+- **One-step opt-in.** Turning `useLocalAIFeatures` on while smart naming and smart summary are both off turns both on (`AISettingsView`), so enabling AI isn't a wall of three switches. `shortenSummary` stays off, and each feature can still be turned off on its own. Turning the master off clears them, so every re-enable starts with both on.
 
 ## Transcription: two tiers
 

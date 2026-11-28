@@ -11,7 +11,7 @@ Everything you create or import in Unpaged stays on your device unless you expli
 - Audiobook files you import from Files or iCloud Drive
 - Your library, favorites, playback progress, and finished/unfinished status
 - Bookmarks ("moments"), notes, transcripts, AI-generated names and recaps
-- Playback preferences (sort order, skip intervals, sleep timer, equalizer settings), including the welcome-back recap setting and device-local dismissal date for each book
+- Playback preferences (sort order, skip intervals, sleep timer, equalizer settings), including the welcome-back card and recap settings and device-local dismissal date for each book
 - If you turn on shake-to-extend for the sleep timer, Unpaged reads your iPhone's motion sensor on the device only while a timer runs (and for 30 seconds after it stops) to notice a shake. It does not store or send any motion data.
 - Free-book downloads from LibriVox and the bundled catalog
 - If you connect an Audiobookshelf server: its address, your username, and the sign-in token or API key, stored in the iOS Keychain on this iPhone (your password itself is not stored)
