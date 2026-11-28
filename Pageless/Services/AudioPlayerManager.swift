@@ -47,6 +47,11 @@ struct AudioSessionInterruptionController {
             return .none
         }
     }
+
+    /// The sleep timer stopped the book during an interruption: when it ends, nothing resumes.
+    mutating func forgetPlaybackBeforeInterruption() {
+        wasPlayingBeforeInterruption = false
+    }
 }
 
 struct PlaybackLoadGeneration {
@@ -157,7 +162,28 @@ final class AudioPlayerManager: NSObject, ObservableObject {
     private var resumeBacktrackSeconds: Double = ResumeBacktrackOption.oneMinute.rawValue
     private var skipBackSeconds: Double = SkipIntervalOption.thirty.rawValue
     private var skipForwardSeconds: Double = SkipIntervalOption.thirty.rawValue
+    /// Runs a minute timer: waits until its fade window, steps the fade at 10 Hz, then expires it.
     private var sleepTimerTask: Task<Void, Never>?
+    /// Fade length of the running minute timer (`SleepFadePolicy.window`).
+    private var sleepFadeWindow: TimeInterval = 0
+    /// End of chapter's 10 Hz fade stepper, started near the boundary.
+    private var chapterFadeTask: Task<Void, Never>?
+    private var chapterSleepFadeWindow: TimeInterval = 0
+    /// The chapter boundary `chapterSleepFadeWindow` was measured for.
+    private var chapterSleepFadeEnd: Double?
+    private let shakeDetector: SleepTimerShakeDetecting
+    /// The 30 s after a natural expiry in which a shake still plays and re-arms.
+    private var shakeGraceTask: Task<Void, Never>?
+    private var shakeGraceBackgroundTask: UIBackgroundTaskIdentifier = .invalid
+    private var sleepRewindBackgroundTask: UIBackgroundTaskIdentifier = .invalid
+    static let shakeGraceDuration: TimeInterval = 30
+    /// Where the sleep timer settings are read and `lastSleepTimerSeconds` is written. Tests swap in a suite.
+    var settingsDefaults: UserDefaults = .standard
+    /// Confirms a shake extension.
+    var sleepTimerShakeFeedback: @MainActor () -> Void = {
+        UIImpactFeedbackGenerator(style: .light).impactOccurred()
+    }
+    private var terminateObserver: NSObjectProtocol?
     private var isLoadingItem = false
     private var loadGeneration = PlaybackLoadGeneration()
     private var navigationGeneration: UInt64 = 0
@@ -206,8 +232,9 @@ final class AudioPlayerManager: NSObject, ObservableObject {
         self.init(loadPreparation: nil)
     }
 
-    init(loadPreparation: AudioPlayerLoadPreparation?) {
+    init(loadPreparation: AudioPlayerLoadPreparation?, shakeDetector: SleepTimerShakeDetecting? = nil) {
         self.equalizer = AudioEqualizerService()
+        self.shakeDetector = shakeDetector ?? CoreMotionShakeDetector()
         self.loadPreparation = loadPreparation ?? AudioPlayerLoadPreparation(
             isNetworkAvailable: { false },
             makeAudioMix: { _ in nil },
@@ -238,6 +265,7 @@ final class AudioPlayerManager: NSObject, ObservableObject {
             )
         }
         player.automaticallyWaitsToMinimizeStalling = true
+        self.shakeDetector.onShake = { [weak self] in self?.handleSleepTimerShake() }
         addPeriodicTimeObserver()
         observeTrackEnd()
         observeTimeControlStatus()
@@ -280,6 +308,17 @@ final class AudioPlayerManager: NSObject, ObservableObject {
                 case .none:
                     break
                 }
+            }
+        }
+
+        terminateObserver = NotificationCenter.default.addObserver(
+            forName: UIApplication.willTerminateNotification,
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            MainActor.assumeIsolated {
+                self?.endShakeGrace()
+                self?.shakeDetector.stop()
             }
         }
 
@@ -512,7 +551,19 @@ final class AudioPlayerManager: NSObject, ObservableObject {
         isPlaying ? pause() : play()
     }
 
-    func play(reconcileABS: Bool = true) {
+    /// `restartsSleepFade` is false only for a load's own autoplay at commit, which continues
+    /// playback and must not restart a fade in progress.
+    func play(reconcileABS: Bool = true, restartsSleepFade: Bool = true) {
+        if restartsSleepFade {
+            restoreFullVolume()
+            // Play inside the fade window of a minute timer restarts the fade from full volume.
+            if let end = sleepTimerEndsAt {
+                let restarted = SleepFadePolicy.endAfterPlay(currentEnd: end, now: .now, window: sleepFadeWindow)
+                if restarted != end { sleepTimerEndsAt = restarted }
+            }
+        }
+        // The listener is awake: a shake after expiry no longer applies.
+        endShakeGrace()
         // A paused skip back or undo is still loading: Play turns that load into an autoplaying one
         // instead of starting the old item (whose position would be briefly audible and then paused
         // by the commit) and skips the ABS reconcile, since the user just picked the spot.
@@ -632,10 +683,17 @@ final class AudioPlayerManager: NSObject, ObservableObject {
     }
 
     func pause() {
+        pause(restoringVolume: true)
+    }
+
+    /// A sleep expiry passes `restoringVolume: false`: restoring while the buffer drains pops, so
+    /// the next `play()` restores instead.
+    private func pause(restoringVolume: Bool) {
         let wasAudible = isPlaybackActive
         pauseInternal(
             wasActive: wasAudible || isLoadingItem || pendingPlaybackTarget != nil || isAwaitingPlayReconcile,
-            wasAudible: wasAudible
+            wasAudible: wasAudible,
+            restoringVolume: restoringVolume
         )
     }
 
@@ -659,7 +717,7 @@ final class AudioPlayerManager: NSObject, ObservableObject {
 
     /// `wasActive` is false for a duplicate pause command, which must not move the break's start
     /// later. `wasAudible` says the book itself was playing (not just a load pending).
-    private func pauseInternal(wasActive: Bool, wasAudible: Bool) {
+    private func pauseInternal(wasActive: Bool, wasAudible: Bool, restoringVolume: Bool = true) {
         absResumeGeneration &+= 1
         isAwaitingPlayReconcile = false
         pausedAt = .now
@@ -680,6 +738,7 @@ final class AudioPlayerManager: NSObject, ObservableObject {
             invalidateCurrentLoad()
         }
         pauseCurrentItemWithoutInvalidatingLoad()
+        if restoringVolume { restoreFullVolume() }
     }
 
     /// Headphones or another output went away. AVPlayer has usually paused already, so `isPlaying`
@@ -886,15 +945,22 @@ final class AudioPlayerManager: NSObject, ObservableObject {
         time: Double,
         startPlaying: Bool = false,
         autoplay: Bool = true,
-        seekPenaltyOverride: Double? = nil
+        seekPenaltyOverride: Double? = nil,
+        breakStart: Date? = nil,
+        completion: (@MainActor () -> Void)? = nil
     ) {
         guard let audiobook = currentAudiobook,
-              audiobook.sortedTracks.indices.contains(trackIndex) else { return }
+              audiobook.sortedTracks.indices.contains(trackIndex) else {
+            completion?()
+            return
+        }
         smartRewindAnchor = nil
         if pendingPlaybackTarget == nil, trackIndex == currentTrackIndex, player.currentItem != nil {
             seek(to: time, applyProgressPenalty: seekPenaltyOverride == nil)
             if let seekPenaltyOverride { persistence.seekPenaltyRemaining = seekPenaltyOverride }
+            if let breakStart { smartRewindAnchor = breakStart }
             if startPlaying, !isPlaying { play(reconcileABS: false) }
+            completion?()
             return
         }
         // A load still suspended in one of its awaits would resume ahead of this request's Task, read
@@ -909,6 +975,7 @@ final class AudioPlayerManager: NSObject, ObservableObject {
         pendingPlaybackTarget = target
         latchJumpUndoOnReturn()
         Task { [weak self] in
+            defer { completion?() }
             // Pause or a newer navigation request invalidates this token before the task starts.
             // Play may have turned the target into an autoplaying one meanwhile without bumping it.
             guard let self, self.navigationGeneration == navToken,
@@ -918,6 +985,7 @@ final class AudioPlayerManager: NSObject, ObservableObject {
                 trackIndex: trackIndex,
                 time: time,
                 autoplay: pending.autoplay,
+                breakStart: breakStart,
                 seekPenaltyOverride: seekPenaltyOverride
             )
         }
@@ -1074,36 +1142,266 @@ final class AudioPlayerManager: NSObject, ObservableObject {
         updateNowPlayingInfo()
     }
 
+    /// Arms a sleep timer: any finite positive seconds, `SleepTimerOption.endOfChapter` (-1), or
+    /// nil for Off. Records the user's choice as `lastSleepTimerSeconds` before the E2E override.
     func setSleepTimer(seconds: Double?) {
-        sleepTimerTask?.cancel()
-        sleepTimerEndsAt = nil
-        sleepAtChapterEnd = seconds == SleepTimerOption.endOfChapter.rawValue
-        refreshChapterSleepBoundary()
-        if sleepAtChapterEnd { return }
-        guard var seconds else {
-            sleepTimerEndsAt = nil
+        if let seconds, seconds == SleepTimerOption.endOfChapter.rawValue || (seconds.isFinite && seconds > 0) {
+            settingsDefaults.set(seconds, forKey: SleepTimerSettingsKey.lastSeconds.rawValue)
+        }
+        clearSleepTimer(restoringVolume: true)
+        endShakeGrace()
+        guard let seconds else {
+            updateShakeDetector()
             return
         }
-        #if DEBUG
+        if seconds == SleepTimerOption.endOfChapter.rawValue {
+            sleepAtChapterEnd = true
+            refreshChapterSleepBoundary()
+            updateShakeDetector()
+            return
+        }
+        guard seconds.isFinite, seconds > 0 else {
+            updateShakeDetector()
+            return
+        }
         // E2E runs compress every sleep-timer choice so expiry is observable in seconds.
+        let armed = Self.e2eSleepTimerSecondsOverride ?? seconds
+        armMinuteSleepTimer(endsAt: Date().addingTimeInterval(armed))
+    }
+
+    /// Adds `seconds` to a running minute timer (to the time left; an end already past counts from
+    /// now) and restarts its fade from full volume. Does nothing for End of chapter or no timer.
+    /// Never writes `lastSleepTimerSeconds`. E2E fixture launches add the compressed seconds instead.
+    func extendSleepTimer(by seconds: Double) {
+        guard let end = sleepTimerEndsAt, !sleepAtChapterEnd, seconds.isFinite, seconds > 0 else { return }
+        let delta = Self.e2eSleepTimerSecondsOverride ?? seconds
+        extendMinuteSleepTimer(to: SleepTimerExtension.extendedEnd(currentEnd: end, now: .now, by: delta))
+    }
+
+    /// The UI calls this when the shake toggle flips, so the detector starts or stops right away.
+    func sleepTimerShakeSettingChanged() {
+        if !isShakeToExtendEnabled { endShakeGrace() }
+        updateShakeDetector()
+    }
+
+    /// Runs a minute timer's expiry as if it had run out. Unit tests only.
+    func expireSleepTimerForTesting() {
+        expireMinuteSleepTimer()
+    }
+
+    /// Stops the running timer of either kind. Ending a timer by expiry passes
+    /// `restoringVolume: false` (the next `play()` restores); Off and a new timer restore.
+    private func clearSleepTimer(restoringVolume: Bool) {
+        sleepTimerTask?.cancel()
+        sleepTimerTask = nil
+        sleepFadeWindow = 0
+        if sleepTimerEndsAt != nil { sleepTimerEndsAt = nil }
+        if sleepAtChapterEnd { sleepAtChapterEnd = false }
+        cancelChapterSleepFade()
+        refreshChapterSleepBoundary()
+        if restoringVolume { restoreFullVolume() }
+    }
+
+    private func armMinuteSleepTimer(endsAt: Date, now: Date = .now) {
+        sleepTimerEndsAt = endsAt
+        sleepFadeWindow = SleepFadePolicy.window(forArmedSeconds: endsAt.timeIntervalSince(now))
+        startMinuteSleepStepper()
+        updateShakeDetector()
+    }
+
+    private func extendMinuteSleepTimer(to end: Date) {
+        armMinuteSleepTimer(endsAt: end)
+        restoreFullVolume()
+    }
+
+    /// Re-reads `sleepTimerEndsAt` on every wake, so Play inside the window or an extend that moves
+    /// the end later needs no restart. Sleeps at most 5 s before the window, then ticks at 10 Hz.
+    private func startMinuteSleepStepper() {
+        sleepTimerTask?.cancel()
+        sleepTimerTask = Task { [weak self] in
+            while !Task.isCancelled {
+                guard let self, let end = self.sleepTimerEndsAt else { return }
+                let remaining = end.timeIntervalSinceNow
+                if remaining <= 0 {
+                    self.expireMinuteSleepTimer()
+                    return
+                }
+                let window = self.sleepFadeWindow
+                let wait: TimeInterval
+                if remaining <= window {
+                    self.applySleepFadeVolume(remaining: remaining, window: window)
+                    wait = min(SleepFadePolicy.stepInterval, remaining)
+                } else {
+                    wait = min(remaining - window, 5)
+                }
+                try? await Task.sleep(for: .seconds(wait))
+            }
+        }
+    }
+
+    /// A fade touches the volume only while playing, and never on video-style AirPlay (external
+    /// playback), where expiry is a plain stop.
+    private func applySleepFadeVolume(remaining: TimeInterval, window: TimeInterval) {
+        guard isPlaying, !player.isExternalPlaybackActive else { return }
+        let volume = SleepFadePolicy.volume(remaining: remaining, window: window)
+        if player.volume != volume { player.volume = volume }
+    }
+
+    private func restoreFullVolume() {
+        if player.volume != 1 { player.volume = 1 }
+    }
+
+    /// True while a fade is under way (minute timer inside its window, or the chapter stepper).
+    private var isInSleepFadeWindow: Bool {
+        if chapterFadeTask != nil { return true }
+        guard let end = sleepTimerEndsAt else { return false }
+        return end.timeIntervalSinceNow <= sleepFadeWindow
+    }
+
+    /// A minute timer ran out. Rewinds only when the book was audible with no load pending (a
+    /// pending load is abandoned by the pause, and `currentTime` would belong to the old item).
+    private func expireMinuteSleepTimer() {
+        let rewinds = isPlaybackActive && !isLoadingItem && pendingPlaybackTarget == nil && !isAwaitingPlayReconcile
+        sleepTimerTask = nil
+        sleepFadeWindow = 0
+        sleepTimerEndsAt = nil
+        pause(restoringVolume: false)
+        interruptionController.forgetPlaybackBeforeInterruption()
+        if rewinds { applySleepExpiryRewind() }
+        startShakeGraceIfEnabled()
+        updateShakeDetector()
+    }
+
+    /// `sleepTimerRewindSeconds`, 30 when unset.
+    private var sleepTimerRewindSeconds: Double {
+        let key = SleepTimerSettingsKey.rewindSeconds.rawValue
+        guard settingsDefaults.object(forKey: key) != nil else { return SleepTimerRewindOption.defaultOption.rawValue }
+        let value = settingsDefaults.double(forKey: key)
+        return value.isFinite ? max(value, 0) : 0
+    }
+
+    /// Steps back from where the listener drifted off, keeping the break the expiry pause started so
+    /// the next Play's Smart Rewind still applies on top. Follows Smart Rewind's penalty rule.
+    private func applySleepExpiryRewind() {
+        let seconds = sleepTimerRewindSeconds
+        guard seconds > 0, let book = currentAudiobook, !book.isFinished, player.currentItem != nil,
+              pendingPlaybackTarget == nil, !isLoadingItem else { return }
+        let anchor = smartRewindAnchor
+        let target = RewindPosition.target(
+            trackIndex: currentTrackIndex,
+            time: currentTime,
+            seconds: seconds,
+            trackDurations: book.sortedTracks.map(\.duration)
+        )
+        let isSavingProgress = persistence.seekPenaltyRemaining == 0
+        if target.trackIndex != currentTrackIndex {
+            // The load commit persists and reports ABS progress; keep the app alive until it does.
+            endSleepRewindBackgroundTask()
+            sleepRewindBackgroundTask = UIApplication.shared.beginBackgroundTask(withName: "Sleep timer rewind") { [weak self] in
+                MainActor.assumeIsolated { self?.endSleepRewindBackgroundTask() }
+            }
+            navigate(
+                toTrack: target.trackIndex,
+                time: target.time,
+                autoplay: false,
+                seekPenaltyOverride: Self.rewindPenalty(isSavingProgress: isSavingProgress),
+                breakStart: anchor
+            ) { [weak self] in
+                self?.endSleepRewindBackgroundTask()
+            }
+            return
+        }
+        guard target.time < currentTime else { return }
+        seek(to: target.time, applyProgressPenalty: !isSavingProgress)
+        smartRewindAnchor = anchor
+        persistPlayback(force: true)
+        reportAudiobookshelfProgress()
+    }
+
+    private func endSleepRewindBackgroundTask() {
+        guard sleepRewindBackgroundTask != .invalid else { return }
+        UIApplication.shared.endBackgroundTask(sleepRewindBackgroundTask)
+        sleepRewindBackgroundTask = .invalid
+    }
+
+    // MARK: Sleep timer shake
+
+    private var isShakeToExtendEnabled: Bool {
+        settingsDefaults.bool(forKey: SleepTimerSettingsKey.shakeToExtend.rawValue)
+    }
+
+    /// The detector runs only while the setting is on and a timer is armed or the grace is open.
+    private func updateShakeDetector() {
+        let armed = sleepTimerEndsAt != nil || sleepAtChapterEnd
+        if isShakeToExtendEnabled, armed || shakeGraceTask != nil {
+            shakeDetector.start()
+        } else {
+            shakeDetector.stop()
+        }
+    }
+
+    /// Opens the 30 s after a natural expiry in which a shake still works. Holds a background task
+    /// so a locked phone keeps listening; its expiration ends the grace.
+    private func startShakeGraceIfEnabled() {
+        guard isShakeToExtendEnabled, currentAudiobook != nil else { return }
+        endShakeGrace()
+        shakeGraceBackgroundTask = UIApplication.shared.beginBackgroundTask(withName: "Sleep timer shake") { [weak self] in
+            MainActor.assumeIsolated { self?.endShakeGrace() }
+        }
+        shakeGraceTask = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(AudioPlayerManager.shakeGraceDuration))
+            guard !Task.isCancelled else { return }
+            self?.endShakeGrace()
+        }
+    }
+
+    private func endShakeGrace() {
+        let wasOpen = shakeGraceTask != nil || shakeGraceBackgroundTask != .invalid
+        shakeGraceTask?.cancel()
+        shakeGraceTask = nil
+        if shakeGraceBackgroundTask != .invalid {
+            UIApplication.shared.endBackgroundTask(shakeGraceBackgroundTask)
+            shakeGraceBackgroundTask = .invalid
+        }
+        if wasOpen { updateShakeDetector() }
+    }
+
+    /// A shake adds `SleepTimerExtension.shakeIncrement`: it extends a minute timer, turns End of
+    /// chapter into a minute timer ending that long after the chapter, or, in the grace after
+    /// expiry, plays and arms a timer for it.
+    private func handleSleepTimerShake() {
+        guard isShakeToExtendEnabled else { return }
+        let increment = SleepTimerExtension.shakeIncrement
+        if let end = sleepTimerEndsAt {
+            extendMinuteSleepTimer(to: SleepTimerExtension.extendedEnd(currentEnd: end, now: .now, by: increment))
+        } else if sleepAtChapterEnd {
+            let end = SleepTimerExtension.endAfterConvertingChapterTimer(
+                now: .now, chapterRemaining: chapterSleepRemaining, adding: increment
+            )
+            clearSleepTimer(restoringVolume: true)
+            armMinuteSleepTimer(endsAt: end)
+        } else if shakeGraceTask != nil {
+            armMinuteSleepTimer(endsAt: Date().addingTimeInterval(increment))
+            play()
+        } else {
+            return
+        }
+        restoreFullVolume()
+        sleepTimerShakeFeedback()
+    }
+
+    /// E2E fixture launches compress sleep timers (and extends) to `-e2e-sleep-timer-seconds N`.
+    private static var e2eSleepTimerSecondsOverride: Double? {
+        #if DEBUG
         let arguments = ProcessInfo.processInfo.arguments
         if arguments.contains("-e2e-fixture"),
            let index = arguments.firstIndex(of: "-e2e-sleep-timer-seconds"),
            arguments.indices.contains(index + 1),
-           let override = Double(arguments[index + 1]) {
-            seconds = override
+           let override = Double(arguments[index + 1]), override.isFinite, override > 0 {
+            return override
         }
         #endif
-        let endDate = Date().addingTimeInterval(seconds)
-        sleepTimerEndsAt = endDate
-        sleepTimerTask = Task {
-            try? await Task.sleep(for: .seconds(seconds))
-            guard !Task.isCancelled else { return }
-            await MainActor.run {
-                self.pause()
-                self.sleepTimerEndsAt = nil
-            }
-        }
+        return nil
     }
 
     var chapterSleepRemaining: Double {
@@ -1128,6 +1426,7 @@ final class AudioPlayerManager: NSObject, ObservableObject {
             trackDurations: durations
         ) + chapter.duration
         sleepChapterEnd = end
+        updateChapterSleepFade(forBoundary: end)
         let trackStart = durations.prefix(currentTrackIndex).reduce(0, +)
         let endInTrack = end - trackStart
         // AVPlayer itself clamps rendering here, including in the background and for streams.
@@ -1135,6 +1434,58 @@ final class AudioPlayerManager: NSObject, ObservableObject {
         player.currentItem?.forwardPlaybackEndTime = endInTrack > 0 && endInTrack <= duration + 0.05
             ? CMTime(seconds: min(endInTrack, duration), preferredTimescale: 600)
             : .invalid
+    }
+
+    /// Keeps the chapter fade in step with the boundary: the window is re-measured at arm and on a
+    /// retarget (never mid-fade for the same boundary), and moving back out of the window restores
+    /// full volume.
+    private func updateChapterSleepFade(forBoundary end: Double) {
+        if chapterFadeTask != nil, chapterSleepFadeEnd != end || chapterSleepRemaining > chapterSleepFadeWindow + 1 {
+            cancelChapterSleepFade()
+            restoreFullVolume()
+        }
+        if chapterFadeTask == nil {
+            chapterSleepFadeEnd = end
+            chapterSleepFadeWindow = SleepFadePolicy.window(forArmedSeconds: chapterSleepRemaining)
+        }
+        startChapterSleepFadeIfDue()
+    }
+
+    private func cancelChapterSleepFade() {
+        chapterFadeTask?.cancel()
+        chapterFadeTask = nil
+        chapterSleepFadeEnd = nil
+        chapterSleepFadeWindow = 0
+    }
+
+    /// Starts the 10 Hz chapter fade once the boundary is within the window (plus a second, since
+    /// the periodic observer that calls this ticks at 1 Hz).
+    private func startChapterSleepFadeIfDue() {
+        guard sleepAtChapterEnd, chapterFadeTask == nil, sleepChapterEnd != nil,
+              chapterSleepFadeWindow > 0, chapterSleepRemaining <= chapterSleepFadeWindow + 1 else { return }
+        chapterFadeTask = Task { [weak self] in
+            while !Task.isCancelled {
+                guard let self, self.sleepAtChapterEnd else { return }
+                if let remaining = self.liveChapterSleepRemaining {
+                    self.applySleepFadeVolume(remaining: remaining, window: self.chapterSleepFadeWindow)
+                }
+                try? await Task.sleep(for: .seconds(SleepFadePolicy.stepInterval))
+            }
+        }
+    }
+
+    /// Wall-clock seconds to the chapter boundary from the live playhead, or nil while a seek or
+    /// track load is pending (the tick is skipped then).
+    private var liveChapterSleepRemaining: TimeInterval? {
+        guard pendingSeek == nil, pendingPlaybackTarget == nil,
+              let end = sleepChapterEnd, let book = currentAudiobook else { return nil }
+        let live = player.currentTime().seconds
+        guard live.isFinite else { return nil }
+        let global = AudiobookshelfLibraryService.globalTime(
+            trackIndex: currentTrackIndex, timeInTrack: live,
+            trackDurations: book.sortedTracks.map(\.duration)
+        )
+        return TimeFormatter.speedAdjustedSeconds(max(0, end - global), rate: playbackRate)
     }
 
     func setProgressMarker() {
@@ -1382,6 +1733,9 @@ final class AudioPlayerManager: NSObject, ObservableObject {
             isPlaying = false
             lastPlayingObservedAt = nil
             player.replaceCurrentItem(with: item)
+            // A load leaves an expired timer's silence behind, but not a fade still running (a file
+            // boundary inside the window): its stepper keeps the level.
+            if !isInSleepFadeWindow { restoreFullVolume() }
             if currentAudiobook !== audiobook {
                 equalizer.bind(to: audiobook)
             }
@@ -1457,7 +1811,7 @@ final class AudioPlayerManager: NSObject, ObservableObject {
             if startsPlaying {
                 // Playing from here: no break to measure, and no rewind on top of the target.
                 smartRewindAnchor = nil
-                play(reconcileABS: false)
+                play(reconcileABS: false, restartsSleepFade: false)
             } else {
                 pauseCurrentItemWithoutInvalidatingLoad()
                 clearLoadingPlayback(for: audiobook.id)
@@ -1542,6 +1896,7 @@ final class AudioPlayerManager: NSObject, ObservableObject {
                 if self.isPlaying, let book = self.currentAudiobook {
                     self.sessionRecorder.tick(audiobook: book, context: self.modelContext)
                 }
+                self.startChapterSleepFadeIfDue()
                 self.updateProgressMarkerIfNeeded()
                 self.persistPlayback()
                 self.updateNowPlayingInfo()
@@ -1584,8 +1939,9 @@ final class AudioPlayerManager: NSObject, ObservableObject {
                        self.player.currentTime().seconds >= endInTrack - 0.05 {
                         self.pendingSeek = nil
                         self.currentTime = min(endInTrack, self.duration)
-                        self.pause()
-                        self.setSleepTimer(seconds: nil)
+                        self.pause(restoringVolume: false)
+                        self.clearSleepTimer(restoringVolume: false)
+                        self.interruptionController.forgetPlaybackBeforeInterruption()
                         if endInTrack >= self.duration - 0.05 {
                             if self.canGoToNextTrack {
                                 self.chapterSleepEndedItem = endedItem
@@ -1594,6 +1950,8 @@ final class AudioPlayerManager: NSObject, ObservableObject {
                                 self.markCurrentBookFinished()
                             }
                         }
+                        if self.currentAudiobook?.isFinished == false { self.startShakeGraceIfEnabled() }
+                        self.updateShakeDetector()
                         return
                     }
                     if endInTrack <= self.duration + 0.05 { return }
