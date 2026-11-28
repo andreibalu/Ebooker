@@ -137,6 +137,8 @@ test('welcome-back card: Settings → Playback → Welcome-back cards persists a
 test('welcome-back card: a streaming free book shows it too', async ({ app, device, screen }) => {
   await device.openApp(bundle, { relaunch: true,
     launchArguments: [...universal, '-e2e-welcome-streaming', '-e2e-reset-fixture'] });
+  // The library opens on Favorites; the streaming book isn't one.
+  await screen.getByTestId('libraryTab').tap();
   await screen.scrollUntilVisible(screen.getByTestId('book.card.E2E-Streaming-Book'));
   await screen.getByTestId('book.card.E2E-Streaming-Book').tap();
   await expect(screen.getByTestId('welcomeBack.card')).toBeVisible();

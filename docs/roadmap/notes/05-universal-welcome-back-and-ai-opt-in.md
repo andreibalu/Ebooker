@@ -23,3 +23,25 @@ Decisions made while implementing, beyond the list above:
 - **Superseded runs.** A generation counter, bumped by every `prepare` and `dismiss`, stops an older AI load from writing text or clearing the newer run's loading row.
 - **No Dynamic Type cap.** The card has no fixed geometry and scrolls with the detail view, so it grows with text size; at AX5 the buttons sit below the fold and need a scroll.
 - **Settings row.** "Welcome-back cards" is the last row of the Playback card, after Skip Forward.
+
+## E2E & Docs
+
+Decisions and results, 2026-11-28 (`Unpaged e2e`, iPhone 18 Pro, iOS 27.0).
+
+- New DEBUG hook `-e2e-welcome-streaming` seeds `E2E Streaming Book` (free LibriVox, not downloaded, two chapters at unreachable `127.0.0.1:9` URLs, saved 200 s, last played five days ago or `-e2e-welcome-days`). The ABS fixture book stays unused, because its reconcile talks to that port.
+- `-e2e-reset-fixture` now also clears `welcomeBackCards` and the three AI Features toggles (`useLocalAIFeatures`, `useSmartMomentNaming`, `useSmartSummary`) through string keys, so a toggle changed in one test never reaches the next.
+- The AI opt-in test lives in `purchases.e2e.ts` beside the Plus purchase helpers. It buys the trial through the local StoreKit sheet, opens AI Features from the Plus hub, taps the master toggle once and asserts naming and summary come on, then relaunches and asserts all three persist. It skips, with a stated reason, when the runtime reports no Apple Intelligence or the master toggle stays disabled. On this runtime it ran and passed.
+- The fixture library opens on Favorites, so the streaming test taps the Library tab first.
+- `docs/ios/playback.md` gained "Welcome-back card"; `ai.md` keeps the recap layer; `audiobookshelf.md` notes the stale position; `support.md` FAQ rewritten. The public support Gist is not updated here.
+
+Rerun:
+
+```sh
+export E2E_SIMULATOR_UDID=E6A83627-2FF5-4EB6-B2EC-EDF23F1A3737 E2E_BUILD_DIR=/tmp/unpaged-e2e-build npm_config_cache=<scratch>/npm-cache
+npm --prefix e2e run build:install
+npm --prefix e2e test -- tests/welcome-back.e2e.ts
+npm --prefix e2e test -- tests/purchases.e2e.ts --grep 'local AI features'
+npm --prefix e2e test -- tests/accessibility-layout.e2e.ts
+```
+
+Results on the core commits `ba3541f` and `d909013`: `welcome-back.e2e.ts` 13 passed, 1 skipped (real-model opt-in); the AI opt-in test passed; `accessibility-layout.e2e.ts` 5 of 6, then the one failure (`iCloud screens`, a `Locate…` button below the fold) passed alone. Screenshots are in `/private/tmp/claude-501/unpaged-slice05-evidence/shots/`.
