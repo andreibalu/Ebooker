@@ -76,6 +76,7 @@ Per book, persisted in `Audiobook.equalizerConfiguration`. Bands, presets and ra
 - `EqualizerTap` is a C-level `MTAudioProcessingTap` (biquads plus a soft limiter) on the realtime audio thread. One heap-allocated state block is shared by every item's mix. The main thread writes coefficients under its `os_unfair_lock`; the audio thread takes the lock only to copy them. Keep the render callback to that pattern.
 - `AudioEqualizerService` holds live `@Published` state and builds mixes. Its `persist()` does nothing while no book is bound.
 - `EqualizerSheet` binds through `@EnvironmentObject AudioEqualizerService`.
+- Volume Boost stays adjustable while the EQ is off: `setPreamp` stores it, and the tap applies it only once the EQ is on. The presets and bands cards are disabled while the EQ is off. Don't disable Volume Boost to match them.
 
 ## Reading sessions and stats
 
