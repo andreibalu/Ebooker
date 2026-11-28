@@ -67,7 +67,15 @@ Yes. Unpaged includes a **Save Moment** App Shortcut in the Shortcuts app. You c
 
 ### Can playback stop at the end of a chapter?
 
-Open the player's **Sleep Timer** menu and choose **End of chapter**, or a 5, 15, 30, or 60 minute timer. The chapter option shows the time remaining and pauses at the current chapter's end without starting the next chapter. Seeking or jumping to another chapter moves the timer to that chapter's end. Pausing manually keeps it armed; choose **Off** to cancel. It works with downloaded and streaming books, including while the app is in the background.
+Yes. Tap **Sleep Timer** in the player and choose **End of chapter**. It shows the time remaining and pauses at the current chapter's end without starting the next chapter. Seeking or jumping to another chapter moves the timer to that chapter's end. Pausing manually keeps it armed. It works with downloaded and streaming books, including while the app is in the background.
+
+### How does the sleep timer work?
+
+Tap **Sleep Timer** in the player. Choose a 5, 15, 30 or 60 minute timer, **End of chapter**, or **Custom…** for any length from 1 to 180 minutes. **Last used** arms your previous choice in one tap. While a minute timer runs, **+5 min** and **+15 min** add time, and **Cancel** turns the timer off.
+
+- **Fade out.** The book fades out gently over the last few seconds instead of stopping abruptly. For a minute timer, pressing Play, extending or cancelling brings the volume straight back; **End of chapter** keeps fading to the chapter's end.
+- **Rewind on expiry.** When a minute timer runs out while you're listening, Unpaged steps back a little (30 seconds by default; 15, 60 or Off under **Options**) so you pick up before you drifted off. Your usual **On Resume** rewind still applies when you press Play.
+- **Shake to extend.** Turn it on under **Options**, then shake your iPhone to add 10 minutes while the timer runs. For 30 seconds after the timer stops your book, a shake also resumes playback with a new 10-minute timer, as long as Unpaged stays on screen. It's off by default.
 
 ### How do I track my listening activity?
 

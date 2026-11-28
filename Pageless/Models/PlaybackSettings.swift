@@ -114,6 +114,68 @@ enum SleepTimerOption: Double, CaseIterable, Identifiable {
     }
 }
 
+/// `@AppStorage` keys of the sleep timer. The UI and `AudioPlayerManager` both read them.
+enum SleepTimerSettingsKey: String {
+    /// Double: how far a minute timer's natural expiry steps back (`SleepTimerRewindOption`).
+    case rewindSeconds = "sleepTimerRewindSeconds"
+    /// Double: the user's last armed choice in seconds. 0 or unset means none, -1 is End of chapter.
+    case lastSeconds = "lastSleepTimerSeconds"
+    /// Bool: shake to add 10 minutes while a timer runs. Default off.
+    case shakeToExtend = "sleepTimerShakeToExtend"
+}
+
+enum SleepTimerRewindOption: Double, CaseIterable, Identifiable {
+    case off = 0
+    case fifteen = 15
+    case thirty = 30
+    case sixty = 60
+
+    /// Used while `SleepTimerSettingsKey.rewindSeconds` is unset.
+    static let defaultOption: SleepTimerRewindOption = .thirty
+
+    var id: Double { rawValue }
+
+    var title: String {
+        switch self {
+        case .off:
+            "Off"
+        case .fifteen:
+            "15 seconds"
+        case .thirty:
+            "30 seconds"
+        case .sixty:
+            "60 seconds"
+        }
+    }
+}
+
+/// The custom sleep duration's grid: 1-minute steps up to 30, 5-minute steps beyond, within
+/// `minuteRange`.
+enum SleepTimerDurationScale {
+    static let minuteRange: ClosedRange<Int> = 1...180
+    /// The last minute value reached in 1-minute steps.
+    static let fineStepLimit = 30
+    static let coarseStep = 5
+
+    /// Clamps to `minuteRange` and snaps values above `fineStepLimit` to the nearest 5 minutes.
+    static func clamped(_ minutes: Int) -> Int {
+        let inRange = min(max(minutes, minuteRange.lowerBound), minuteRange.upperBound)
+        guard inRange > fineStepLimit else { return inRange }
+        let snapped = Int((Double(inRange) / Double(coarseStep)).rounded()) * coarseStep
+        return min(max(snapped, fineStepLimit), minuteRange.upperBound)
+    }
+
+    static func steppedUp(_ minutes: Int) -> Int {
+        let value = clamped(minutes)
+        return clamped(value + (value < fineStepLimit ? 1 : coarseStep))
+    }
+
+    static func steppedDown(_ minutes: Int) -> Int {
+        let value = clamped(minutes)
+        return clamped(value - (value <= fineStepLimit ? 1 : coarseStep))
+    }
+}
+
 enum AISettingsKey: String {
     case welcomeBackRecaps
 }

@@ -78,7 +78,7 @@ DEBUG-only launch hooks:
 | `-e2e-abs-rewind-current <seconds>` | Saves each Audiobookshelf book's current position as its marker, then sets the current position to this value. |
 | `-e2e-welcome-threshold-days <n>` | Overrides the three-day return threshold for this DEBUG fixture launch. |
 | `-e2e-fixture` | Opens the separate fixture store and seeds it once. |
-| `-e2e-reset-fixture` | Deletes the fixture store (fake iCloud Drive folder included), saved scene state, the fixture Audiobookshelf login, onboarding preference keys and the iCloud sync and audio preferences before seeding. |
+| `-e2e-reset-fixture` | Deletes the fixture store (fake iCloud Drive folder included), saved scene state, the fixture Audiobookshelf login, onboarding preference keys, the sleep timer's rewind, last-used and shake settings, and the iCloud sync and audio preferences before seeding. |
 | `-e2e-online` | Lets NetworkMonitor report a connection. The fixture is offline otherwise. |
 | `-e2e-librivox-feed <url>` | Sends LibriVox feed requests to `<url>`. |
 | `-e2e-rating-stub` | Counts rating-prompt requests in the on-screen `ratingPrompt.requests` label instead of raising the system sheet. |
@@ -88,7 +88,7 @@ DEBUG-only launch hooks:
 | `-e2e-rating-near-end` | On initial seeding, leaves four seconds of the listening book, so one tap on Play finishes it. |
 | `-e2e-rating-seed-listening` | On initial seeding, adds four listening days of an hour each: the prompt's habit signal. |
 | `-e2e-reading-streak-yesterday` | On initial seeding, skips the default today session and seeds a 3-day streak ending yesterday so the Reading Activity card shows streak-grace copy. |
-| `-e2e-sleep-timer-seconds <n>` | Makes every sleep-timer choice last n seconds. |
+| `-e2e-sleep-timer-seconds <n>` | Makes every minute sleep-timer choice last n seconds, and every +5/+15 extend add n seconds. Last used still records the real choice. |
 | `-e2e-smart-rewind-elapsed <seconds>` | Replaces every measured Smart Rewind break (in-session anchor and fresh load) on fixture launches. |
 | `-guide-clean-library` | On initial seeding, adds only the LibriVox catalog rows and no audiobooks, so the library starts empty. Used for marketing-site screen recordings. |
 | `-e2e-import` | Makes the import button hand a file to the import pipeline instead of opening the Files picker. |

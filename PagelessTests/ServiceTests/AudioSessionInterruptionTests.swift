@@ -100,3 +100,16 @@ struct AudioSessionInterruptionTests {
         #expect(controller.action(for: .ended, options: .shouldResume, isPlaying: false) == .none)
     }
 }
+
+extension AudioSessionInterruptionTests {
+    // Catches: the controller still remembering "was playing" after the sleep timer stopped the
+    // book mid-call, so the call's end restarts it.
+    @Test func forgettingPlaybackAfterASleepExpiryStopsTheResume() {
+        var controller = AudioSessionInterruptionController()
+        #expect(controller.action(for: .began, options: [], isPlaying: true) == .pause)
+
+        controller.forgetPlaybackBeforeInterruption()
+
+        #expect(controller.action(for: .ended, options: .shouldResume, isPlaying: false) == .none)
+    }
+}
