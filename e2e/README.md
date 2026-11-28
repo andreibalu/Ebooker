@@ -67,18 +67,20 @@ DEBUG-only launch hooks:
 
 | Hook | Effect |
 | --- | --- |
-| `-e2e-fake-recap <text>` | Uses a deterministic recap provider and segment transcriber, bypassing AI/Plus/local-AI gates only for welcome-back recaps on iOS 26+. `welcomeBack.providerCalls` exposes generation calls. |
+| `-e2e-fake-recap <text>` | Uses a deterministic recap provider and segment transcriber, bypassing AI/Plus/local-AI gates only for welcome-back recaps on iOS 26+. `welcomeBack.providerCalls` exposes generation calls. Leave it out to see the universal card every listener gets. `-welcomeBackCards NO` hides that card and `-welcomeBackRecaps NO` keeps it without a recap. |
 | `-e2e-transcript-file <path>` | Replaces only the welcome-back segment transcriber with the file's text, and shows the card without Plus or the local-AI setting. The recap model and its availability stay real. Use it to qualify the on-device model on a simulator without a speech asset. |
 | `-e2e-moment-transcript-file <path>` | Smart save transcribes to the file's text instead of the audio, and turns on without Plus or the AI settings. The model and its availability stay real. |
 | `-e2e-moment-analysis declined` | Every smart-save analysis declines, on any iOS, for the fallback name and notice. Turns smart save on like the transcript hook. |
 | `-e2e-welcome-days <n>` | On initial fixture seeding, sets the listening book's last-played date n days ago and saved/current progress to 200 seconds. |
+| `-e2e-welcome-streaming` | On initial seeding, adds `E2E Streaming Book`: a free LibriVox book kept as a stream (no files here, two chapters at unreachable 127.0.0.1:9 URLs), saved 200 s in and last played five days ago (or `-e2e-welcome-days <n>` days). It shows the universal welcome-back card on a streaming book without touching a network or `E2E Server Book`. |
+| `-e2e-welcome-server-book` | On initial seeding, adds `E2E Server Book`: a streaming Audiobookshelf book (no files here, item id `abs-hobbit` from the fake server, track at unreachable 127.0.0.1:9), saved 200 s in and last played five days ago (or `-e2e-welcome-days <n>` days). Signed in to the fake server it is online; without a connection it is offline. Don't combine with `-e2e-moment-search`, which seeds another `E2E Server Book`. |
 | `-e2e-persisted-recap <text>` | With welcome-days seeding, stores a matching recap at the saved position. |
 | `-e2e-persisted-recap-anchor <seconds>` | Anchors that recap at this position instead (saved progress is 200 s). |
 | `-e2e-abs-legacy-progress` | Clears each Audiobookshelf book's local progress write timestamp, as saved by builds before it existed. |
 | `-e2e-abs-rewind-current <seconds>` | Saves each Audiobookshelf book's current position as its marker, then sets the current position to this value. |
 | `-e2e-welcome-threshold-days <n>` | Overrides the three-day return threshold for this DEBUG fixture launch. |
 | `-e2e-fixture` | Opens the separate fixture store and seeds it once. |
-| `-e2e-reset-fixture` | Deletes the fixture store (fake iCloud Drive folder included), saved scene state, the fixture Audiobookshelf login, onboarding preference keys, the sleep timer's rewind, last-used and shake settings, and the iCloud sync and audio preferences before seeding. |
+| `-e2e-reset-fixture` | Deletes the fixture store (fake iCloud Drive folder included), saved scene state, the fixture Audiobookshelf login, onboarding preference keys, the sleep timer's rewind, last-used and shake settings, and the iCloud sync and audio preferences, the Welcome-back cards switch and the AI Features toggles before seeding. |
 | `-e2e-online` | Lets NetworkMonitor report a connection. The fixture is offline otherwise. |
 | `-e2e-librivox-feed <url>` | Sends LibriVox feed requests to `<url>`. |
 | `-e2e-rating-stub` | Counts rating-prompt requests in the on-screen `ratingPrompt.requests` label instead of raising the system sheet. |

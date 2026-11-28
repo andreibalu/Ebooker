@@ -1,10 +1,11 @@
 import { expect, type Screen } from 'e2e';
 import { test, tapVisibleCenter, longPressVisibleTop } from './native-actions.js';
+import { openConnectSheet, signIn } from '../support/abs-signin.js';
 import { appDataPath, bundle, terminate, writeAppBool } from '../support/simulator.js';
 import { existsSync, readFileSync, readdirSync, rmSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import {
-  ABS_API_KEY, ABS_PASSWORD, ABS_USERNAME, startFakeAudiobookshelf, type FakeAudiobookshelf,
+  ABS_API_KEY, startFakeAudiobookshelf, type FakeAudiobookshelf,
 } from '../support/fake-audiobookshelf.js';
 
 // `-e2e-online` lets NetworkMonitor report a connection; the fixture is offline by default.
@@ -31,29 +32,6 @@ function assertNoCachedTokens(root: string): void {
       expect(value).not.toContain('e2e-api-key');
     }
   }
-}
-
-type Keyboard = { typeFocusedText: (text: string) => Promise<void>; submitFocused: () => Promise<void> };
-
-async function openConnectSheet(screen: Screen) {
-  // The first tap selects Shelves; tapping the selected tab opens its source menu. Right after a
-  // reset launch a tap can be dropped, so tap one at a time until the menu shows.
-  const source = screen.getByRole('button', /Audiobookshelf/);
-  for (let attempt = 0; attempt < 4; attempt++) {
-    await screen.getByTestId('shelvesTab').tap();
-    await expect.poll(() => source.isVisible(), { timeout: 3_000 }).toBe(true).catch(() => undefined);
-    if (await source.isVisible()) break;
-  }
-  await source.tap();
-  await expect(screen.getByTestId('abs.connect.server')).toBeVisible();
-}
-
-async function signIn(screen: Screen, keyboard: Keyboard, server: string, password = ABS_PASSWORD) {
-  await screen.getByTestId('abs.connect.server').fill(server);
-  await screen.getByTestId('abs.connect.username').fill(ABS_USERNAME);
-  await screen.getByTestId('abs.connect.username').press('Enter');
-  await keyboard.typeFocusedText(password);
-  await keyboard.submitFocused();
 }
 
 async function withServer(body: (server: FakeAudiobookshelf) => Promise<void>) {

@@ -191,9 +191,13 @@ Tap the magnifying glass in My Library to search saved moments across every book
 
 On iPhone, touch and hold a moment on a book's page and choose **Share Moment**, or open the moment and tap the share button. Unpaged makes a quote card image from the cover, the quote (or the moment's name and note), the chapter and time, and the book's title and author, and opens the iOS share sheet. To keep every moment from a book, open the book's moments list and tap **Export Moments…** at the top of the list (it appears when the book has at least one moment). You get a Markdown file named after the book, with pinned moments first, then the rest in book order, each with its quote, note, tags, characters and spoken transcript. Both are shared only where you send them, and nothing leaves your iPhone until you choose where it goes.
 
-### Welcome-back recaps
+### Welcome-back cards and recaps
 
-With Unpaged Plus and local AI enabled on an Apple Intelligence-compatible iPhone running iOS 26 or later, opening a downloaded book after at least three days away can offer a recap above its playback controls. The book needs at least three minutes of saved progress and must be unfinished. The recap uses only audio before your saved listening point. Resume starts from saved progress with your configured resume offset; Not now hides the offer until a later listening session and another qualifying break. Turn off Welcome-back recaps in Settings → AI Features. Recaps run on-device and playback remains available while a recap loads. If a recap cannot be prepared, the offer disappears silently.
+After three or more days away from an unfinished book, Unpaged shows a **Welcome back** card above the playback controls. It is free for everyone and works for your own books, free LibriVox books and Audiobookshelf books. The card itself needs no internet, though an Audiobookshelf book you stream rather than download shows it only while you're connected, since it can't play offline. The book needs at least three minutes of saved progress. The card says how long it has been, where you left off (the chapter, how far through the book you are and how much is left) and your latest moment from before that point. **Resume** continues from your saved place, backed up by your On Resume setting; **Not now** hides the card until your next listening session and another break. For an Audiobookshelf book played on another device, the card shows this iPhone's saved place, and Resume may continue from a newer place on your server.
+
+With Unpaged Plus and local AI enabled on an Apple Intelligence-compatible iPhone running iOS 26 or later, a downloaded book's card can also show a short recap of the story so far. The recap uses only audio before your saved listening point and runs on your iPhone. The card and Resume work while it loads, and if a recap cannot be prepared the card simply stays as it is.
+
+To turn the cards off, go to **Settings → Playback → Welcome-back cards**. To keep the cards but skip the AI recap, turn off **Welcome-back recaps** in **Settings → AI Features**.
 
 ## Unpaged for Android
 

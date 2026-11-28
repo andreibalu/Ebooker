@@ -50,6 +50,16 @@ Screenshot display types in the API lag device names: the 6.9" set (1320×2868) 
 - Release notes are saved on the version.
 - `store-listing/` holds the drafted listing text for the next version.
 
+## Internal build after a feature
+
+Standing request (owner, 2026-11-29): every feature merged to `main` goes to internal TestFlight so the owner can try it.
+
+1. Point `dev` at the merged commit: `git push origin <main sha>:refs/heads/dev` (add `--force` when `dev` holds other commits).
+2. `scripts/xcode-cloud-build.sh Internal`.
+3. Find the new build under `/v1/builds` (`filter%5Bapp%5D=<app id>`, newest first) and wait for `processingState` `VALID`. If the upload fails with ITMS-90186 or ITMS-90062, the marketing version is already approved: bump `VERSION` and the pbxproj (Steps → 1), merge, and start again.
+4. Write "What to Test" on the build's `betaBuildLocalizations` entry (`PATCH` its `whatsNew`, or `POST /v1/betaBuildLocalizations` with locale `en-US` when none exists). Write for a tester, not a changelog: the feature in a sentence, then short steps for what to try and what should happen, including settings to flip and edge cases (no Plus, streaming books, offline). Mention anything a simulator couldn't verify. Keep it under 4,000 characters.
+5. Report the build number to the owner.
+
 ## Xcode Cloud
 
 Xcode Cloud builds start only when the owner asks for a TestFlight or App Store build; pushes start nothing. `scripts/xcode-cloud-build.sh` with no argument lists each workflow, whether it starts on push, and the branch it builds. With a workflow name it starts that workflow on its branch: `External` tests and archives for the App Store, `Internal` archives for internal TestFlight. `Internal` builds the `dev` branch, so point `dev` at the commit to ship first (`git push origin <sha>:refs/heads/dev`, adding `--force` when `dev` holds older commits).

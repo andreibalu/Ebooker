@@ -8,6 +8,15 @@ This matrix covers every iOS feature except Apple Intelligence and CloudKit itse
 - `support/fake-audiobookshelf.ts` serves an Audiobookshelf server on localhost.
 - The local `Products.storekit` configuration stands in for the App Store.
 
+## Validation, 2026-11-28 (slice 05: universal welcome-back and AI opt-in)
+
+`Unpaged e2e` (iPhone 18 Pro, iOS 27.0), branch `feat/05-universal-welcome-back-and-ai-opt-in`. Evidence is outside Git.
+
+- `welcome-back.e2e.ts`: 14 passed, 1 skipped (the opt-in real-model test) at `4e104aa`; `audiobookshelf.e2e.ts` 28 passed after the sign-in helpers moved to `e2e/support/abs-signin.ts`. New: a streaming Audiobookshelf book (`-e2e-welcome-server-book`) hides the card offline and shows it once signed in to the fake server.
+- Earlier run: New: the card without any AI (elapsed, "Where you left off", chapter and percent, latest moment, no recap text), Not now across relaunch, the cards setting off by launch argument and by the Settings toggle, a streaming free book, and Resume with the default On Resume rewind. The recap scenarios now assert the card on every runtime and the recap text only where the AI gates hold.
+- `purchases.e2e.ts` `turning on local AI features…`: passed. A bought Plus trial, then one tap on the master toggle turned smart naming and smart summary on, and all three survived a relaunch.
+- `accessibility-layout.e2e.ts`: 5 of 6 in the first full run (`…iCloud screens readable` did not find the second book's `Locate…` button after scrolling), 6 of 6 once that test was rerun alone.
+
 ## Validation, 2026-11-28 (slice 04: sleep timer comfort)
 
 `Unpaged e2e` (iPhone 18 Pro, iOS 27.0), branch `feat/04-sleep-timer-comfort`, run serially (`E2E_BUILD_DIR=/tmp/unpaged-e2e-build`). Evidence is outside Git.

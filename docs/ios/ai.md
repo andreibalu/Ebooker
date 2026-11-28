@@ -7,6 +7,7 @@ Read this before changing smart save, moment naming, transcription, recaps or we
 - `FoundationModels` and `SpeechAnalyzer` need iOS 26; the deployment target is lower. Real services (`MomentNamingService`, `RecapService`, `SpeechAnalyzerTranscriptionService`, `FoundationModelGeneration`) are `@available(iOS 26, *)`. View-model default initializers pick the real service or its `Unavailable…` stub with `if #available(iOS 26, *)`.
 - Result, context and error types (`MomentAnalysis`, `AIPassageContext`, `MomentNamingError`, `RecapError`, `RecapGenerationResult`, `SegmentTranscriptionError`) live in the protocol files, which import only Foundation, so older-iOS callers and mocks need no gating.
 - An AI surface renders only when all of these hold: `AppleIntelligenceCapability` (whose `isSmartNamingAvailable` checks model availability only, not speech recognition), Plus (`PlusEntitlementStore.shared.isPlus`, see `purchases.md`), the off-by-default `useLocalAIFeatures` setting, and the feature's own toggle. Copy an existing surface's gate (`PlayerView.useSmartSave`) when adding one.
+- **One-step opt-in.** Turning `useLocalAIFeatures` on while smart naming and smart summary are both off turns both on (`AISettingsView`), so enabling AI isn't a wall of three switches. `shortenSummary` stays off, and each feature can still be turned off on its own. Turning the master off clears them, so every re-enable starts with both on.
 
 ## Transcription: two tiers
 
@@ -42,9 +43,10 @@ Names come from `NLTagger` person names. Its name model is a downloadable langua
 
 ## Welcome-back recaps
 
-A card above the book-detail playback controls, for a downloaded, unfinished book left idle for days with enough saved progress. Thresholds live in `WelcomeBackRecapViewModel`. It needs the local-AI gate, Plus and the default-on `AISettingsKey.welcomeBackRecaps` setting.
+The AI layer of the welcome-back card (`playback.md` → Welcome-back card). The card itself shows for every listener; a recap is added inside it only when everything holds: iOS 26, the local-AI gate (`useLocalAIFeatures`), Plus, model availability, the default-on `AISettingsKey.welcomeBackRecaps` setting, and downloaded audio, because the recap transcribes local files. The E2E hooks bypass only the local-AI setting and Plus, and `-e2e-fake-recap` also skips model availability; iOS 26, the recap setting and downloaded audio still apply. Settings → Playback → Welcome-back cards turns the whole card off; recaps off or unavailable leaves the card in place without a recap.
 
-- Passive: a failed generation hides the card and never asks for speech permission.
+- Passive: a failed or declined generation removes only the loading row and leaves the rest of the card. It never asks for speech permission.
+- A recap replaces the "Where you left off" headline and adds the text row; without one neither appears. While generating, the card shows its loading row beside the position and moment.
 - Dismissal is device-local, stored per book against the last listening date, so new listening brings the card back.
 - Generation writes the book's stored progress recap, which the detail screen's recap also reads.
 - A cached recap is reused only when its anchor is at or slightly behind the saved position, never ahead. The tolerance is `Audiobook.progressRecapTolerance`.

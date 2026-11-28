@@ -28,7 +28,7 @@ Read the matching file before changing anything in its area:
 
 - **The repo is public.** API key ids, issuer ids, `.p8` contents, signing files and tokens live outside it (`~/.appstoreconnect/` and similar). Keep every credential out of commits, logs and PR text.
 - **Apple frameworks only.** The iOS app links no third-party package. Build features from system frameworks.
-- **Xcode Cloud builds run only when the owner asks.** Pushes start nothing. `docs/ios/release.md` has the script.
+- **Xcode Cloud builds run only when the owner asks.** Pushes start nothing. `docs/ios/release.md` has the script. One standing request (owner, 2026-11-29): after every feature merges to `main`, start an `Internal` build of that commit and write its TestFlight "What to Test" notes, so the owner can try the feature (`docs/ios/release.md` → Internal build after a feature).
 - **Public docs follow the app.** `support.md`, `privacy-policy.md` and `EULA.md` are the source for the App Store support, privacy and terms pages. The site renders them at `/support/`, `/privacy/` and `/terms/`, and public GitHub Gists mirror them. Update the source in the same commit, then the matching Gist. Each kind of change touches these pages:
   - Permissions (`NS*UsageDescription` in `Info.plist`): support and privacy.
   - Network behavior, third-party services, collected data: privacy.

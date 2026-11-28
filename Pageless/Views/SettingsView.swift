@@ -32,6 +32,7 @@ struct SettingsView: View {
     @AppStorage("skipForwardSeconds") private var skipForwardSeconds = SkipIntervalOption.thirty.rawValue
     @AppStorage("momentBacktrackSeconds") private var momentBacktrackSeconds = MomentBacktrackOption.exact.rawValue
     @AppStorage("startOnFreeBooks") private var startOnFreeBooks = false
+    @AppStorage(PlaybackSettingKey.welcomeBackCards.rawValue) private var welcomeBackCards = true
     @AppStorage(AppAppearance.storageKey) private var appearance = AppAppearance.system
     @AppStorage(IcloudSyncGate.preferenceKey) private var iCloudSyncEnabled = false
 
@@ -389,8 +390,16 @@ struct SettingsView: View {
                         rowTitle: \.title,
                         isExpanded: expandedPicker == .skipForward,
                         onToggle: { togglePicker(.skipForward) },
-                        isLast: true
+                        isLast: false
                     )
+                    SettingsToggleRow(isOn: $welcomeBackCards) {
+                        SettingsRowLabel(
+                            title: "Welcome-back cards",
+                            caption: "Show where you left off after three days away from a book"
+                        )
+                    }
+                    .padding(.horizontal, 12)
+                    .accessibilityIdentifier("settings.welcomeBackCards")
                 }
             }
         }
