@@ -1,0 +1,102 @@
+# Slice 04 notes: Sleep Timer Comfort
+
+Temporary. Fold the durable parts into `docs/ios/playback.md` and delete this file before merge.
+
+## Decisions
+
+Adopted after the decision review: Opus 5.5 `high` is the review of record, with Gemini 4 Neon `high` beside it. `(review)` marks a change either asked for.
+
+### Fade
+
+1. **Mechanism.** `AVPlayer.volume` on `AudioPlayerManager.player`, never the system volume. Not an `EqualizerTap` gain: the tap is on every audio-bearing item but bypassed when the EQ is off. It gets a nil mix for assets with no audio track, runs on the realtime thread, and slice 06 is about to rewrite its gating (review: the earlier reason was wrong).
+   - A pure `SleepFadePolicy`:
+     - `window(forArmedSeconds:)` returns `min(12, armed * 0.25)`.
+     - `volume(remaining:window:)` is an equal-power curve, 1 at `remaining >= window` and 0 at 0.
+   - A 10 Hz stepper `Task` recomputes `remaining` from `sleepTimerEndsAt - now` on every tick, so it never relies on one long sleep (review).
+   - It changes the volume only while `isPlaying` (review).
+   - While `player.isExternalPlaybackActive` is true, it skips the fade, and expiry is a plain hard stop. Audio-only AirPlay 2 routes go through the audio session and should fade. That's a device check (review).
+2. **Restore points (review).** One `restoreFullVolume()` helper, called:
+   - at the very top of `play()`, before its early returns;
+   - in `load()`;
+   - on extend, cancel/Off and any new timer;
+   - in `unloadIfCurrent` and `markCurrentBookFinished` (both already go through `setSleepTimer(nil)`);
+   - for a manual pause, in `pauseInternal`, so route-loss pauses restore too.
+
+   The expiry pause does **not** restore right away (an audible pop while the buffer drains). The next `play()` restores.
+   **Play inside the fade window** of a running minute timer restores full volume and pushes `sleepTimerEndsAt` to at least `now + window`, so the fade restarts from full volume.
+   A fade at volume 0 leaves `timeControlStatus`, `lastAudibleAt` and `isPlaybackActive` as they were, so interruptions and route loss behave as in slice 03.
+3. **End of chapter.** The same 10 Hz stepper, started while `sleepAtChapterEnd` once `chapterSleepRemaining <= window + 1` (the periodic observer only ticks at 1 Hz, review).
+   - It reads the live `player.currentTime()` when no seek or target is pending.
+   - The window is `min(12, chapter wall-clock remaining at arm or retarget * 0.25)`.
+   - `refreshChapterSleepBoundary()` recomputes the window and restores 1.0 whenever the boundary moves out of the window.
+   - `forwardPlaybackEndTime` still does the hard stop.
+
+### Rewind on expiry
+
+4. **Minute timers only**, and only when `isPlaybackActive` captured *before* the expiry `pause()` is true with no load pending. Otherwise there's no rewind: `pause()` abandons a pending load, and `currentTime` belongs to the old item (review). It also skips a finished book.
+   - **Setting.** `@AppStorage("sleepTimerRewindSeconds")` (Double): Off/15/30/60, default 30. The picker is in `SleepTimerSheet`'s options section.
+   - **Applying it.** `RewindPosition.target` plus the slice 03 non-destructive penalty rule (keeps a running penalty, starts none; the marker never moves back).
+     - Same track: `seek`.
+     - Another track: `navigate(autoplay: false)`.
+   - **The anchor survives (review: today `seek` and `navigate` clear it).** Add a `clearsSmartRewindAnchor: Bool = true` parameter, or capture the anchor the expiry pause set and set it again after the rewind. Same-track: restore it after the seek. Cross-track: thread a `breakStart` through `navigate` into `load`. A unit test covers both paths.
+   - **Stacking.** The next Play applies the Smart Rewind tier on top. Sleep rewind covers dozing before expiry, and Smart Rewind covers the break. Documented.
+   - **Persist and ABS (review).** After the rewind, `persistPlayback(force: true)` and `reportAudiobookshelfProgress()`, so ABS carries the rewound position. A cross-track rewind holds a `beginBackgroundTask` until it commits.
+5. **Interruption bug (review, existing).** If a timer expires during a call, `.ended` with `shouldResume` still calls `play()`. Expiry (minute and chapter) resets the interruption controller's `wasPlayingBeforeInterruption`. A unit test covers it.
+
+### Sheet, extend, custom, last used
+
+6. **Extend.** `extendSleepTimer(by:)` sets the end to `max(currentEnd, now) + delta`. It re-creates the stepper and restores volume, and it never writes `lastSleepTimerSeconds` (review). In E2E fixture launches with `-e2e-sleep-timer-seconds N`, an extend adds N seconds. It applies to minute timers only. While a minute timer runs, the sheet shows +5 min, +15 min and Cancel; for End of chapter it shows Cancel only.
+7. **`SleepTimerSheet`** replaces the menu, with the calm look of `PlaybackSpeedSheet`. It uses a custom header with the navigation bar hidden and no `NavigationStack` toolbar, because the toolbar makes E2E hit-testing flaky on iOS 27 (review).
+   - **Contents:**
+     - the presets;
+     - "Custom…" from 1 to 180 min, in 1-min steps to 30 and 5-min steps beyond, through a pure `SleepTimerDurationScale`;
+     - the "Last used" chip;
+     - the extend and cancel row;
+     - an options section with the rewind picker and the shake toggle.
+   - **Dismissal.** A preset, a custom Start or the chip arms the timer and dismisses the sheet. Extend and Cancel keep it open.
+   - **Kept identifiers.** It keeps `player.sleep` (the quick-action button, whose labels "Sleep Timer" and "End of chapter" stay), `player.sleep.endOfChapter` and `player.sleep.<seconds>`.
+   - **New identifiers.** It adds `player.sleep.off`, `player.sleep.custom`, `player.sleep.custom.start`, `player.sleep.extend5`, `player.sleep.extend15`, `player.sleep.lastUsed`, `player.sleep.rewind` and `player.sleep.shake`.
+   - `setSleepTimer(seconds:)` accepts any finite positive value. `SleepTimerOption` stays the list of presets.
+8. **Last used.** `@AppStorage("lastSleepTimerSeconds")` (0 means none, End of chapter is -1) is written on every arm with the user's choice, *before* the DEBUG override replaces it (review). The chip reads "Last used: 45 min" or "Last used: End of chapter". `E2EFixtures` reset clears the three new keys (review).
+
+### Shake
+
+9. **`SleepTimerShakeDetector`** sits behind a protocol.
+   - **Detection.** `CMMotionManager` accelerometer at 20 Hz. A shake is two peaks of |a| − 1 g above about 2.3 g within 0.8 s, followed by a 2 s cooldown (review). No `Info.plist` key is needed.
+   - **Setting.** `@AppStorage("sleepTimerShakeToExtend")`, default off, toggled in the sheet. It starts and stops live when toggled while a timer is armed (review).
+   - **When it runs.** Only while a timer is armed, plus a 30 s grace after a natural expiry. The grace holds a `beginBackgroundTask`, and its expiration handler stops the detector (review).
+   - **Stopping.** It stops on cancel, the end of the grace, a manual `play()`, a new timer, `unloadIfCurrent`, `markCurrentBookFinished` and `willTerminate`. Off never starts a grace.
+   - **What a shake does.** It adds 10 min:
+     - a minute timer is extended;
+     - End of chapter becomes a minute timer that ends 10 min after the chapter end on the wall clock;
+     - in the grace it plays (Smart Rewind gives 0 for a break under 30 s) and arms a 10-min timer.
+   - **Feedback.** It restores the volume and plays a light haptic.
+   - **Copy.** "Shake to add 10 minutes. Works while the timer runs; after it stops, keep Unpaged on screen."
+
+### Docs and tests
+
+10. **Docs.**
+    - `docs/ios/playback.md`: the Sleep timer section.
+    - `support.md`: replace the stale wording at line 70, and add the sheet, extend, rewind and shake. Then update the mirror Gist.
+    - `privacy-policy.md`: one sentence near line 14 saying shake-to-extend reads motion on the device only while a timer runs and stores nothing. Then the Gist.
+    - `e2e/README.md` and `e2e/COVERAGE.md`.
+    - No synced schema or EULA change.
+11. **Tests.**
+    - **E2E:**
+      - custom duration;
+      - +5 extend (the end moves later);
+      - cancel (the button reads "Sleep Timer");
+      - expiry rewind from a known position. Add a `-e2e-sleep-timer-rewind-seconds` hook if the 30 s default can't fit the compressed timer;
+      - the existing minute and chapter sleep tests stay green.
+    - **Unit tests:**
+      - `SleepFadePolicy`;
+      - `SleepTimerDurationScale`;
+      - extend and convert arithmetic;
+      - shake peak and cooldown;
+      - the anchor surviving both rewind paths;
+      - the interruption `.ended` after expiry not calling `play()`.
+    - **Physical iPhone only:** shake, and the real background and AirPlay fade.
+
+## Layer notes
+
+(Each implementer adds a section below.)
