@@ -220,3 +220,44 @@ test('on an iPhone without Apple Intelligence, Plus says so above the plans befo
   await expect(screen.getByRole('button', /^Apple Intelligence, /)).toBeHidden();
   await app.screenshot('plus-unsupported-device');
 });
+
+test('turning on local AI features turns on smart naming and smart summary together, and they persist', {
+  timeout: 300_000,
+}, async ({ app, device, screen }) => {
+  resetStoreKitLedger();
+  // The master toggle needs Plus and an available model. Buy the trial like a listener would.
+  await openPlusCard(device, screen, ['-e2e-reset-fixture']);
+  const link = screen.getByRole('button', /^Apple Intelligence, /);
+  const purchase = screen.getByRole('button', 'Try 1 week free');
+  await screen.scrollUntilVisible(purchase);
+  test.skip(await screen.getByTestId('plus.unsupportedDeviceNote').isVisible(),
+    'this runtime reports no Apple Intelligence, so the master toggle stays disabled');
+  await tapVisibleCenter(purchase);
+  await pressSheet(sheet.confirm);
+  await confirmPurchaseAlert(screen);
+  await expect(screen.getByText('7 days remaining').first()).toBeVisible({ timeout: 30_000 });
+
+  const open = async () => {
+    await openPlusCard(device, screen);
+    await screen.scrollUntilVisible(link);
+    await tapVisibleCenter(link);
+    await expect(screen.getByText('AI Features', { exact: true }).first()).toBeVisible();
+  };
+  const switchOf = (id: string) => screen.getByTestId(id).getByRole('switch').last();
+  await open();
+  const master = switchOf('settings.useLocalAIFeatures');
+  test.skip(!(await master.isEnabled()),
+    'Apple Intelligence is unavailable to this simulator (model not ready), so the master toggle is disabled');
+  await expect(master).not.toBeChecked();
+  await tapVisibleCenter(master);
+  // One tap, three switches: the sub-toggles no longer need a separate visit each.
+  await expect(master).toBeChecked();
+  await expect(switchOf('settings.useSmartMomentNaming')).toBeChecked();
+  await expect(switchOf('settings.useSmartSummary')).toBeChecked();
+  await app.screenshot('ai-opt-in-all-on');
+
+  await open();
+  await expect(switchOf('settings.useLocalAIFeatures')).toBeChecked();
+  await expect(switchOf('settings.useSmartMomentNaming')).toBeChecked();
+  await expect(switchOf('settings.useSmartSummary')).toBeChecked();
+});

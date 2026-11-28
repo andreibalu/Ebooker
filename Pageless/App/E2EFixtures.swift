@@ -115,6 +115,11 @@ enum E2EFixtures {
                 UserDefaults.standard.removeObject(forKey: key)
             }
             UserDefaults.standard.removeObject(forKey: AISettingsKey.welcomeBackRecaps.rawValue)
+            // The cards switch and the AI Features toggles are plain string keys. A reset run starts
+            // with the defaults (cards on, AI off), so a UI toggle in one test never leaks into the next.
+            for key in ["welcomeBackCards", "useLocalAIFeatures", "useSmartMomentNaming", "useSmartSummary"] {
+                UserDefaults.standard.removeObject(forKey: key)
+            }
             // UIKit scene restoration would otherwise reopen whatever screen the previous run
             // ended on (for example Reading stats), so a reset must also start from the root.
             let savedState = support.deletingLastPathComponent()
@@ -253,6 +258,31 @@ enum E2EFixtures {
                                      audiobook: secondBook)
         context.insert(secondTrack)
         secondBook.tracks.append(secondTrack)
+        // A free LibriVox book kept as a stream (no files here), left 200 s into its first chapter
+        // five days ago, so the universal welcome-back card can be shown on a streaming book.
+        if ProcessInfo.processInfo.arguments.contains("-e2e-welcome-streaming") {
+            let days = argument("-e2e-welcome-days").flatMap(Double.init) ?? 5
+            let streaming = Audiobook(title: "E2E Streaming Book", author: "Fixture Author",
+                                      folderName: "E2E-Streaming-Book", totalDuration: 600,
+                                      isFreeBook: true, isDownloaded: false)
+            context.insert(streaming)
+            for index in 0..<2 {
+                let streamTrack = AudioTrack(title: "E2E Stream Chapter \(index + 1)",
+                                             originalFileName: "stream-\(index).mp3", storedFileName: "",
+                                             orderIndex: index, duration: 300, audiobook: streaming)
+                // Port 9 (discard) refuses connections: the card needs no network, and a stray
+                // Resume fails fast instead of reaching a real host.
+                streamTrack.remoteURLString = "http://127.0.0.1:9/e2e-stream-\(index).mp3"
+                context.insert(streamTrack)
+                streaming.tracks.append(streamTrack)
+            }
+            streaming.lastPlayedAt = Date.now.addingTimeInterval(-days * 86_400)
+            streaming.currentTrackIndex = 0
+            streaming.currentTime = 200
+            streaming.progressTrackIndex = 0
+            streaming.progressTime = 200
+            streaming.progressUpdatedAt = streaming.lastPlayedAt
+        }
         if ProcessInfo.processInfo.arguments.contains("-e2e-moment-search") {
             let orphan = Audiobook(title: "E2E Missing Audio", author: "Fixture Author",
                                    folderName: "E2E-Missing-Audio", totalDuration: 300)
