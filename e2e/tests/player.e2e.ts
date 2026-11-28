@@ -132,14 +132,16 @@ test('a minute timer that runs out steps back 30 seconds from where it stopped',
   expect(after).toBeGreaterThanOrEqual(before + 4 - 30 - 1);
   expect(after).toBeLessThanOrEqual(before + Math.ceil(elapsed) - 30 + 1);
   await expect(screen.getByTestId('player.title')).toHaveText('E2E Chapter 1');
-  // The rewound position is saved, not just shown: it survives a relaunch.
-  await device.openApp(bundle, { relaunch: true, launchArguments: fixture });
+  // The rewound position is saved, not just shown: it survives a relaunch. A zero break keeps
+  // Smart Rewind out of it, so an unsaved rewind can't hide behind the resume rewind.
+  await device.openApp(bundle, { relaunch: true, launchArguments: [...fixture, '-e2e-smart-rewind-elapsed', '0'] });
   await screen.getByTestId('book.card.E2E-Listening-Book').tap();
   await screen.getByTestId('book.play').tap();
   await expect(playPause).toHaveAccessibleName('Pause playback');
   await playPause.tap();
   const resumed = scrubberSeconds(await scrubber.inputValue());
-  expect(resumed).toBeLessThan(before);
+  expect(resumed).toBeGreaterThanOrEqual(after - 1);
+  expect(resumed).toBeLessThanOrEqual(after + 4);
 });
 
 test('the Last used chip re-arms the previous choice after relaunch', async ({ device, screen }) => {
