@@ -52,10 +52,11 @@ final class StoreKitTransactionTests {
         let store = PlusEntitlementStore.shared
         store.purchaseError = nil
         store.restoreError = nil
-        _ = await Self.waitUntil {
+        let settled = await Self.waitUntil {
             await store.refreshEntitlements()
             return store.isPlus == expectingPlus
         }
+        #expect(settled, "Transaction.currentEntitlements still disagrees with the reset ledger after 15 s")
         await store.loadProduct()
         return store
     }
