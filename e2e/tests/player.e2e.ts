@@ -49,6 +49,118 @@ test('the sleep timer pauses playback when it expires', async ({ device, screen 
   await expect(screen.getByTestId('player.sleep')).toContainText('Sleep Timer');
 });
 
+test('a custom sleep duration arms from the sheet, and Cancel turns the timer off', async ({ device, screen }) => {
+  await device.openApp(bundle, { relaunch: true, launchArguments: [...fixture, '-e2e-reset-fixture'] });
+  await openListeningBookPaused(screen);
+  await screen.getByTestId('player.sleep').tap();
+  // A reset run has no remembered choice, so the Last used chip stays hidden.
+  await expect(screen.getByTestId('player.sleep.lastUsed')).toBeHidden();
+  await screen.getByTestId('player.sleep.custom').tap();
+  const readout = screen.getByTestId('player.sleep.custom.readout');
+  await expect(readout).toHaveText('20 min');
+  await screen.getByTestId('player.sleep.custom.increment').tap();
+  await expect(readout).toHaveText('21 min');
+  await screen.getByTestId('player.sleep.custom.decrement').tap();
+  await screen.getByTestId('player.sleep.custom.decrement').tap();
+  await expect(readout).toHaveText('19 min');
+  const start = screen.getByTestId('player.sleep.custom.start');
+  await screen.scrollUntilVisible(start);
+  await start.tap();
+  // Start dismisses the sheet, and the quick action counts down from 19 minutes.
+  await expect(start).toBeHidden();
+  await expect(screen.getByTestId('player.sleep')).toContainText(/18:[3-5]\d|19:00/);
+
+  await screen.getByTestId('player.sleep').tap();
+  await expect(screen.getByTestId('player.sleep.remaining')).toHaveText(/^(18:[3-5]\d|19:00)$/);
+  await screen.getByTestId('player.sleep.off').tap();
+  // Cancel keeps the sheet open and removes the running-timer card.
+  await expect(screen.getByTestId('player.sleep.off')).toBeHidden();
+  await screen.getByTestId('sleep.done').tap();
+  await expect(screen.getByTestId('player.sleep')).toContainText('Sleep Timer');
+});
+
+test('+5 min moves a running sleep timer\'s end later', async ({ device, screen }) => {
+  // DEBUG-only: every timer choice, and every extend, lasts 600 seconds in this launch.
+  await device.openApp(bundle, { relaunch: true, launchArguments: [...fixture, '-e2e-reset-fixture', '-e2e-sleep-timer-seconds', '600'] });
+  await openListeningBookPaused(screen);
+  await screen.getByTestId('player.sleep').tap();
+  await screen.getByRole('button', '15 minutes').tap();
+  await expect(screen.getByTestId('player.sleep')).toContainText(/9:[3-5]\d|10:00/);
+  await screen.getByTestId('player.sleep').tap();
+  const remaining = screen.getByTestId('player.sleep.remaining');
+  await expect(remaining).toHaveText(/^(9:[3-5]\d|10:00)$/);
+  await screen.getByTestId('player.sleep.extend5').tap();
+  // The extend adds the compressed 600 s to the time left, and the sheet stays open.
+  await expect(remaining).toHaveText(/^(19:[3-5]\d|20:00)$/);
+  await expect(screen.getByTestId('player.sleep.extend5')).toBeVisible();
+  await screen.getByTestId('sleep.done').tap();
+  await expect(screen.getByTestId('player.sleep')).toContainText(/19:[3-5]\d|20:00/);
+});
+
+function scrubberSeconds(value: string) {
+  const match = value.match(/^(\d+):(\d\d) of /);
+  if (!match) throw new Error(`Unexpected scrubber value: ${value}`);
+  return Number(match[1]) * 60 + Number(match[2]);
+}
+
+test('a minute timer that runs out steps back 30 seconds from where it stopped', async ({ device, screen }) => {
+  // DEBUG-only: the timer lasts 4 seconds. The rewind is the shipping default (30 s, key unset).
+  await device.openApp(bundle, {
+    relaunch: true,
+    launchArguments: [...fixture, '-e2e-reset-fixture', '-e2e-sleep-timer-seconds', '4', '-skipForwardSeconds', '60'],
+  });
+  await openListeningBookPaused(screen);
+  const scrubber = screen.getByTestId('player.scrubber');
+  const playPause = screen.getByTestId('player.playPause');
+  await screen.getByLabel('Skip forward').first().tap();
+  await screen.getByLabel('Skip forward').first().tap();
+  await expect(scrubber).toHaveValue(/^02:0\d of 05:00$/);
+  const before = scrubberSeconds(await scrubber.inputValue());
+
+  const started = Date.now();
+  await playPause.tap();
+  await expect(playPause).toHaveAccessibleName('Pause playback');
+  await screen.getByTestId('player.sleep').tap();
+  await screen.getByRole('button', '15 minutes').tap();
+  await expect(playPause).toHaveAccessibleName('Play playback', { timeout: 15_000 });
+  const elapsed = (Date.now() - started) / 1_000;
+  await expect(screen.getByTestId('player.sleep')).toContainText('Sleep Timer');
+
+  // At least the 4 s timer played, at most the wall-clock time since Play; then 30 s back.
+  await expect.poll(async () => scrubberSeconds(await scrubber.inputValue()), { timeout: 5_000 }).toBeLessThan(before);
+  const after = scrubberSeconds(await scrubber.inputValue());
+  expect(after).toBeGreaterThanOrEqual(before + 4 - 30 - 1);
+  expect(after).toBeLessThanOrEqual(before + Math.ceil(elapsed) - 30 + 1);
+  await expect(screen.getByTestId('player.title')).toHaveText('E2E Chapter 1');
+  // The rewound position is saved, not just shown: it survives a relaunch.
+  await device.openApp(bundle, { relaunch: true, launchArguments: fixture });
+  await screen.getByTestId('book.card.E2E-Listening-Book').tap();
+  await screen.getByTestId('book.play').tap();
+  await expect(playPause).toHaveAccessibleName('Pause playback');
+  await playPause.tap();
+  const resumed = scrubberSeconds(await scrubber.inputValue());
+  expect(resumed).toBeLessThan(before);
+});
+
+test('the Last used chip re-arms the previous choice after relaunch', async ({ device, screen }) => {
+  await device.openApp(bundle, { relaunch: true, launchArguments: [...fixture, '-e2e-reset-fixture'] });
+  await openListeningBookPaused(screen);
+  await screen.getByTestId('player.sleep').tap();
+  await screen.getByRole('button', '30 minutes').tap();
+  await expect(screen.getByTestId('player.sleep')).toContainText(/29:[3-5]\d|30:00/);
+
+  // The timer ends with the process; the remembered choice does not.
+  await device.openApp(bundle, { relaunch: true, launchArguments: fixture });
+  await openListeningBookPaused(screen);
+  await expect(screen.getByTestId('player.sleep')).toContainText('Sleep Timer');
+  await screen.getByTestId('player.sleep').tap();
+  const chip = screen.getByTestId('player.sleep.lastUsed');
+  await expect(chip).toHaveAccessibleName('Last used: 30 min');
+  await chip.tap();
+  await expect(chip).toBeHidden();
+  await expect(screen.getByTestId('player.sleep')).toContainText(/29:[3-5]\d|30:00/);
+});
+
 test('a chosen playback speed is remembered for the book after relaunch', async ({ device, screen }) => {
   await device.openApp(bundle, { relaunch: true, launchArguments: [...fixture, '-e2e-reset-fixture'] });
   await openListeningBookPaused(screen);
@@ -163,11 +275,22 @@ test('the chapter list marks the current chapter and jumps to another', async ({
   await screen.getByRole('button', 'Done').tap();
 });
 
+/**
+ * `openApp` can return before the launched app has run its fixture reset. A relaunch right after
+ * it (to pick up a copied-in file) then kills that launch, and the next launch keeps the previous
+ * test's store: an M4B imported earlier makes the import report "Already in Library". Waiting for
+ * the seeded library proves the reset ran.
+ */
+async function waitForResetLaunch(screen: Screen) {
+  await expect(screen.getByTestId('book.card.E2E-Listening-Book')).toBeVisible({ timeout: 20_000 });
+}
+
 test('an imported M4B shows its embedded chapters and plays from the chosen one', {
   timeout: 300_000,
 }, async ({ device, screen }) => {
   // A reset launch empties the fixture folder, so the file goes in after it.
   await device.openApp(bundle, { relaunch: true, launchArguments: [...fixture, '-e2e-reset-fixture'] });
+  await waitForResetLaunch(screen);
   const m4b = fileURLToPath(new URL('../../PagelessTests/Fixtures/chaptered.m4b', import.meta.url));
   copyFileSync(m4b, join(appDataPath(), 'Library', 'Application Support', 'E2EFixtures', 'chaptered.m4b'));
   await device.openApp(bundle, { relaunch: true, launchArguments: [...fixture, '-e2e-import', '-e2e-import-file', 'chaptered.m4b'] });
@@ -199,6 +322,7 @@ async function saveChapterSleepEvidence(name: string) {
 
 async function openChapteredSleepBook(device: { openApp: (bundle: string, options: { relaunch: boolean; launchArguments: string[] }) => Promise<unknown> }, screen: Screen) {
   await device.openApp(bundle, { relaunch: true, launchArguments: [...fixture, '-e2e-reset-fixture'] });
+  await waitForResetLaunch(screen);
   copyFileSync(fileURLToPath(new URL('../../PagelessTests/Fixtures/chaptered.m4b', import.meta.url)),
     join(appDataPath(), 'Library', 'Application Support', 'E2EFixtures', 'chaptered.m4b'));
   await device.openApp(bundle, { relaunch: true, launchArguments: [...fixture, '-e2e-import', '-e2e-import-file', 'chaptered.m4b', '-skipForwardSeconds', '2'] });
