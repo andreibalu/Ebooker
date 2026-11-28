@@ -2,15 +2,16 @@
 set -e
 
 # Auto-versioning for Xcode Cloud
-# - VERSION file holds major.minor (e.g. "1.1")
-# - Main builds:  1.1       (build N)
-# - Dev builds:   1.1.N     (build N)
-# - To bump: edit VERSION to "1.2", "2.0", etc.
+# - VERSION holds the marketing version: major.minor ("1.1") or major.minor.patch ("1.8.0")
+# - Main builds:  VERSION as is (build N)
+# - Dev builds:   major.minor.N when VERSION has two parts, else VERSION as is (build N).
+#   App Store Connect rejects a marketing version with more than three numbers,
+#   so a three-part VERSION never gets the build number appended.
 
 VERSION_FILE="$CI_PRIMARY_REPOSITORY_PATH/VERSION"
 BASE_VERSION=$(cat "$VERSION_FILE")
 
-if [ "$CI_BRANCH" = "main" ]; then
+if [ "$CI_BRANCH" = "main" ] || [[ "$BASE_VERSION" == *.*.* ]]; then
     MARKETING_VERSION="$BASE_VERSION"
 else
     MARKETING_VERSION="${BASE_VERSION}.${CI_BUILD_NUMBER}"
