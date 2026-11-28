@@ -278,9 +278,8 @@ test('chapter sleep stops at a track end, and Play continues with the next file'
 
 /**
  * The speed sheet's controls sit in a plain stack under the sheet's full-height Toolbar node, so
- * the runner's hit test reports them covered and can fall into a slow per-element scan that trips
- * its watchdog. The sheet draws nothing over them; press at the control's current bounds instead.
- * Known flaky on iOS 27.0 (passes about 3 runs in 5): the scan can still overrun on the first read.
+ * the runner's hit test reports them covered. The sheet draws nothing over them; press at the
+ * control's current bounds instead.
  */
 async function pressSpeedControl(target: ReturnType<Screen['getByTestId']>) {
   await expect(target).toBeVisible();

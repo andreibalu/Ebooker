@@ -33,9 +33,9 @@ struct EqualizerSheet: View {
                     Button("Done") { dismiss() }
                 }
             }
-            .presentationDetents([.medium, .large])
-            .presentationDragIndicator(.visible)
         }
+        .presentationDetents([.medium, .large])
+        .presentationDragIndicator(.visible)
     }
 
     // MARK: - Enable
@@ -85,15 +85,14 @@ struct EqualizerSheet: View {
                     .foregroundStyle(.primary)
             }
 
-            Slider(
-                value: Binding(
-                    get: { equalizer.preampDB },
-                    set: { equalizer.setPreamp($0) }
-                ),
-                in: EqualizerConfiguration.preampRange,
-                step: 1
+            EqualizerHorizontalSlider(
+                value: equalizer.preampDB,
+                range: EqualizerConfiguration.preampRange,
+                step: 1,
+                onChange: { equalizer.setPreamp($0) }
             )
-            .tint(Color.primary.opacity(0.7))
+            .accessibilityLabel("Volume Boost")
+            .accessibilityValue("+\(Int(equalizer.preampDB)) dB")
 
             if equalizer.preampDB > 9 {
                 Label("High boost may distort very quiet passages.", systemImage: "exclamationmark.triangle.fill")
@@ -193,36 +192,34 @@ struct EqualizerSheet: View {
     private func bandSlider(for band: EqualizerBand) -> some View {
         let index = band.rawValue
         let gain = index < equalizer.bandGainsDB.count ? equalizer.bandGainsDB[index] : 0
-        let sliderBinding = Binding<Double>(
-            get: { index < equalizer.bandGainsDB.count ? equalizer.bandGainsDB[index] : 0 },
-            set: { equalizer.setBandGain(band, dB: $0) }
-        )
 
         return VStack(spacing: 6) {
             Text(gainLabel(gain))
                 .font(.caption2.monospacedDigit().weight(.medium))
                 .foregroundStyle(.secondary)
                 .frame(minWidth: 32)
+                .accessibilityHidden(true)
 
-            Slider(
-                value: sliderBinding,
-                in: EqualizerConfiguration.bandRange,
-                step: 1
+            EqualizerVerticalSlider(
+                value: gain,
+                range: EqualizerConfiguration.bandRange,
+                step: 1,
+                onChange: { equalizer.setBandGain(band, dB: $0) }
             )
-            .tint(Color.primary.opacity(0.7))
-            .rotationEffect(.degrees(-90))
-            .frame(width: 180)
             .frame(width: 40, height: 180)
-            .clipped()
+            .accessibilityLabel("\(band.shortLabel) Hz band")
+            .accessibilityValue("\(gainLabel(gain)) dB")
 
             Text(band.shortLabel)
                 .font(.caption2.monospacedDigit().weight(.medium))
                 .foregroundStyle(.primary)
                 .frame(minWidth: 32)
+                .accessibilityHidden(true)
 
             Text("Hz")
                 .font(.caption2)
                 .foregroundStyle(.tertiary)
+                .accessibilityHidden(true)
         }
         .frame(maxWidth: .infinity)
     }
@@ -246,5 +243,138 @@ struct EqualizerSheet: View {
                 .padding(.vertical, 12)
         }
         .buttonStyle(.plain)
+    }
+}
+
+/// Custom horizontal stepped slider exposing one adjustable accessibility element.
+private struct EqualizerHorizontalSlider: View {
+    let value: Double
+    let range: ClosedRange<Double>
+    let step: Double
+    let onChange: (Double) -> Void
+
+    private let trackHeight: CGFloat = 6
+    private let thumbSize: CGFloat = 24
+
+    var body: some View {
+        GeometryReader { geo in
+            let inset = thumbSize / 2
+            let span = max(geo.size.width - thumbSize, 1)
+            let rangeSpan = max(range.upperBound - range.lowerBound, step)
+            let progress = min(max((value - range.lowerBound) / rangeSpan, 0), 1)
+            let thumbX = inset + CGFloat(progress) * span
+
+            ZStack(alignment: .leading) {
+                Capsule()
+                    .fill(Color.primary.opacity(0.14))
+                    .frame(height: trackHeight)
+
+                Capsule()
+                    .fill(Color.primary.opacity(0.7))
+                    .frame(width: max(thumbX, trackHeight), height: trackHeight)
+
+                Circle()
+                    .fill(Color.white)
+                    .overlay(
+                        Circle().strokeBorder(Color.primary.opacity(0.12), lineWidth: 0.5)
+                    )
+                    .frame(width: thumbSize, height: thumbSize)
+                    .shadow(color: .black.opacity(0.2), radius: 3, y: 1.5)
+                    .position(x: thumbX, y: geo.size.height / 2)
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .contentShape(Rectangle())
+            .gesture(
+                DragGesture(minimumDistance: 0)
+                    .onChanged { drag in
+                        let fraction = min(max(Double((drag.location.x - inset) / span), 0), 1)
+                        let raw = range.lowerBound + fraction * rangeSpan
+                        let snapped = (raw / step).rounded() * step
+                        let clamped = min(max(snapped, range.lowerBound), range.upperBound)
+                        if clamped != value {
+                            onChange(clamped)
+                        }
+                    }
+            )
+        }
+        .frame(height: 36)
+        .accessibilityElement()
+        .accessibilityAdjustableAction { direction in
+            switch direction {
+            case .increment:
+                onChange(min(range.upperBound, value + step))
+            case .decrement:
+                onChange(max(range.lowerBound, value - step))
+            @unknown default:
+                break
+            }
+        }
+    }
+}
+
+/// Custom vertical stepped slider for EQ bands, replacing rotated `UISlider`.
+private struct EqualizerVerticalSlider: View {
+    let value: Double
+    let range: ClosedRange<Double>
+    let step: Double
+    let onChange: (Double) -> Void
+
+    private let trackWidth: CGFloat = 6
+    private let thumbSize: CGFloat = 22
+
+    var body: some View {
+        GeometryReader { geo in
+            let inset = thumbSize / 2
+            let span = max(geo.size.height - thumbSize, 1)
+            let rangeSpan = max(range.upperBound - range.lowerBound, step)
+            let progress = min(max((value - range.lowerBound) / rangeSpan, 0), 1)
+            // Higher gain sits at the top of the track.
+            let thumbY = geo.size.height - inset - CGFloat(progress) * span
+            let fillHeight = max(geo.size.height - thumbY, trackWidth)
+
+            ZStack(alignment: .bottom) {
+                Capsule()
+                    .fill(Color.primary.opacity(0.14))
+                    .frame(width: trackWidth)
+
+                Capsule()
+                    .fill(Color.primary.opacity(0.7))
+                    .frame(width: trackWidth, height: fillHeight)
+
+                Circle()
+                    .fill(Color.white)
+                    .overlay(
+                        Circle().strokeBorder(Color.primary.opacity(0.12), lineWidth: 0.5)
+                    )
+                    .frame(width: thumbSize, height: thumbSize)
+                    .shadow(color: .black.opacity(0.2), radius: 3, y: 1.5)
+                    .position(x: geo.size.width / 2, y: thumbY)
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .contentShape(Rectangle())
+            .gesture(
+                DragGesture(minimumDistance: 0)
+                    .onChanged { drag in
+                        let fraction = min(max(Double((geo.size.height - inset - drag.location.y) / span), 0), 1)
+                        let raw = range.lowerBound + fraction * rangeSpan
+                        let snapped = (raw / step).rounded() * step
+                        let clamped = min(max(snapped, range.lowerBound), range.upperBound)
+                        if clamped != value {
+                            onChange(clamped)
+                        }
+                    }
+            )
+        }
+        .accessibilityElement()
+        .accessibilityAdjustableAction { direction in
+            switch direction {
+            case .increment:
+                onChange(min(range.upperBound, value + step))
+            case .decrement:
+                onChange(max(range.lowerBound, value - step))
+            @unknown default:
+                break
+            }
+        }
     }
 }

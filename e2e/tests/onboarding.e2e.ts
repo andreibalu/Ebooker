@@ -1,8 +1,22 @@
 import { expect } from 'e2e';
+import { createAgentDeviceClient } from 'agent-device';
 import { test, tapVisibleCenter } from './native-actions.js';
+import { NATIVE_WORKER_SESSION } from '../session.js';
 import { bundle, grantPrivacy, resetPrivacy, waitUntilRunning } from '../support/simulator.js';
 
 const onboarding = ['-e2e-fixture', '-onboardingComplete', 'NO', '-startOnFreeBooks', 'NO'];
+
+// Wait for SpringBoard to present the permission alert before accepting or dismissing it.
+// Calling device.alert() before the alert exists fails on attempt 1 with ALERT_NOT_FOUND,
+// which drops agent-device into a 2s retry window (~1.4s left) that overruns its watchdog
+// while querying SpringBoard's alert buttons. Waiting first lets attempt 1 use its full 10s budget.
+async function answerSystemAlert(
+  device: { alert: (action: 'accept' | 'dismiss') => Promise<void> },
+  action: 'accept' | 'dismiss',
+) {
+  await createAgentDeviceClient({ session: NATIVE_WORKER_SESSION }).command.alert({ action: 'wait' });
+  await device.alert(action);
+}
 
 test('allowing both permissions flips the cards and moves on by itself', async ({ device, screen }) => {
   resetPrivacy('all');
@@ -11,10 +25,10 @@ test('allowing both permissions flips the cards and moves on by itself', async (
   await expect(screen.getByText('Two quick permissions.').first()).toBeVisible();
 
   await screen.getByTestId('onboarding.permission.microphone').tap();
-  await device.alert('accept');
+  await answerSystemAlert(device, 'accept');
   await expect(screen.getByTestId('onboarding.permission.microphone')).toHaveAccessibleName('Microphone allowed');
   await screen.getByTestId('onboarding.permission.speech').tap();
-  await device.alert('accept');
+  await answerSystemAlert(device, 'accept');
   // The second grant schedules the automatic advance to the Playback scene.
   await expect(screen.getByText('Set up listening.').first()).toBeVisible({ timeout: 10_000 });
 
@@ -28,7 +42,7 @@ test('a denied permission routes to Settings and a grant there is picked up on r
   await screen.getByTestId('onboarding.choice.own').tap();
   await expect(screen.getByText('Two quick permissions.').first()).toBeVisible();
   await screen.getByTestId('onboarding.permission.microphone').tap();
-  await device.alert('dismiss');
+  await answerSystemAlert(device, 'dismiss');
   await expect(screen.getByTestId('onboarding.permission.microphone')).toHaveAccessibleName('Allow Microphone');
   await expect(screen.getByText('Set up listening.')).toBeHidden();
 

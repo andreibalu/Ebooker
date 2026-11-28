@@ -46,9 +46,9 @@ struct PlaybackSpeedSheet: View {
                     Button("Done") { dismiss() }
                 }
             }
-            .presentationDetents([.medium, .large])
-            .presentationDragIndicator(.visible)
         }
+        .presentationDetents([.medium, .large])
+        .presentationDragIndicator(.visible)
         .onAppear {
             selectionHaptic.prepare()
         }
@@ -86,25 +86,25 @@ struct PlaybackSpeedSheet: View {
                     step(by: -AudioPlayerManager.playbackRateStep)
                 }
 
-                Slider(
-                    value: Binding(
-                        get: { player.playbackRate },
-                        set: { newValue in
-                            let step = AudioPlayerManager.playbackRateStep
-                            let snapped = (newValue / step).rounded() * step
-                            let normalized = AudioPlayerManager.normalizedPlaybackRate(snapped)
-                            if abs(normalized - player.playbackRate) >= 0.001 {
-                                selectionHaptic.selectionChanged()
-                                player.setPlaybackRate(normalized, persist: false)
-                            }
+                SpeedSlider(
+                    value: player.playbackRate,
+                    range: AudioPlayerManager.minPlaybackRate...AudioPlayerManager.maxPlaybackRate,
+                    step: AudioPlayerManager.playbackRateStep,
+                    onChange: { newValue in
+                        let normalized = AudioPlayerManager.normalizedPlaybackRate(newValue)
+                        if abs(normalized - player.playbackRate) >= 0.001 {
+                            selectionHaptic.selectionChanged()
+                            player.setPlaybackRate(normalized, persist: false)
                         }
-                    ),
-                    in: AudioPlayerManager.minPlaybackRate...AudioPlayerManager.maxPlaybackRate,
-                    onEditingChanged: { editing in
-                        if !editing { player.setPlaybackRate(player.playbackRate) }
+                    },
+                    onCommit: { newValue in
+                        let normalized = AudioPlayerManager.normalizedPlaybackRate(newValue)
+                        if abs(normalized - player.playbackRate) >= 0.001 {
+                            selectionHaptic.selectionChanged()
+                        }
+                        player.setPlaybackRate(normalized)
                     }
                 )
-                .tint(Color.amber)
                 .accessibilityLabel("Playback speed")
                 .accessibilityValue(PlayerQuickActionDisplay.playbackRateSymbolTitle(for: player.playbackRate))
                 .accessibilityIdentifier("speed.slider")
@@ -127,6 +127,7 @@ struct PlaybackSpeedSheet: View {
             .font(.caption2.monospacedDigit())
             .foregroundStyle(.tertiary)
             .padding(.horizontal, 54)
+            .accessibilityHidden(true)
         }
         .padding(18)
         .background(Color.cardWhite, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
@@ -218,5 +219,77 @@ struct PlaybackSpeedSheet: View {
             return "\(summary) left in book · normal speed"
         }
         return "\(summary) left in book at \(PlayerQuickActionDisplay.playbackRateSymbolTitle(for: player.playbackRate))"
+    }
+}
+
+/// Custom stepped slider matching the player scrubber and onboarding resume slider.
+/// Exposes one adjustable accessibility element instead of a UIKit `UISlider`.
+private struct SpeedSlider: View {
+    let value: Double
+    let range: ClosedRange<Double>
+    let step: Double
+    let onChange: (Double) -> Void
+    let onCommit: (Double) -> Void
+
+    private let trackHeight: CGFloat = 6
+    private let thumbSize: CGFloat = 24
+
+    var body: some View {
+        GeometryReader { geo in
+            let inset = thumbSize / 2
+            let span = max(geo.size.width - thumbSize, 1)
+            let rangeSpan = max(range.upperBound - range.lowerBound, step)
+            let progress = min(max((value - range.lowerBound) / rangeSpan, 0), 1)
+            let thumbX = inset + CGFloat(progress) * span
+
+            ZStack(alignment: .leading) {
+                Capsule()
+                    .fill(Color.primary.opacity(0.14))
+                    .frame(height: trackHeight)
+
+                Capsule()
+                    .fill(Color.amber)
+                    .frame(width: max(thumbX, trackHeight), height: trackHeight)
+
+                Circle()
+                    .fill(Color.white)
+                    .overlay(
+                        Circle().strokeBorder(Color.primary.opacity(0.12), lineWidth: 0.5)
+                    )
+                    .frame(width: thumbSize, height: thumbSize)
+                    .shadow(color: .black.opacity(0.2), radius: 3, y: 1.5)
+                    .position(x: thumbX, y: geo.size.height / 2)
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .contentShape(Rectangle())
+            .gesture(
+                DragGesture(minimumDistance: 0)
+                    .onChanged { drag in
+                        onChange(snappedValue(forX: drag.location.x, inset: inset, span: span))
+                    }
+                    .onEnded { drag in
+                        onCommit(snappedValue(forX: drag.location.x, inset: inset, span: span))
+                    }
+            )
+        }
+        .frame(height: 36)
+        .accessibilityElement()
+        .accessibilityAdjustableAction { direction in
+            switch direction {
+            case .increment:
+                onCommit(min(range.upperBound, value + step))
+            case .decrement:
+                onCommit(max(range.lowerBound, value - step))
+            @unknown default:
+                break
+            }
+        }
+    }
+
+    private func snappedValue(forX x: CGFloat, inset: CGFloat, span: CGFloat) -> Double {
+        let fraction = min(max(Double((x - inset) / span), 0), 1)
+        let raw = range.lowerBound + fraction * (range.upperBound - range.lowerBound)
+        let snapped = (raw / step).rounded() * step
+        return min(max(snapped, range.lowerBound), range.upperBound)
     }
 }
