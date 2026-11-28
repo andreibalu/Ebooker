@@ -45,12 +45,45 @@ Progress math in `Audiobook` compares `orderIndex` with the positional index int
 
 ## Sleep timer
 
-- Minute options store seconds as raw values; `SleepTimerOption.endOfChapter` is the `-1` sentinel.
+`SleepTimerSheet` arms it from the player's `player.sleep` quick action. `setSleepTimer(seconds:)` takes any finite positive seconds (presets, Custom… and Last used), `SleepTimerOption.endOfChapter` (the `-1` sentinel) or nil for Off; 0, other negatives, NaN and infinity count as Off. `SleepTimerOption` is only the preset list, and `SleepTimerDurationScale` (`Models/PlaybackSettings.swift`) owns the custom range and step sizes.
+
+### End of chapter
+
 - End of chapter sets `AVPlayerItem.forwardPlaybackEndTime` from the chapter list, and the end notification is handled before the normal track advance.
 - Seeks, chapter rebuilds and track commits retarget the boundary. Manual pause keeps it armed; expiry, Off and book finish clear it.
 - Expiry at a file's end stays on that file, and the next Play starts the following file. A natural track end marks the ended item the same way before loading the next file, so a pause (a call) that cancels that load leaves Play continuing with the next file instead of replaying an item already at its end. Unlike a chapter sleep end, a natural end keeps Smart Rewind: when the break is long enough to rewind, Play replays the ended file's tail and flows on into the next file.
 - ABS chapters spanning files use book-global end times.
-- The DEBUG seconds override (E2E fixture launches only) applies to minute timers.
+
+### Fade
+
+- **Mechanism.** The fade writes `AVPlayer.volume` on the manager's player, never the system volume and never an `EqualizerTap` gain: the tap is bypassed with the EQ off, missing for assets with no audio track and runs on the realtime thread. `SleepFadePolicy` (`Services/SleepFadePolicy.swift`) holds the window (a capped share of the armed length) and the equal-power curve.
+- **Minute timers** run one stepper `Task` (`startMinuteSleepStepper`) that sleeps until the window, then ticks at 10 Hz and recomputes `remaining` from `sleepTimerEndsAt - now` on every wake. It never relies on one long sleep, so Play and extend only move `sleepTimerEndsAt`. It changes the volume only while `isPlaying`, and skips the fade while `player.isExternalPlaybackActive` (video-style AirPlay), where expiry is a plain stop.
+- **End of chapter** fades with its own 10 Hz stepper, started once the boundary is within the window plus one second (the periodic observer that checks it ticks at 1 Hz). It reads the live `player.currentTime()` and skips a tick while a seek or load is pending. The window is measured at arm and whenever the boundary moves, never mid-fade for the same boundary; moving the boundary out of the window restores full volume. `forwardPlaybackEndTime` still does the hard stop.
+- **Restore points.** `restoreFullVolume()` runs at the top of `play()` (before its early returns), on manual pause (`pauseInternal`, so route-loss pauses restore too), on extend, Off and any new timer, and on `unloadIfCurrent` and `markCurrentBookFinished` through `setSleepTimer(nil)`. A load restores at commit only when no fade is under way, so a file boundary inside the window keeps fading; the load's own autoplay passes `restartsSleepFade: false` so it doesn't count as the user's Play. Expiry (minute or chapter) does **not** restore, to avoid an audible pop while the buffer drains; the next `play()` does.
+- **Play inside the window** of a minute timer pushes `sleepTimerEndsAt` to at least `now + window` (`SleepFadePolicy.endAfterPlay`), so the fade restarts from full volume. A chapter timer's boundary can't move, so Play inside a chapter fade restores 1.0 and the stepper takes it down again on its next tick.
+- A fade at volume 0 leaves `timeControlStatus`, `lastAudibleAt` and `isPlaybackActive` alone, so interruptions and route loss behave as they do without a timer.
+
+### Expiry
+
+- **Interruptions.** Expiry (minute and chapter) calls `interruptionController.forgetPlaybackBeforeInterruption()`, so a timer that runs out during a call doesn't resume when the call ends with `shouldResume`.
+- **Rewind on expiry** applies to minute timers only, and only when `isPlaybackActive`, captured *before* the expiry pause, is true with no load, pending target or ABS reconcile in flight. `pause()` abandons a pending load, and `currentTime` would then belong to the old item. A finished book never rewinds. The amount is `sleepTimerRewindSeconds` (`SleepTimerRewindOption`, default `defaultOption` while the key is unset), picked in the sheet's options.
+  - The target comes from `RewindPosition.target` and follows Smart Rewind's non-destructive penalty rule. Same track: `seek`, then `persistPlayback(force: true)` and `reportAudiobookshelfProgress()`. Another track: `navigate(autoplay: false)` with `breakStart:`, whose commit persists and reports ABS; a `beginBackgroundTask` holds the app until the completion runs.
+  - **The Smart Rewind anchor survives.** The expiry pause starts a break; the same-track path restores the anchor after its seek and the cross-track path threads it through `navigate` into `load`. The next Play applies the Smart Rewind tier on top: the sleep rewind covers dozing before expiry, Smart Rewind covers the break after it.
+  - End of chapter never rewinds on expiry (slice 04 decision); only Smart Rewind applies at the next Play.
+
+### Extend, last used and the DEBUG override
+
+- `extendSleepTimer(by:)` sets the end to `max(currentEnd, now) + delta` (`SleepTimerExtension`), restarts the stepper and restores full volume. It applies to minute timers only, so the sheet shows +5 min, +15 min and Cancel for a minute timer and Cancel alone for End of chapter. Extend and Cancel keep the sheet open; a preset, Custom… Start and the Last used chip arm and dismiss it.
+- `lastSleepTimerSeconds` (0 or unset is none, -1 End of chapter) is written by `setSleepTimer` only, with the user's own choice, before the DEBUG override replaces it. Extends, shakes and the grace re-arm never write it. The sheet's Last used chip reads it, and Custom… starts from it.
+- The DEBUG seconds override (`-e2e-sleep-timer-seconds`, E2E fixture launches only) replaces the armed length of every minute choice and the delta of `extendSleepTimer(by:)`. It doesn't apply to shakes, which only a physical iPhone can exercise.
+
+### Shake to extend
+
+- `SleepTimerShakeDetecting` (`Services/SleepTimerShakeDetector.swift`) wraps a 20 Hz `CMMotionManager` accelerometer feed; `ShakePeakDetector` holds the threshold, the two-peaks window and the cooldown. The accelerometer needs no `Info.plist` key or permission.
+- `sleepTimerShakeToExtend` (default off) gates it. The detector runs only while the setting is on and a timer is armed, plus `shakeGraceDuration` after a natural expiry, so it costs nothing otherwise. Toggling it in the sheet calls `sleepTimerShakeSettingChanged()`, which starts or stops it at once.
+- The grace holds a `beginBackgroundTask` whose expiration ends it. A manual `play()`, cancel, a new timer, `unloadIfCurrent`, `markCurrentBookFinished` and `willTerminate` stop the detector or end the grace. Off never opens a grace.
+- A shake adds `SleepTimerExtension.shakeIncrement`: it extends a minute timer, turns End of chapter into a minute timer ending that long after the chapter end on the wall clock, or, in the grace, arms a timer for it and plays (Smart Rewind gives 0 for a break that short). It restores full volume and plays a light haptic.
+- **Screen-on caveat.** While a timer runs, background audio keeps the app running and the detector live. After expiry nothing plays, so only the grace's background task keeps the app awake, and iOS may suspend it sooner; the sheet's copy asks the listener to keep Unpaged on screen. Shake and the background fade are checked on a physical iPhone only.
 
 ## Now Playing and remote commands
 
