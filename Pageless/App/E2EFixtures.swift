@@ -131,6 +131,8 @@ enum E2EFixtures {
             // Onboarding and the ABS library menu write these; a reset run must see the defaults again.
             for key in ["resumeBacktrackSeconds", "skipBackSeconds", "skipForwardSeconds", "momentBacktrackSeconds",
                         "playerScrubberShowsChapter",
+                        SleepTimerSettingsKey.rewindSeconds.rawValue, SleepTimerSettingsKey.lastSeconds.rawValue,
+                        SleepTimerSettingsKey.shakeToExtend.rawValue,
                         "dailyListeningGoalMinutes", "readingHeatmapPalette",
                         SaveMomentAction.intentFlagKey, SaveMomentAction.intentNoteKey,
                         "absSelectedLibraryID", "abs.progressOutbox",
