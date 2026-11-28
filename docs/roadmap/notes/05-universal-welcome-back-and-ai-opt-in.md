@@ -11,3 +11,15 @@ Decision review: Opus 5.5 `high`, 2026-11-28. Antigravity Neon review skipped: t
 5. **AI opt-in.** In `AISettingsView`, false→true of `useLocalAIFeatures` with both `useSmartMomentNaming` and `useSmartSummary` false turns both on. `shortenSummary` stays off. No paywall copy change.
 6. **Docs.** Universal card goes in `docs/ios/playback.md`; ai.md keeps the recap layer and fixes "a failed generation hides the card". support.md FAQ rewritten. ABS stale-position note in `audiobookshelf.md`. Privacy unchanged (local data only).
 7. **Tests.** E2E-first. Unit test only for the moment-selection rule, written before the code.
+
+## Core/UI
+
+Decisions made while implementing, beyond the list above:
+
+- **Card order.** Title and elapsed, headline, then the AI recap (or its loading row) right under its headline, then position, moment and the buttons.
+- **Position text.** Uses `TimeFormatter.bookRemainingSummary` (the player's `player.bookRemaining` format: floored percent capped at 99, `< 1m left`), fed `progressListenedDuration` and `Audiobook.playbackRate`. Library cards show no remaining time, so this is the existing speed-adjusted "NN% · Xh Ym left" formatter. No summary when the book has no duration. An empty chapter title falls back to the track's `displayTitle`.
+- **Moment.** An empty label shows "Saved moment". Quote and notes are trimmed; a blank quote falls through to notes. The picker is `WelcomeBackMomentPicker` (`Models/`), the only unit-tested piece.
+- **Snapshot.** Position and moment are captured when `prepare` runs (task id: cards setting, AI gate, `lastPlayedAt`, `progressUpdatedAt`), not observed live.
+- **Superseded runs.** A generation counter, bumped by every `prepare` and `dismiss`, stops an older AI load from writing text or clearing the newer run's loading row.
+- **No Dynamic Type cap.** The card has no fixed geometry and scrolls with the detail view, so it grows with text size; at AX5 the buttons sit below the fold and need a scroll.
+- **Settings row.** "Welcome-back cards" is the last row of the Playback card, after Skip Forward.
