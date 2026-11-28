@@ -179,3 +179,9 @@ enum SleepTimerDurationScale {
 enum AISettingsKey: String {
     case welcomeBackRecaps
 }
+
+/// `@AppStorage` keys of playback preferences that aren't AI features.
+enum PlaybackSettingKey: String {
+    /// Bool, default on: the welcome-back card on book detail. Off hides the card, AI recap included.
+    case welcomeBackCards
+}

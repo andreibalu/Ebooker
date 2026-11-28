@@ -19,6 +19,7 @@ struct AISettingsView: View {
     @AppStorage("useSmartSummary") private var useSmartSummary = false
     @AppStorage(AISettingsKey.welcomeBackRecaps.rawValue) private var welcomeBackRecaps = true
     @AppStorage("shortenSummary") private var shortenSummary = false
+    @AppStorage(PlaybackSettingKey.welcomeBackCards.rawValue) private var welcomeBackCards = true
 
     private var isSmartNamingAvailable: Bool {
         AppleIntelligenceCapability.isSmartNamingAvailable
@@ -91,6 +92,10 @@ struct AISettingsView: View {
                 useSmartMomentNaming = false
                 useSmartSummary = false
                 shortenSummary = false
+            } else if !useSmartMomentNaming && !useSmartSummary {
+                // Turning AI on from scratch turns its features on too; each stays switchable.
+                useSmartMomentNaming = true
+                useSmartSummary = true
             }
         }
         .onChange(of: useSmartSummary) { _, enabled in
@@ -141,6 +146,7 @@ struct AISettingsView: View {
                         caption: masterToggleCaption
                     )
                 }
+                .accessibilityIdentifier("settings.useLocalAIFeatures")
 
                 if useLocalAIFeatures {
                     dividerInset
@@ -150,6 +156,7 @@ struct AISettingsView: View {
                             caption: "Suggest names for saved moments based on the audio"
                         )
                     }
+                    .accessibilityIdentifier("settings.useSmartMomentNaming")
                     dividerInset
                     SettingsToggleRow(isOn: $useSmartSummary, isDisabled: aiSubTogglesDisabled) {
                         SettingsRowLabel(
@@ -157,10 +164,11 @@ struct AISettingsView: View {
                             caption: "Summarize where you left off on the book detail screen"
                         )
                     }
+                    .accessibilityIdentifier("settings.useSmartSummary")
                     dividerInset
-                    SettingsToggleRow(isOn: $welcomeBackRecaps, isDisabled: aiSubTogglesDisabled) {
+                    SettingsToggleRow(isOn: $welcomeBackRecaps, isDisabled: aiSubTogglesDisabled || !welcomeBackCards) {
                         SettingsRowLabel(title: "Welcome-back recaps",
-                                         caption: "Offer a recap after three days away from a book")
+                                         caption: "Add an on-device recap to welcome-back cards")
                     }
                     .accessibilityIdentifier("settings.welcomeBackRecaps")
                     if useSmartSummary {
