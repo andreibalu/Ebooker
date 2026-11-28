@@ -156,7 +156,7 @@ struct OBChoiceScene: View {
                     Text(choice == nil ? "Scroll to continue" : "Setting up your playback…")
                         .font(.system(size: 12.5, weight: .medium))
                         .foregroundStyle(OB.tertiary)
-                    OBBounceChevron(reduceMotion: reduceMotion)
+                    OBBounceChevron(isActive: isActive, reduceMotion: reduceMotion)
                 }
                 .frame(maxWidth: .infinity)
                 .opacity(choice == nil ? 0.55 : 1)
@@ -250,19 +250,31 @@ struct OBChoiceScene: View {
 }
 
 private struct OBBounceChevron: View {
+    let isActive: Bool
     let reduceMotion: Bool
     @State private var down = false
+
     var body: some View {
         Image(systemName: "chevron.down")
             .font(.system(size: 16, weight: .semibold))
             .foregroundStyle(OB.tertiary)
             .offset(y: down ? 5 : 0)
-            .onAppear {
-                guard !reduceMotion else { return }
-                withAnimation(.easeInOut(duration: 0.8).repeatForever(autoreverses: true)) {
-                    down = true
-                }
+            .accessibilityHidden(true)
+            .onAppear { updateAnimation(active: isActive) }
+            .onChange(of: isActive) { _, active in updateAnimation(active: active) }
+            .onChange(of: reduceMotion) { _, _ in updateAnimation(active: isActive) }
+    }
+
+    private func updateAnimation(active: Bool) {
+        if active && !reduceMotion {
+            withAnimation(.easeInOut(duration: 0.8).repeatForever(autoreverses: true)) {
+                down = true
             }
+        } else {
+            withAnimation(nil) {
+                down = false
+            }
+        }
     }
 }
 
@@ -314,7 +326,7 @@ struct OBPermissionsScene: View {
                         .font(.system(size: 12.5, weight: .medium))
                         .foregroundStyle(OB.tertiary)
                         .multilineTextAlignment(.center)
-                    OBBounceChevron(reduceMotion: reduceMotion)
+                    OBBounceChevron(isActive: isActive, reduceMotion: reduceMotion)
                 }
                 .frame(maxWidth: .infinity)
                 .opacity(bothGranted ? 1 : 0.55)

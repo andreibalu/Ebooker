@@ -1,5 +1,6 @@
 import { execFileSync } from 'node:child_process';
-import { existsSync, readdirSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { fileURLToPath } from 'node:url';
 import { join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
@@ -105,6 +106,47 @@ export function resetStoreKitLedger(options: { failPurchases?: boolean } = {}): 
     env: { ...process.env, TEST_RUNNER_E2E_STOREKIT_FAIL: options.failPurchases ? '1' : '0' },
   });
   terminate(bundle);
+}
+
+/**
+ * The color of one screen point, in points from the top left, read from a screenshot. System
+ * sheets such as StoreKit's payment sheet are outside the app's accessibility tree, so this is
+ * the only way a test can see them. simctl writes a 32-bit BMP whose channel order is given by
+ * its bitfield masks.
+ */
+export function screenColor(point: { x: number; y: number }): { r: number; g: number; b: number } {
+  const dir = mkdtempSync(join(tmpdir(), 'unpaged-e2e-shot-'));
+  try {
+    const file = join(dir, 'screen.bmp');
+    simctl('io', udid(), 'screenshot', '--type=bmp', file);
+    const bmp = readFileSync(file);
+    const width = bmp.readInt32LE(18);
+    const rawHeight = bmp.readInt32LE(22);
+    if (bmp.readUInt16LE(28) !== 32) throw new Error('Expected a 32-bit simulator screenshot');
+    const scale = width / deviceWidthPoints(width);
+    const x = Math.round(point.x * scale);
+    const y = Math.round(point.y * scale);
+    const row = rawHeight < 0 ? y : rawHeight - 1 - y;
+    const pixel = bmp.readUInt32LE(bmp.readUInt32LE(10) + (row * width + x) * 4);
+    const isBitfields = bmp.readUInt32LE(30) === 3;
+    const masks = isBitfields
+      ? { r: bmp.readUInt32LE(54), g: bmp.readUInt32LE(58), b: bmp.readUInt32LE(62) }
+      : { r: 0x00ff0000, g: 0x0000ff00, b: 0x000000ff };
+    const channel = (mask: number): number => {
+      if (mask === 0) throw new Error('Invalid BMP color mask: 0');
+      let shift = 0;
+      while (((mask >>> shift) & 1) === 0) shift += 1;
+      return (pixel & mask) >>> shift;
+    };
+    return { r: channel(masks.r), g: channel(masks.g), b: channel(masks.b) };
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+}
+
+/** Screenshots are at the device's pixel scale; every supported iPhone renders at 2x or 3x. */
+function deviceWidthPoints(pixelWidth: number): number {
+  return pixelWidth % 3 === 0 && pixelWidth / 3 >= 320 ? pixelWidth / 3 : pixelWidth / 2;
 }
 
 /** Opens a URL on the simulator, as tapping a link or a notification would. */

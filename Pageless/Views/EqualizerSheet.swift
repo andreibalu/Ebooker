@@ -33,9 +33,9 @@ struct EqualizerSheet: View {
                     Button("Done") { dismiss() }
                 }
             }
-            .presentationDetents([.medium, .large])
-            .presentationDragIndicator(.visible)
         }
+        .presentationDetents([.medium, .large])
+        .presentationDragIndicator(.visible)
     }
 
     // MARK: - Enable
@@ -85,15 +85,15 @@ struct EqualizerSheet: View {
                     .foregroundStyle(.primary)
             }
 
-            Slider(
-                value: Binding(
-                    get: { equalizer.preampDB },
-                    set: { equalizer.setPreamp($0) }
-                ),
-                in: EqualizerConfiguration.preampRange,
-                step: 1
+            EqualizerHorizontalSlider(
+                value: equalizer.preampDB,
+                range: EqualizerConfiguration.preampRange,
+                step: 1,
+                // Volume Boost stays adjustable with the EQ off; the tap applies it once EQ is on.
+                onChange: { equalizer.setPreamp($0) }
             )
-            .tint(Color.primary.opacity(0.7))
+            .accessibilityLabel("Volume Boost")
+            .accessibilityValue("+\(Int(equalizer.preampDB)) dB")
 
             if equalizer.preampDB > 9 {
                 Label("High boost may distort very quiet passages.", systemImage: "exclamationmark.triangle.fill")
@@ -193,36 +193,37 @@ struct EqualizerSheet: View {
     private func bandSlider(for band: EqualizerBand) -> some View {
         let index = band.rawValue
         let gain = index < equalizer.bandGainsDB.count ? equalizer.bandGainsDB[index] : 0
-        let sliderBinding = Binding<Double>(
-            get: { index < equalizer.bandGainsDB.count ? equalizer.bandGainsDB[index] : 0 },
-            set: { equalizer.setBandGain(band, dB: $0) }
-        )
 
         return VStack(spacing: 6) {
             Text(gainLabel(gain))
                 .font(.caption2.monospacedDigit().weight(.medium))
                 .foregroundStyle(.secondary)
                 .frame(minWidth: 32)
+                .accessibilityHidden(true)
 
-            Slider(
-                value: sliderBinding,
-                in: EqualizerConfiguration.bandRange,
-                step: 1
+            EqualizerVerticalSlider(
+                value: gain,
+                range: EqualizerConfiguration.bandRange,
+                step: 1,
+                onChange: {
+                    guard equalizer.isEnabled else { return }
+                    equalizer.setBandGain(band, dB: $0)
+                }
             )
-            .tint(Color.primary.opacity(0.7))
-            .rotationEffect(.degrees(-90))
-            .frame(width: 180)
-            .frame(width: 40, height: 180)
-            .clipped()
+            .frame(width: 44, height: 180)
+            .accessibilityLabel("\(band.shortLabel) Hz band")
+            .accessibilityValue("\(gainLabel(gain)) dB")
 
             Text(band.shortLabel)
                 .font(.caption2.monospacedDigit().weight(.medium))
                 .foregroundStyle(.primary)
                 .frame(minWidth: 32)
+                .accessibilityHidden(true)
 
             Text("Hz")
                 .font(.caption2)
                 .foregroundStyle(.tertiary)
+                .accessibilityHidden(true)
         }
         .frame(maxWidth: .infinity)
     }
@@ -246,5 +247,203 @@ struct EqualizerSheet: View {
                 .padding(.vertical, 12)
         }
         .buttonStyle(.plain)
+    }
+}
+
+/// Custom horizontal stepped slider exposing one adjustable accessibility element.
+private struct EqualizerHorizontalSlider: View {
+    let value: Double
+    let range: ClosedRange<Double>
+    let step: Double
+    let onChange: (Double) -> Void
+
+    @GestureState private var isDragging = false
+    @State private var dragStartValue: Double?
+    @State private var coordinateSpaceID = UUID()
+
+    private let trackHeight: CGFloat = 6
+    private let thumbSize: CGFloat = 24
+    private let hitTargetSize: CGFloat = 44
+
+    var body: some View {
+        GeometryReader { geo in
+            let inset = thumbSize / 2
+            let span = max(geo.size.width - thumbSize, 1)
+            let rangeSpan = max(range.upperBound - range.lowerBound, step)
+            let progress = min(max((value - range.lowerBound) / rangeSpan, 0), 1)
+            let thumbX = inset + CGFloat(progress) * span
+
+            ZStack(alignment: .leading) {
+                Capsule()
+                    .fill(Color.primary.opacity(0.14))
+                    .frame(height: trackHeight)
+
+                Capsule()
+                    .fill(Color.primary.opacity(0.7))
+                    .frame(width: max(thumbX, trackHeight), height: trackHeight)
+
+                Color.clear
+                    .frame(width: hitTargetSize, height: hitTargetSize)
+                    .contentShape(Rectangle())
+                    .overlay(
+                        Circle()
+                            .fill(Color.white)
+                            .overlay(
+                                Circle().strokeBorder(Color.primary.opacity(0.12), lineWidth: 0.5)
+                            )
+                            .frame(width: thumbSize, height: thumbSize)
+                            .shadow(color: .black.opacity(0.2), radius: 3, y: 1.5)
+                    )
+                    .position(x: thumbX, y: geo.size.height / 2)
+                    .highPriorityGesture(
+                        DragGesture(minimumDistance: 0, coordinateSpace: .named(coordinateSpaceID))
+                            .updating($isDragging) { _, state, _ in
+                                state = true
+                            }
+                            .onChanged { drag in
+                                let start = dragStartValue ?? value
+                                if dragStartValue == nil {
+                                    dragStartValue = start
+                                }
+                                let delta = Double(drag.translation.width / span) * rangeSpan
+                                let clamped = snappedValue(start + delta)
+                                if clamped != value {
+                                    onChange(clamped)
+                                }
+                            }
+                    )
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .coordinateSpace(name: coordinateSpaceID)
+        }
+        .frame(height: hitTargetSize)
+        .onChange(of: isDragging) { wasDragging, nowDragging in
+            if wasDragging && !nowDragging {
+                dragStartValue = nil
+            }
+        }
+        .onDisappear {
+            dragStartValue = nil
+        }
+        .accessibilityElement()
+        .accessibilityAdjustableAction { direction in
+            let next: Double
+            switch direction {
+            case .increment:
+                next = snappedValue(value + step)
+            case .decrement:
+                next = snappedValue(value - step)
+            @unknown default:
+                return
+            }
+            if next != value {
+                onChange(next)
+            }
+        }
+    }
+
+    private func snappedValue(_ raw: Double) -> Double {
+        let snapped = (raw / step).rounded() * step
+        return min(max(snapped, range.lowerBound), range.upperBound)
+    }
+}
+
+/// Custom vertical stepped slider for EQ bands, replacing rotated `UISlider`.
+private struct EqualizerVerticalSlider: View {
+    let value: Double
+    let range: ClosedRange<Double>
+    let step: Double
+    let onChange: (Double) -> Void
+
+    @GestureState private var isDragging = false
+    @State private var dragStartValue: Double?
+    @State private var coordinateSpaceID = UUID()
+
+    private let trackWidth: CGFloat = 6
+    private let thumbSize: CGFloat = 22
+    private let hitTargetSize: CGFloat = 44
+
+    var body: some View {
+        GeometryReader { geo in
+            let inset = thumbSize / 2
+            let span = max(geo.size.height - thumbSize, 1)
+            let rangeSpan = max(range.upperBound - range.lowerBound, step)
+            let progress = min(max((value - range.lowerBound) / rangeSpan, 0), 1)
+            // Higher gain sits at the top of the track.
+            let thumbY = geo.size.height - inset - CGFloat(progress) * span
+            let fillHeight = max(geo.size.height - thumbY, trackWidth)
+
+            ZStack(alignment: .bottom) {
+                Capsule()
+                    .fill(Color.primary.opacity(0.14))
+                    .frame(width: trackWidth)
+
+                Capsule()
+                    .fill(Color.primary.opacity(0.7))
+                    .frame(width: trackWidth, height: fillHeight)
+
+                Color.clear
+                    .frame(width: hitTargetSize, height: hitTargetSize)
+                    .contentShape(Rectangle())
+                    .overlay(
+                        Circle()
+                            .fill(Color.white)
+                            .overlay(
+                                Circle().strokeBorder(Color.primary.opacity(0.12), lineWidth: 0.5)
+                            )
+                            .frame(width: thumbSize, height: thumbSize)
+                            .shadow(color: .black.opacity(0.2), radius: 3, y: 1.5)
+                    )
+                    .position(x: geo.size.width / 2, y: thumbY)
+                    .highPriorityGesture(
+                        DragGesture(minimumDistance: 0, coordinateSpace: .named(coordinateSpaceID))
+                            .updating($isDragging) { _, state, _ in
+                                state = true
+                            }
+                            .onChanged { drag in
+                                let start = dragStartValue ?? value
+                                if dragStartValue == nil {
+                                    dragStartValue = start
+                                }
+                                // Dragging up (negative height) increases gain.
+                                let delta = Double(-drag.translation.height / span) * rangeSpan
+                                let clamped = snappedValue(start + delta)
+                                if clamped != value {
+                                    onChange(clamped)
+                                }
+                            }
+                    )
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .coordinateSpace(name: coordinateSpaceID)
+        }
+        .onChange(of: isDragging) { wasDragging, nowDragging in
+            if wasDragging && !nowDragging {
+                dragStartValue = nil
+            }
+        }
+        .onDisappear {
+            dragStartValue = nil
+        }
+        .accessibilityElement()
+        .accessibilityAdjustableAction { direction in
+            let next: Double
+            switch direction {
+            case .increment:
+                next = snappedValue(value + step)
+            case .decrement:
+                next = snappedValue(value - step)
+            @unknown default:
+                return
+            }
+            if next != value {
+                onChange(next)
+            }
+        }
+    }
+
+    private func snappedValue(_ raw: Double) -> Double {
+        let snapped = (raw / step).rounded() * step
+        return min(max(snapped, range.lowerBound), range.upperBound)
     }
 }

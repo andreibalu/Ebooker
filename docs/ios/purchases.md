@@ -34,6 +34,14 @@ The Plus purchase must be reachable in the reviewed build without signing in to 
 
 `CoffeeTipStore` loads the one localized consumable and serializes purchases on the main actor. It finishes only verified coffee transactions, including delayed approvals (`Transaction.updates`) and unfinished transactions found at startup (`Transaction.unfinished`). Its state enum distinguishes cancelled, pending, unavailable, failed and succeeded so the UI can say exactly what happened.
 
+## Local StoreKit testing
+
+storekitd fixes a process's purchase environment when the process first connects to it. A process that connects before storekitd holds the local `Products.storekit` configuration purchases against the Sandbox, which with no sandbox account waits on a sign-in sheet that `SKTestSession.disableDialogs` doesn't cover, even after an `SKTestSession` in that process loads the configuration. Creating the session is itself that first connection, so a session can't fix its own process. Only a later process buys against the local configuration.
+
+- `xcodebuild test` from the scheme syncs the configuration before launching the test host. `xcodebuild test-without-building`, which Xcode Cloud and the e2e ledger reset run, doesn't, and neither the `.xctestrun` nor a test plan can carry it.
+- So the scheme runs `PagelessStoreKitSetup` first, a hosted bundle in its own launch of the app that only loads the configuration. The `PagelessTests` host launches after it and buys locally. A new test target that purchases needs the same ordering. A `test-without-building` run filtered with `-only-testing` must also include `-only-testing:PagelessStoreKitSetup`.
+- In the e2e suite, `resetStoreKitLedger()` runs in its own process before each app launch, so the app always buys locally.
+
 ## Adding a purchase provider
 
 A third-party provider (RevenueCat was removed) would need a new product and privacy plan, updates to `privacy-policy.md`, `support.md` and `EULA.md`, and verification through TestFlight, since local `Products.storekit` receipts don't reach outside services. Provider credentials stay with the owner, outside the repo.

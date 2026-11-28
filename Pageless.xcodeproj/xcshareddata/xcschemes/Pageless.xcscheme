@@ -34,6 +34,17 @@
             parallelizable = "NO">
             <BuildableReference
                BuildableIdentifier = "primary"
+               BlueprintIdentifier = "C30000000000000000000008"
+               BuildableName = "PagelessStoreKitSetup.xctest"
+               BlueprintName = "PagelessStoreKitSetup"
+               ReferencedContainer = "container:Pageless.xcodeproj">
+            </BuildableReference>
+         </TestableReference>
+         <TestableReference
+            skipped = "NO"
+            parallelizable = "NO">
+            <BuildableReference
+               BuildableIdentifier = "primary"
                BlueprintIdentifier = "BC74D7F42F6986AD0070910C"
                BuildableName = "PagelessTests.xctest"
                BlueprintName = "PagelessTests"
