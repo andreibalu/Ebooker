@@ -37,8 +37,7 @@ struct AudiobookDetailView: View {
     @State private var isABSOffline = false
     @State private var cloudAudio = CloudAudioStore.shared
     @State private var showEditDetails = false
-    @State private var editTitleInput = ""
-    @State private var editAuthorInput = ""
+    @State private var showListPicker = false
     @State private var showResetProgressConfirm = false
     @State private var actionErrorMessage: String?
 
@@ -108,6 +107,7 @@ struct AudiobookDetailView: View {
                                      isOffline: isABSOffline || !NetworkMonitor.shared.isConnected,
                                      openPlayer: openPlayer)
                 header
+                listsRow
                 if audiobook.isAudiobookshelfBook {
                     ABSDownloadControls(book: audiobook, isOffline: isABSOffline || !NetworkMonitor.shared.isConnected)
                 }
@@ -180,12 +180,10 @@ struct AudiobookDetailView: View {
                     Menu {
                         if !audiobook.isFreeBook {
                             Button("Edit Details", systemImage: "pencil") {
-                                editTitleInput = audiobook.title
-                                editAuthorInput = audiobook.author
                                 showEditDetails = true
                             }
                         }
-                        if !audiobook.isFinished {
+                        if audiobook.listeningStatus != .finished {
                             Button("Mark as Finished", systemImage: "checkmark.circle") {
                                 do {
                                     try LibraryViewModel.markFinished(
@@ -211,29 +209,12 @@ struct AudiobookDetailView: View {
                 }
             }
         }
-        .alert("Edit Book Details", isPresented: $showEditDetails) {
-            TextField("Book title", text: $editTitleInput)
-            TextField("Author", text: $editAuthorInput)
-            Button("Save") {
-                let previousTitle = audiobook.title
-                let previousAuthor = audiobook.author
-                let trimmedTitle = editTitleInput.trimmingCharacters(in: .whitespacesAndNewlines)
-                let trimmedAuthor = editAuthorInput.trimmingCharacters(in: .whitespacesAndNewlines)
-                if !trimmedTitle.isEmpty {
-                    audiobook.title = trimmedTitle
-                }
-                audiobook.author = trimmedAuthor
-                do {
-                    try modelContext.save()
-                    player.refreshMetadataIfCurrent(audiobook)
-                    ContinueListeningSnapshotWriter.shared.refresh(context: modelContext)
-                } catch {
-                    audiobook.title = previousTitle
-                    audiobook.author = previousAuthor
-                    actionErrorMessage = error.localizedDescription
-                }
-            }
-            Button("Cancel", role: .cancel) {}
+        .sheet(isPresented: $showEditDetails) {
+            EditBookDetailsSheet(audiobook: audiobook)
+                .environmentObject(player)
+        }
+        .sheet(isPresented: $showListPicker) {
+            ListPickerSheet(audiobook: audiobook)
         }
         .confirmationDialog(
             "Reset Progress?",
@@ -384,6 +365,14 @@ struct AudiobookDetailView: View {
                         .font(.subheadline)
                         .foregroundStyle(.secondary)
 
+                    if let series = BookSeriesLabel.text(for: audiobook) {
+                        Text(series)
+                            .font(.subheadline)
+                            .foregroundStyle(.secondary)
+                            .lineLimit(2)
+                            .accessibilityIdentifier("bookDetail.series")
+                    }
+
                     if let mb = folderSizeMB {
                         HStack(spacing: 4) {
                             Image(systemName: "internaldrive")
@@ -452,6 +441,48 @@ struct AudiobookDetailView: View {
         .padding(18)
         .background(Color.cardWhite, in: RoundedRectangle(cornerRadius: 24, style: .continuous))
         .shadow(color: .black.opacity(0.06), radius: 10, y: 3)
+    }
+
+    // MARK: - Lists
+
+    /// Which of the user's lists hold this book; opens the list picker.
+    private var listsRow: some View {
+        let names = audiobook.listNames
+        return Button {
+            showListPicker = true
+        } label: {
+            HStack(spacing: 12) {
+                Image(systemName: "list.bullet")
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(.primary)
+                    .frame(width: 24)
+                    .accessibilityHidden(true)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Lists")
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(.primary)
+                    Text(names.isEmpty ? "Add to Up Next or a list of your own" : names.joined(separator: ", "))
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(2)
+                        .multilineTextAlignment(.leading)
+                }
+                .layoutPriority(1)
+                Spacer(minLength: 0)
+                Image(systemName: "chevron.right")
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(.tertiary)
+                    .accessibilityHidden(true)
+            }
+            .padding(.horizontal, 16)
+            .padding(.vertical, 14)
+            .background(Color.cardWhite, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+            .contentShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+        }
+        .buttonStyle(.plain)
+        .accessibilityElement(children: .combine)
+        .accessibilityHint("Choose the lists this book is on")
+        .accessibilityIdentifier("bookDetail.lists")
     }
 
     // MARK: - Moments Section
@@ -912,17 +943,19 @@ struct AudiobookDetailView: View {
     }
 
     private var canResetProgress: Bool {
-        audiobook.isFinished || audiobook.listenedDuration > 0 || audiobook.hasProgressPosition
+        audiobook.listeningStatus != .notStarted
     }
 
     private var hasBookActions: Bool {
-        !audiobook.isFreeBook || !audiobook.isFinished || canResetProgress
+        !audiobook.isFreeBook || audiobook.listeningStatus != .finished || canResetProgress
     }
 
     private var playButtonTitle: String {
-        if audiobook.isFinished { return "Play Again" }
-        if audiobook.listenedDuration > 0 || audiobook.hasProgressPosition { return "Continue" }
-        return "Play"
+        switch audiobook.listeningStatus {
+        case .finished: "Play Again"
+        case .inProgress: "Continue"
+        case .notStarted: "Play"
+        }
     }
 
     private var progressSummary: String {
