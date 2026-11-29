@@ -168,6 +168,7 @@ enum LibraryImportService {
                 coverArtData: pending.coverArtData,
                 totalDuration: pending.totalDuration
             )
+            AudioDefaults.apply(to: audiobook)
 
             modelContext.insert(audiobook)
             for (index, track) in pending.tracks.enumerated() {

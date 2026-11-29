@@ -500,6 +500,7 @@ final class CarPlayCoordinator: NSObject {
             catalogId: entry.id,
             isDownloaded: false
         )
+        AudioDefaults.apply(to: audiobook)
         context.insert(audiobook)
 
         for trackEntry in entry.tracks {

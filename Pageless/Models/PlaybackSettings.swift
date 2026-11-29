@@ -184,4 +184,9 @@ enum AISettingsKey: String {
 enum PlaybackSettingKey: String {
     /// Bool, default on: the welcome-back card on book detail. Off hides the card, AI recap included.
     case welcomeBackCards
+    /// Double, default 1.0: the speed a new book starts at. Device-local; `AudioDefaults` reads it.
+    case defaultPlaybackRate
+    /// String (`EqualizerConfigurationCodec` JSON), default flat: the EQ a new book starts with,
+    /// Mono and Leveling included. Device-local; `AudioDefaults` reads it.
+    case defaultEqualizerConfigurationJSON
 }

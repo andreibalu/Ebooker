@@ -507,6 +507,7 @@ enum LibriVoxDownloadService {
             isFreeBook: true,
             catalogId: book.id
         )
+        AudioDefaults.apply(to: audiobook)
         modelContext.insert(audiobook)
         for track in audioTracks {
             track.audiobook = audiobook
