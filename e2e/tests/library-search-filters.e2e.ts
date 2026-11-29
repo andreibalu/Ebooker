@@ -1,5 +1,5 @@
 import { expect, type Locator, type Screen } from 'e2e';
-import { test, tapVisibleCenter, fillSearchWhenSettled, openLibrarySearch, scopeSegment, chooseFilter as choose } from './native-actions.js';
+import { test, tapVisibleCenter, revealInGrid, typeInto, fillSearchWhenSettled, openLibrarySearch, scopeSegment, chooseFilter as choose } from './native-actions.js';
 import { bundle } from '../support/simulator.js';
 
 // Slice 07: book search beside Moment search, the Library filter bar, sort direction, series and
@@ -42,15 +42,21 @@ async function expectGrid(screen: Screen, shown: string[]): Promise<void> {
     await expect(card(screen, name)).toBeHidden();
   }
   for (const name of shown) {
-    await screen.scrollUntilVisible(card(screen, name));
+    await revealInGrid(screen, card(screen, name));
     await expect(card(screen, name)).toBeVisible();
   }
 }
 
 /** Long-presses a card for its context menu, scrolling it into view first: the grid is lazy. */
 async function longPressCard(screen: Screen, name: string): Promise<void> {
-  await screen.scrollUntilVisible(card(screen, name));
+  await revealInGrid(screen, card(screen, name));
   await card(screen, name).longPress();
+}
+
+/** Taps a card for its detail page, scrolling it into view first: the grid is lazy. */
+async function openCard(screen: Screen, name: string): Promise<void> {
+  await revealInGrid(screen, card(screen, name));
+  await card(screen, name).tap();
 }
 
 async function openLibrary(screen: Screen): Promise<void> {
@@ -142,7 +148,7 @@ test('a book search result opens its detail, and its Play button opens the playe
   // The row's own Play does the same without opening the page.
   await openLibrarySearch(screen, 'books');
   await fillSearchWhenSettled(screen, searchField, 'another');
-  await screen.getByTestId('librarySearch.play.E2E Another Book').tap();
+  await tapVisibleCenter(screen.getByTestId('librarySearch.play.E2E Another Book'));
   await expect(screen.getByTestId('player.title')).toHaveText('E2E Another Book');
   await screen.getByTestId('player.playPause').tap();
 });
@@ -153,20 +159,22 @@ test('the search sheet keeps Moment search working, carries the query across sco
   await screen.getByTestId('librarySearchButton').tap();
   await expect(screen.getByPlaceholder(searchField)).toBeVisible();
 
-  await (await scopeSegment(screen, 'moments')).tap();
+  await tapVisibleCenter(await scopeSegment(screen, 'moments'));
   await expect(screen.getByPlaceholder('Search saved moments')).toBeVisible();
   await fillSearchWhenSettled(screen, 'Search saved moments', 'lantern');
   await expect(screen.getByTestId('momentSearch.row.E2E Harbor')).toBeVisible();
 
   // The same words, as a book search: nothing is titled "lantern".
-  await (await scopeSegment(screen, 'books')).tap();
+  await tapVisibleCenter(await scopeSegment(screen, 'books'));
   await expect(screen.getByPlaceholder(searchField)).toBeVisible();
   await expect(screen.getByTestId('librarySearch.noResults')).toBeVisible();
   await expect(screen.getByTestId('momentSearch.row.E2E Harbor')).toBeHidden();
 
   // Leave on Moments: the next open, and the next launch, start there.
-  await (await scopeSegment(screen, 'moments')).tap();
+  await tapVisibleCenter(await scopeSegment(screen, 'moments'));
   await expect(screen.getByTestId('momentSearch.row.E2E Harbor')).toBeVisible();
+  // An active search bar replaces Done with its Close button: end the search, then close the sheet.
+  await tapVisibleCenter(screen.getByRole('button', 'Close'));
   await tapVisibleCenter(screen.getByTestId('momentSearch.done'));
   await device.openApp(bundle, { relaunch: true, launchArguments: [...launch, '-e2e-moment-search'] });
   await screen.getByTestId('librarySearchButton').tap();
@@ -194,7 +202,7 @@ test('Status and Hide Finished filter the Library, and Hide Finished yields to a
   await screen.getByTestId('libraryFilters.status').tap();
   await screen.getByRole('button', 'Hide Finished').last().tap();
   await expect(card(screen, folder.finished)).toBeHidden();
-  await screen.scrollUntilVisible(card(screen, folder.inProgress));
+  await revealInGrid(screen, card(screen, folder.inProgress));
   await expect(card(screen, folder.inProgress)).toBeVisible();
 
   // The switch is a saved preference; the Status choice is not.
@@ -209,7 +217,7 @@ test('Status and Hide Finished filter the Library, and Hide Finished yields to a
   // Reset launches turn the switch off again.
   await device.openApp(bundle, { relaunch: true, launchArguments: reset });
   await openLibrary(screen);
-  await screen.scrollUntilVisible(card(screen, folder.finished));
+  await revealInGrid(screen, card(screen, folder.finished));
   await expect(card(screen, folder.finished)).toBeVisible();
 });
 
@@ -222,7 +230,7 @@ test('Availability and Source filter the Library, and an empty result offers Cle
   await choose(screen, 'availability', 'Downloaded');
   await expect(card(screen, folder.freeStream)).toBeHidden();
   await expect(card(screen, folder.shelfServer)).toBeHidden();
-  await screen.scrollUntilVisible(card(screen, folder.listening));
+  await revealInGrid(screen, card(screen, folder.listening));
   await expect(card(screen, folder.listening)).toBeVisible();
   await choose(screen, 'availability', 'All');
 
@@ -245,7 +253,7 @@ test('Availability and Source filter the Library, and an empty result offers Cle
 
   await screen.getByTestId('libraryFilters.clear').tap();
   await expect(screen.getByText('No Matching Books')).toBeHidden();
-  await screen.scrollUntilVisible(card(screen, folder.listening));
+  await revealInGrid(screen, card(screen, folder.listening));
   await expect(card(screen, folder.listening)).toBeVisible();
 });
 
@@ -311,7 +319,7 @@ test('Add to Up Next and a new list put books on lists the List chip filters by,
   await screen.getByRole('button', 'Lists…').tap();
   await expect(screen.getByTestId('listPicker.row.Up Next')).toBeVisible();
   await expect(screen.getByTestId('listPicker.row.Road Trip')).toBeVisible();
-  await screen.getByTestId('listPicker.newField').fill('Weekend');
+  await typeInto(screen.getByTestId('listPicker.newField'), 'Weekend');
   await screen.getByTestId('listPicker.add').tap();
   await expect(screen.getByTestId('listPicker.row.Weekend')).toBeVisible();
   await app.screenshot('library-lists-picker');
@@ -326,7 +334,8 @@ test('Add to Up Next and a new list put books on lists the List chip filters by,
   await screen.getByRole('button', 'Lists…').tap();
   await screen.getByTestId('listPicker.menu.Road Trip').tap();
   await screen.getByRole('button', 'Rename…').tap();
-  await screen.getByTestId('listPicker.renameField').fill('Holiday');
+  // An alert's field carries no identifier: it is the only text box named for the list, holding its name.
+  await typeInto(screen.getByRole('textbox', 'Road Trip'), 'Holiday', { clear: true });
   await screen.getByTestId('listPicker.renameSave').tap();
   await expect(screen.getByTestId('listPicker.row.Holiday')).toBeVisible();
   await expect(screen.getByTestId('listPicker.row.Road Trip')).toBeHidden();
@@ -349,7 +358,7 @@ test('Add to Up Next and a new list put books on lists the List chip filters by,
   await expect(screen.getByRole('button', 'Holiday')).toBeHidden();
   await expect(screen.getByRole('button', 'Up Next').last()).toBeVisible();
   await screen.getByRole('button', 'All').last().tap();
-  await screen.scrollUntilVisible(card(screen, folder.inProgress));
+  await revealInGrid(screen, card(screen, folder.inProgress));
   await expect(card(screen, folder.inProgress)).toBeVisible();
 
   // Lists are saved with the library.
@@ -362,26 +371,27 @@ test('Add to Up Next and a new list put books on lists the List chip filters by,
 test('Edit Details sets the series and book number, and the detail page shows them across relaunch', async ({ device, screen, app }) => {
   await device.openApp(bundle, { relaunch: true, launchArguments: reset });
   await openLibrary(screen);
-  await card(screen, folder.another).tap();
+  await openCard(screen, folder.another);
   await expect(screen.getByTestId('bookDetail.series')).toBeHidden();
 
   await screen.getByTestId('book.actions').tap();
   await screen.getByRole('button', 'Edit Details').tap();
-  await screen.getByTestId('editDetails.series').fill('Lantern Saga');
-  await screen.getByTestId('editDetails.number').fill('2.5');
+  await typeInto(screen.getByTestId('editDetails.series'), 'Lantern Saga');
+  await typeInto(screen.getByTestId('editDetails.number'), '2.5');
   await tapVisibleCenter(screen.getByTestId('editDetails.save'));
   await expect(screen.getByTestId('bookDetail.series')).toHaveText('Lantern Saga · Book 2.5');
   await app.screenshot('book-detail-series');
 
   await device.openApp(bundle, { relaunch: true, launchArguments: launch });
   await openLibrary(screen);
-  await card(screen, folder.another).tap();
+  await openCard(screen, folder.another);
   await expect(screen.getByTestId('bookDetail.series')).toHaveText('Lantern Saga · Book 2.5');
 
   // The series is searchable and survives clearing the number.
   await screen.getByTestId('book.actions').tap();
   await screen.getByRole('button', 'Edit Details').tap();
-  await screen.getByTestId('editDetails.number').fill('');
+  await tapVisibleCenter(screen.getByTestId('editDetails.number'));
+  await screen.getByTestId('editDetails.number').clear();
   await tapVisibleCenter(screen.getByTestId('editDetails.save'));
   await expect(screen.getByTestId('bookDetail.series')).toHaveText('Lantern Saga');
   await screen.getByTestId('BackButton').tap();
@@ -394,7 +404,7 @@ test('Edit Details sets the series and book number, and the detail page shows th
 test('the detail page shows a book\'s lists and opens the same list sheet', async ({ device, screen }) => {
   await device.openApp(bundle, { relaunch: true, launchArguments: reset });
   await openLibrary(screen);
-  await card(screen, folder.inProgress).tap();
+  await openCard(screen, folder.inProgress);
   await expect(screen.getByTestId('bookDetail.lists')).toContainText('Road Trip');
   await screen.getByTestId('bookDetail.lists').tap();
   await expect(screen.getByTestId('listPicker.row.Road Trip')).toBeVisible();
@@ -408,7 +418,7 @@ test('a detail page opened under a Status filter stays open after Play moves the
   await openLibrary(screen);
   await choose(screen, 'status', 'Not Started');
   await expect(card(screen, folder.finished)).toBeHidden();
-  await card(screen, folder.another).tap();
+  await openCard(screen, folder.another);
   await expect(screen.getByTestId('book.play')).toBeVisible();
 
   await screen.getByTestId('book.play').tap();
@@ -426,6 +436,6 @@ test('a detail page opened under a Status filter stays open after Play moves the
   await expect(screen.getByTestId('libraryFilters.status')).toBeVisible();
   await expect(card(screen, folder.another)).toBeHidden();
   await choose(screen, 'status', 'In Progress');
-  await screen.scrollUntilVisible(card(screen, folder.another));
+  await revealInGrid(screen, card(screen, folder.another));
   await expect(card(screen, folder.another)).toBeVisible();
 });

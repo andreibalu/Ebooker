@@ -78,7 +78,7 @@ test('large text with Button Shapes and Bold Text keeps the header, tabs and She
   expect(scopeBox.x + scopeBox.width).toBeLessThanOrEqual(screenWidth);
   expect(scopeBox.height).toBeLessThan(120);
   await app.screenshot('a11y-layout-library-search');
-  await scope.tap();
+  await tapVisibleCenter(scope);
   await expect(screen.getByTestId('momentSearch.recent')).toBeVisible();
   await app.screenshot('a11y-layout-moment-search');
   // The search field takes focus on appear, so the first tap can land while the keyboard animates.
