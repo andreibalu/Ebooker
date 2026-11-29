@@ -78,12 +78,28 @@ enum LibraryBookVisibility {
     ) -> [Audiobook] {
         books.filter { includes($0, tab: tab, downloadEntry: downloadEntry($0)) }
     }
+}
 
-    static func visibleCount(
-        in books: [Audiobook],
-        downloadEntry: (Audiobook) -> LibriVoxDownloadManager.Entry?
-    ) -> Int {
-        visibleBooks(in: books, downloadEntry: downloadEntry).count
+/// What the Library tab derives from the books and the download manager, computed once per body
+/// pass (the body re-runs on every playback tick) and handed to the header, filter bar and grid.
+private struct LibraryOverview {
+    /// The books the Library tab shows before its filters.
+    let visibleBooks: [Audiobook]
+    let sources: Set<LibrarySourceFilter>
+    let listNames: [String]
+
+    init(books: [Audiobook], downloadEntry: (Audiobook) -> LibriVoxDownloadManager.Entry?) {
+        visibleBooks = LibraryBookVisibility.visibleBooks(in: books, downloadEntry: downloadEntry)
+        sources = LibraryFilter.sources(in: visibleBooks)
+        listNames = LibraryLists.existingNames(in: visibleBooks)
+    }
+
+    /// The Source chip shows only while books come from more than one source.
+    var showsSource: Bool { sources.count > 1 }
+
+    /// Changes whenever a selected Source or List could have lost its last book or changed spelling.
+    var resetKey: [String] {
+        sources.map(\.rawValue).sorted() + ["|"] + listNames
     }
 }
 
@@ -150,11 +166,14 @@ struct ContentView: View {
     private let screenHeight = UIScreen.main.bounds.height
 
     var body: some View {
+        let overview = LibraryOverview(books: audiobooks) { audiobook in
+            audiobook.catalogId.flatMap(downloadManager.entry(for:))
+        }
         ZStack(alignment: .top) {
             VStack(spacing: 0) {
                 NavigationStack {
                     VStack(spacing: 0) {
-                        libraryHeader
+                        libraryHeader(count: overview.visibleBooks.count)
                             .padding(.horizontal, 20)
                             .padding(.top, 12)
                             .padding(.bottom, 16)
@@ -165,7 +184,7 @@ struct ContentView: View {
                         Divider()
                             .padding(.horizontal, 20)
 
-                        libraryContent
+                        libraryContent(overview)
                     }
                     .background(Color.cream.ignoresSafeArea())
                     .navigationBarHidden(true)
@@ -263,11 +282,24 @@ struct ContentView: View {
             }
         }) {
             LibrarySearchView {
-                openPlayerAfterSearch = true
-                isLibrarySearchPresented = false
+                if isLibrarySearchPresented {
+                    openPlayerAfterSearch = true
+                    isLibrarySearchPresented = false
+                } else {
+                    // Starting playback is asynchronous, so the request can arrive after the
+                    // sheet closed. The user asked to play: open now, and leave no flag set for
+                    // the next dismissal to act on.
+                    openPlayer()
+                }
             }
             .environmentObject(player)
             .environmentObject(plusEntitlementStore)
+        }
+        .onChange(of: isLibrarySearchPresented) { _, isPresented in
+            if isPresented { openPlayerAfterSearch = false }
+        }
+        .onReceive(NotificationCenter.default.publisher(for: .libraryListRenamed)) { note in
+            followListRename(from: note.userInfo?["old"] as? String, to: note.userInfo?["new"] as? String)
         }
         .sheet(item: $editDetailsBook) { book in
             EditBookDetailsSheet(audiobook: book)
@@ -496,23 +528,23 @@ struct ContentView: View {
     // The circle and icon buttons take about 250pt, so Display Zoom (320pt wide) leaves the title
     // almost no room. Below 64pt for it the header drops the title rather than wrapping it a letter
     // per line and stretching the header down the screen; the Library tab still names the screen.
-    private var libraryHeader: some View {
+    private func libraryHeader(count: Int) -> some View {
         ViewThatFits(in: .horizontal) {
-            libraryHeaderRow(showsTitle: true)
-            libraryHeaderRow(showsTitle: false)
+            libraryHeaderRow(showsTitle: true, count: count)
+            libraryHeaderRow(showsTitle: false, count: count)
         }
         // The icon buttons are fixed 36pt frames, so the row past xxxLarge only crowds the title.
         // They draw their own card and use the plain style, so Button Shapes adds no outer ring.
         .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
     }
 
-    private func libraryHeaderRow(showsTitle: Bool) -> some View {
+    private func libraryHeaderRow(showsTitle: Bool, count: Int) -> some View {
         HStack(alignment: .center, spacing: 14) {
             ZStack {
                 Circle()
                     .fill(Color.primary)
                     .frame(width: 48, height: 48)
-                Text("\(visibleLibraryBookCount)")
+                Text("\(count)")
                     .font(.headline.weight(.bold))
                     .foregroundStyle(Color.cream)
                     .lineLimit(1)
@@ -777,10 +809,10 @@ struct ContentView: View {
     // MARK: - Library Content
 
     @ViewBuilder
-    private var libraryContent: some View {
+    private func libraryContent(_ overview: LibraryOverview) -> some View {
         TabView(selection: $selectedTab) {
             ForEach(tabOrder, id: \.self) { tab in
-                tabPage(for: tab)
+                tabPage(for: tab, overview)
                     .tag(tab)
             }
         }
@@ -788,12 +820,12 @@ struct ContentView: View {
     }
 
     @ViewBuilder
-    private func tabPage(for tab: LibraryTab) -> some View {
+    private func tabPage(for tab: LibraryTab, _ overview: LibraryOverview) -> some View {
         switch tab {
         case .favorites:
-            booksGrid(for: .favorites)
+            booksGrid(for: .favorites, overview)
         case .allBooks:
-            booksGrid(for: .allBooks)
+            booksGrid(for: .allBooks, overview)
         case .freeBooks:
             // `resolvedShelvesSourceID` always names a configured source (falling back to
             // LibriVox), so the tab is never blank. A second source branches here on that id.
@@ -806,32 +838,33 @@ struct ContentView: View {
     }
 
     @ViewBuilder
-    private func booksGrid(for tab: LibraryTab) -> some View {
+    private func booksGrid(for tab: LibraryTab, _ overview: LibraryOverview) -> some View {
         if tab == .allBooks {
             VStack(spacing: 0) {
                 LibraryFilterBar(
-                    filter: libraryFilterBinding,
-                    sources: librarySources,
-                    lists: libraryListNames,
+                    filter: libraryFilterBinding(showingSource: overview.showsSource),
+                    sources: overview.sources,
+                    lists: overview.listNames,
                     sortRaw: $allBooksSortRaw,
                     sortReversed: $allBooksSortReversed
                 )
-                booksScroll(for: tab)
+                booksScroll(for: tab, overview)
             }
             // A selected Source or List with no visible book left falls back to All.
-            .onChange(of: libraryFilterResetKey) { _, _ in
-                let reset = libraryFilterSelection.resetting(availableSources: librarySources,
-                                                             availableLists: libraryListNames)
+            .onChange(of: overview.resetKey) { _, _ in
+                let reset = libraryFilterSelection.resetting(availableSources: overview.sources,
+                                                             availableLists: overview.listNames)
                 if reset != libraryFilterSelection { libraryFilterSelection = reset }
             }
         } else {
-            booksScroll(for: tab)
+            booksScroll(for: tab, overview)
         }
     }
 
     @ViewBuilder
-    private func booksScroll(for tab: LibraryTab) -> some View {
-        let books = displayedBooks(for: tab)
+    private func booksScroll(for tab: LibraryTab, _ overview: LibraryOverview) -> some View {
+        let filter = effectiveLibraryFilter(showingSource: overview.showsSource)
+        let books = displayedBooks(for: tab, overview, filter: filter)
         ScrollViewReader { proxy in
             ScrollView {
                 LazyVStack(spacing: 16) {
@@ -847,7 +880,7 @@ struct ContentView: View {
                     if tab == .favorites { readingActivityHeader }
 
                     if books.isEmpty {
-                        if tab == .allBooks, effectiveLibraryFilter.isActive, !libraryVisibleBooks.isEmpty {
+                        if tab == .allBooks, filter.isActive, !overview.visibleBooks.isEmpty {
                             noMatchingBooksState
                                 .padding(.top, 24)
                         } else {
@@ -1099,45 +1132,15 @@ struct ContentView: View {
 
     // MARK: - Computed
 
-    private var visibleLibraryBookCount: Int {
-        LibraryBookVisibility.visibleCount(in: audiobooks) { audiobook in
-            audiobook.catalogId.flatMap(downloadManager.entry(for:))
-        }
-    }
-
-    /// The books the Library tab shows before its filters.
-    private var libraryVisibleBooks: [Audiobook] {
-        LibraryBookVisibility.visibleBooks(in: audiobooks) { audiobook in
-            audiobook.catalogId.flatMap(downloadManager.entry(for:))
-        }
-    }
-
-    private var librarySources: Set<LibrarySourceFilter> {
-        LibraryFilter.sources(in: libraryVisibleBooks)
-    }
-
-    private var libraryListNames: [String] {
-        LibraryLists.existingNames(in: libraryVisibleBooks)
-    }
-
-    /// Changes whenever a selected Source or List could have lost its last book.
-    private var libraryFilterResetKey: [String] {
-        librarySources.map(\.rawValue).sorted() + ["|"] + libraryListNames
-    }
-
     /// The bar edits the session selection and the persisted Hide Finished through one binding.
-    private var libraryFilterBinding: Binding<LibraryFilter> {
+    private func libraryFilterBinding(showingSource: Bool) -> Binding<LibraryFilter> {
         Binding(
-            get: { effectiveLibraryFilter(showingSource: true) },
+            get: { effectiveLibraryFilter(showingSource: showingSource) },
             set: { newValue in
                 libraryFilterSelection = newValue
                 if hideFinished != newValue.hideFinished { hideFinished = newValue.hideFinished }
             }
         )
-    }
-
-    private var effectiveLibraryFilter: LibraryFilter {
-        effectiveLibraryFilter(showingSource: librarySources.count > 1)
     }
 
     /// The selection with the persisted Hide Finished. A hidden Source chip counts as All.
@@ -1148,19 +1151,26 @@ struct ContentView: View {
         return filter
     }
 
-    private func displayedBooks(for tab: LibraryTab) -> [Audiobook] {
+    /// A list rename moves a List filter set on the old name to the new one.
+    private func followListRename(from old: String?, to new: String?) {
+        guard let old, let new, let selected = libraryFilterSelection.listName,
+              MomentSearch.fold(selected) == MomentSearch.fold(old) else { return }
+        libraryFilterSelection.listName = new
+    }
+
+    private func displayedBooks(for tab: LibraryTab, _ overview: LibraryOverview, filter: LibraryFilter) -> [Audiobook] {
         // Owned books synced from iCloud may exist without their audio on this device.
         // Hide those from the main grid — they only surface in Cloud Library for manual restore.
         // Free books stay visible: they keep remote URLs after sync and remain streamable.
         // Archived free books stay hidden unless this Library page is actively restoring that
         // exact row; Cloud Library remains their normal home.
-        var base = LibraryBookVisibility.visibleBooks(in: audiobooks, tab: tab) { audiobook in
-            audiobook.catalogId.flatMap(downloadManager.entry(for:))
-        }
         if tab == .favorites {
-            return viewModel.sorted(base, by: favoritesSortRaw, reversed: favoritesSortReversed)
+            let favorites = LibraryBookVisibility.visibleBooks(in: audiobooks, tab: .favorites) { audiobook in
+                audiobook.catalogId.flatMap(downloadManager.entry(for:))
+            }
+            return viewModel.sorted(favorites, by: favoritesSortRaw, reversed: favoritesSortReversed)
         }
-        let filter = effectiveLibraryFilter
+        var base = overview.visibleBooks
         if filter.isActive { base = base.filter(filter.matches) }
         return viewModel.sorted(base, by: allBooksSortRaw, reversed: allBooksSortReversed)
     }
