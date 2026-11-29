@@ -415,7 +415,8 @@ enum E2EFixtures {
     /// - `E2E Listened Only Book`: 20 s in but no progress marker (listening without Mark Progress),
     ///   so only `listenedDuration` says it has been started. In Up Next.
     /// - `E2E Harbour One`, `Two`, `Ten`: series "Harbour Chronicles", books 1, 2 and 10, whose title
-    ///   order (One, Ten, Two) differs from their series order. One is in "Road Trip".
+    ///   order (One, Ten, Two) differs from their series order. All three are in the "Harbour Reads"
+    ///   list, so a List filter isolates them for an order check, and One is also in "Road Trip".
     /// - `E2E Free Stream Book`: a LibriVox book kept as a stream, no files here.
     /// - `E2E Shelf Server Book`: a streaming Audiobookshelf book, no files here. Its item id is
     ///   not the fake server's, so a signed-in launch doesn't fetch it. Don't combine with
@@ -472,7 +473,7 @@ enum E2EFixtures {
             _ = try ownBook(title, author: "Series Author", folder: folder, tracks: [seconds]) {
                 $0.seriesName = "Harbour Chronicles"
                 $0.seriesSequence = number
-                if number == "1" { $0.listNames = ["Road Trip"] }
+                $0.listNames = number == "1" ? ["Road Trip", "Harbour Reads"] : ["Harbour Reads"]
             }
         }
 
