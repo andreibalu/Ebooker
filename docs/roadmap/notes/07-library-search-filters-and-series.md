@@ -4,122 +4,130 @@ Temporary. Fold durable rules into `docs/ios/` and delete before merge.
 
 Spec: `docs/roadmap/slices/07-library-search-filters-and-series.md`.
 
-## Decisions (proposed, pending decision review)
+## Decisions (settled after decision review)
 
-D1. **Naming: "Lists", not "Shelves".** The third library tab is already called "Shelves"
-(`LibraryTab.freeBooks`, the LibriVox / Audiobookshelf browse surface), and free-books and ABS
-both use "collections". User-made groups are **Lists**, with one built-in list, **Up Next**.
-Code follows the UI: `listNames`, `ListPickerSheet`.
-Rejected: "Shelves" (two different things with one name in one header row); "Collections"
-(collides with LibriVox and ABS collections).
+Two Opus 5.5 `high` reviews (the Neon review was skipped, see Run log). Both accepted the
+direction; their amendments are folded in. The proposals they replace are in git history
+(`143376a`).
+
+D1. **Naming: "Lists", not "Shelves".** "Shelves" is the browse tab (`LibraryTab.freeBooks`), and
+LibriVox and ABS both use "collections". User-made groups are **Lists**, with one built-in list,
+**Up Next**. Code follows the UI: `listNames`, `ListPickerSheet`.
 
 D2. **Schema: three optional synced String columns on `Audiobook`.** `_seriesName`,
-`_seriesSequence`, `_listNamesRaw` (JSON `[String]`, the `Moment._categoriesRaw` pattern),
-behind computed `seriesName: String?`, `seriesSequence: String?`, `listNames: [String]`.
-Setters trim, store nil for empty, and for lists dedupe case-insensitively (first spelling wins),
-drop empties, cap each name at 40 characters. `SchemaCompatibilityTests` must pass.
-- A list exists while at least one book carries its name; Up Next always shows. There is no list
-  entity, so creating a list means adding a first book to it. Rename and delete rewrite every
-  `Audiobook` row that carries the name (archived and cloud-only included, so it syncs), saved once.
-- Up Next is stored as the literal name `"Up Next"`; a user name that folds to it is the same list.
-- Conflict behavior: CloudKit merges per record field, so two devices editing one book's lists
-  at once is last-writer-wins for that book. Accepted.
-- Merge (`OrphanRestoreService.merge`, deletes the local row): the surviving cloud row takes the
-  union of both rows' lists, and takes the local series fields only where its own are nil.
-  Restore on import and archived free-book reactivation reuse the row, so nothing to copy.
-Rejected: `@Model Shelf` with a many-to-many relationship. CloudKit needs optional inverses on
-both sides, the join would sync as its own records with ordering and orphan cases (a list
-deleted on one device while another adds a book), archived/cloud-only books would need rules
-for list membership, and merge would have to repoint relationships. The JSON column needs none
-of that.
+`_seriesSequence`, `_listNamesRaw` (JSON `[String]`, the `Moment._categoriesRaw` pattern), behind
+computed `seriesName: String?`, `seriesSequence: String?`, `listNames: [String]`. Setters trim and
+store nil for empty; lists dedupe by `MomentSearch.fold` (first spelling wins), drop empties and
+cap each name at 40 characters. `SchemaCompatibilityTests` must pass.
+- A list **exists** while at least one book the Library tab shows carries it (the
+  `LibraryBookVisibility` `.allBooks` set). Up Next always exists. A name held only by archived or
+  cloud-only rows doesn't show in the picker or the List chip.
+- Up Next is stored as the literal `"Up Next"`; a name that folds to it is Up Next.
+- **Rename and delete** rewrite every `Audiobook` row carrying the name (archived and cloud-only
+  included, so it syncs), saved once. Renaming onto an existing name merges the two lists
+  (dedupe per book). A case-only rename is allowed. Delete's count N in the confirmation is the
+  visible books carrying it.
+- **Row-deleting paths union lists.** `OrphanRestoreService.merge` and `restoreFreeBackup` delete
+  one row; the survivor takes the union of both rows' lists, and the deleted row's series fields
+  only where its own are nil. `FreeBookIdentityService.promoteToDownloaded` and restore on import
+  reuse the row, so need nothing. New-row creation sites start with nil and need no change.
+- Conflicts: CloudKit merges per record field, so concurrent list edits on one book are
+  last-writer-wins for that book, and a rename racing an offline device's add can bring the old
+  name back on that one book. Accepted; recorded in `icloud-sync.md`.
+- "Remove from Library" on an ABS book deletes its record, so its lists and user series go with
+  it (record in `icloud-sync.md`).
 
-D3. **Series order.** `SeriesSequence.compare` (pure, Models or Services): a sequence whose
-leading token parses as a decimal (`"1"`, `"2.5"`, `"10"`, `"3a"` → 3) compares numerically,
-ties by `localizedStandardCompare` of the full string; non-numeric sequences come after numeric
-ones; nil last. **Title sort** keys a book with a series on `seriesName` and then sequence, so a
-series' volumes sit together in order where the series name falls alphabetically; books without
-a series key on their title. Other sorts ignore series.
-Rejected: a separate "Series" sort option (spec keeps the five plus Remaining Time).
+D3. **Series order.** One pure comparator, `SeriesSequence.compare`, extracted from
+`ABSBookGroup.readingOrder` (`AudiobookshelfModels.swift`, Decimal with `en_US_POSIX`, then
+`.numeric, .caseInsensitive`, present before missing), which then calls it so both orders agree.
+**Title sort stays literal.** **Author sort** keys on author, then series name, then sequence, then
+title, so a series' volumes sit together under their author in order.
 
-D4. **Unified search sheet.** The header magnifying glass opens a new `LibrarySearchView` with
-a segmented `Books | Moments` picker at the top. Default Books; the last scope is remembered
-(`@AppStorage("librarySearchScope")`), and `-e2e-reset-fixture` clears it. Moments embeds the
-existing `MomentSearchView` content unchanged, identifiers included (extract its body into a view
-the sheet hosts; `MomentSearchView` keeps working for any other caller). The button's
-accessibility label becomes "Search library" and its identifier becomes `librarySearchButton`;
-E2E that taps `momentSearchButton` moves to the new id and picks the Moments scope
-(`librarySearch.scope.moments`). The header row is unchanged in width (same one icon), so 320pt
-and the `ViewThatFits` fallback are unaffected.
-Rejected: inline `.searchable` on `ContentView`. The library uses a custom header with no
-navigation bar and a paging `TabView`, so `.searchable` would add a bar the layout doesn't have,
-and it would search only the current page.
+D4. **Unified search sheet.** The magnifying glass opens `LibrarySearchView`: one
+`NavigationStack`, one `.searchable` field, and a segmented `Books | Moments` picker under it
+(not `.searchScopes`, whose bar hides when the field is inactive). The Moments body is extracted
+from `MomentSearchView` into a view with no stack or field of its own, which the host shows with
+the shared query; `MomentSearchView` wraps the same view for any other caller. The query carries
+across scopes. Prompts: "Search books" and "Search saved moments" (E2E finds the field by that
+prompt). Done keeps `momentSearch.done`. Default Books; last scope remembered
+(`@AppStorage("librarySearchScope")`), cleared by `-e2e-reset-fixture`. The header button's label
+becomes "Search library" and its identifier `librarySearchButton`; scope segments are
+`librarySearch.scope.books` / `.moments`. E2E taps of `momentSearchButton` move to the new id and
+pick Moments. The router's `.downloads`/`.library` handler also closes the search sheet.
 
-D5. **Book search rules.** `LibrarySearch` (pure): fold query and fields with
-`.caseInsensitive, .diacriticInsensitive` (locale-aware `folding`), split the query into words;
-a book matches when every word is a substring of at least one of title, author, seriesName,
-listNames. Searched set: the books the Library tab would show (`LibraryBookVisibility` with
-`.allBooks`), so cloud-only orphans and archived free books never surface. Rank: title-prefix
-match first, then any title match, then others; ties by recently played. Empty query shows up to
-20 recently played books under "Recent". Row: cover, title, author, series line when set,
-progress or Finished pill, downloaded / streaming glyph with an accessibility label, and a Play
-button. Tapping a row pushes `AudiobookDetailView` inside the sheet's `NavigationStack`; Play
-loads the book, dismisses the sheet and opens the player (the `onOpenPlayer` pattern
-`MomentSearchView` uses). Identifiers: `librarySearch.field`, `librarySearch.row.<title>`,
-`librarySearch.play.<title>`, `librarySearch.noResults`, `librarySearch.recent`.
+D5. **Book search rules.** `LibrarySearch` (pure) reuses `MomentSearch.words` and
+`MomentSearch.fold`: a book matches when every word is a substring of at least one of title,
+author, seriesName, listNames. The searched set is the Library tab's visible set, through a new
+`LibraryBookVisibility` overload that takes an `Audiobook` and its download entry, used by search,
+`displayedBooks` and `visibleCount`. Rank: title prefix, then title contains, then the rest; ties
+by recently played, then id. Empty query: up to 20 recently played under "Recent". Row: cover,
+title, author, series line when set, progress or Finished pill, downloaded / streaming glyph with
+an accessibility label, Play button. Tapping a row pushes `AudiobookDetailView` inside the sheet's
+stack. Every way that detail screen opens the player goes through one deferred closure: dismiss
+the sheet, then open the player. Play follows `MomentRow`'s rule: disabled with the reason when
+the ABS server is disconnected or a streaming book is offline. Identifiers:
+`librarySearch.row.<title>`, `librarySearch.play.<title>`, `librarySearch.noResults`,
+`librarySearch.recent`.
 
-D6. **Library filters.** A horizontally scrolling bar of chip `Menu`s under the tab picker, on
-the **Library** page only (Favorites already is a filter), running to the screen edges:
-- **Status:** All / In Progress / Not Started / Finished, plus a "Hide Finished" toggle in the
-  same menu. Finished = `isFinished`; In Progress = not finished and `hasProgressPosition` with
-  time or track index above zero; Not Started = the rest. Hide Finished applies only when Status
-  is All (choosing Finished shows finished books).
+D6. **Library filters.** A horizontally scrolling bar of chip `Menu`s under the tab picker on the
+**Library** page only, running to the screen edges.
+- **One status rule:** `Audiobook.listeningStatus` (`.notStarted`, `.inProgress`, `.finished`):
+  finished when `isFinished`; in progress when `listenedDuration > 0 || hasProgressPosition`; else
+  not started. The existing call sites (`ContentView` context menu, `AudiobookDetailView`) use it.
+- **Status:** All / In Progress / Not Started / Finished, plus "Hide Finished" in the same menu
+  (persisted, `libraryHideFinished`). Hide Finished applies only when Status is All.
 - **Availability:** All / Downloaded (`isDownloaded`) / Streaming (`isStreamingOnly`).
-- **Source:** All / My Files / LibriVox (`isFreeBook`) / Audiobookshelf (`isAudiobookshelfBook`),
-  shown only when the visible books come from more than one source. A stored source with no books
-  left resets to All.
-- **List:** All / Up Next / each list name. Always shown (Up Next is built in).
-- **Sort:** the existing options plus **Remaining Time** (least left first), and a
-  "Reverse Order" toggle. Each tab keeps its own reversed flag (`librarySortReversed`,
-  `favoritesSortReversed`, default false), so existing order is unchanged until the user flips it.
-  The tab title re-tap menu stays and gains the same toggle; Favorites keeps only that menu.
-- Chips show the active value and a filled style when not All; a "Clear" chip appears when any
-  filter is active.
-- Persistence: sort, reversed and Hide Finished persist (`@AppStorage`, keys in
-  `PlaybackSettings.swift`); Status, Availability, Source and List are view state that resets at
-  launch, so a forgotten filter never hides books across launches.
-- Empty result with filters active: "No Matching Books" with a **Clear Filters** button
-  (`libraryFilters.clear`), distinct from the empty-library state. Hide Finished alone hiding
-  everything shows the same state.
+- **Source:** All / My Files / LibriVox / Audiobookshelf, shown only when visible books come from
+  more than one source. While hidden it counts as All.
+- **List:** All / Up Next / each existing list (D2). A selected Source or List with no books left
+  resets to All.
+- **Sort:** the five options plus **Remaining Time** (`adjustedRemainingDuration`, least first;
+  finished books and zero-duration books always after the rest), and a "Reverse Order" toggle per
+  tab (`librarySortReversed`, `favoritesSortReversed`, default false). Every sort breaks ties by
+  `id` so reversing is stable; Reverse flips the primary key, and Remaining Time keeps finished
+  and zero-duration books last. The tab-title re-tap menu stays and gains the toggle.
+- Chips show the active value, filled when not All; "Clear" shows when any filter is active.
+  Status, Availability, Source and List are view state that resets at launch.
+- Filters hiding everything: "No Matching Books" with **Clear Filters** (`libraryFilters.clear`).
 - The header count stays the unfiltered library count.
-- One pure `LibraryFilter` struct (`status`, `availability`, `source`, `listName`,
-  `hideFinished`) with `matches(_:)` and `isActive`, applied after `LibraryBookVisibility` in
-  `displayedBooks(for:)`. Downloads sections above the grid are unaffected.
-- The bar caps Dynamic Type like other fixed chrome and must pass
-  `accessibility-layout.e2e.ts` at accessibility sizes, Button Shapes on, 320pt.
+- **Navigation.** Library grid cards push `AudiobookDetailView` by value
+  (`NavigationLink(value:)` with a `navigationDestination(for:)` on the root, like
+  `ABSGroupRoute`), so a book that leaves the filter while its detail screen is open (played,
+  downloaded, finished) doesn't pop it. E2E proves this.
+- One pure `LibraryFilter` (`status`, `availability`, `source`, `listName`, `hideFinished`) with
+  `matches(_:)` and `isActive`, applied after visibility in `displayedBooks(for:)`.
+- Layout: the bar caps Dynamic Type like other fixed chrome and passes
+  `accessibility-layout.e2e.ts`. That suite runs at 402pt only, so the E2E layer adds a DEBUG
+  launch hook that narrows the root to 320pt and runs the header and filter bar checks there.
 
 D7. **Editing series and lists.**
-- Both Edit Book Details alerts (`ContentView` context menu and `AudiobookDetailView`) gain
-  "Series" and "Book #" fields next to title and author; one save path through
-  `LibraryViewModel.commitRename` (extended) so both screens match.
-- Lists: the book context menu gets "Add to Up Next" / "Remove from Up Next" and "Lists…";
-  the detail screen gets a Lists row showing the book's lists and opening the same
-  `ListPickerSheet`: Up Next first, then lists A–Z, each a checkmark toggle; a "New List" field;
-  rename and delete through each row's context menu (delete confirms with "Removes the list from
-  N books. The books stay in your library."). Up Next can't be renamed or deleted.
-- The detail screen shows "Series name · Book 2.5" under the author when set. Grid cards are
-  unchanged.
+- Edit Book Details becomes a small form sheet, `EditBookDetailsSheet` (Title, Author, Series,
+  Book #, default keyboard for Book #), used by both the context menu and the detail screen. One
+  pure helper applies the edit and returns a snapshot; a failed save restores all four fields.
+  Edit Details stays hidden for free books (their metadata comes from the catalog), so LibriVox
+  books get no series this slice.
+- Lists: the context menu gets "Add to Up Next" / "Remove from Up Next" and "Lists…"; the detail
+  screen gets a Lists row opening the same `ListPickerSheet`: Up Next first, then lists A–Z as
+  checkmark toggles, a "New List" field, rename and delete per row (delete confirms: "Removes the
+  list from N books. The books stay in your library."). Up Next can't be renamed or deleted.
+- The detail screen shows "Series name · Book 2.5" under the author when set. Grid cards unchanged.
 
-D8. **Audiobookshelf series.** `ABSBookMetadata` decodes optional `series` (expanded:
-`[{name, sequence}]`) and `seriesName` (minified: `"Name #2, Other #1"`, first entry split at the
-last `" #"`). The first series fills `seriesName` / `seriesSequence` when an ABS book row is
-created, and fills a nil series on an existing ABS row when it is added or downloaded again;
-it never overwrites a series the user set. No other ABS sync change.
+D8. **Audiobookshelf series.** `ABSBookMetadata` decodes `series` leniently: an array of
+`{name, sequence?}`, or a single object, else nil, never failing the page. Confirm each endpoint's
+shape (items list, group pages `minified=0`, `items/<id>?expanded=1`, series-filtered lists)
+against ABS 2.36.1 source and record it in `audiobookshelf.md`. No minified `seriesName` string
+parsing. The first series fills `seriesName` / `seriesSequence` when an ABS row is created
+(`AudiobookshelfLibraryService`), falling back to the group item's `sequence`. Backfill: when the
+ABS item detail loads the expanded item and a library row exists with nil series, fill it. Never
+overwrite a series already set.
 
-D9. **Scope edges.** iOS only; Android parity later. Up Next is a list, not a playback queue
-(nothing auto-plays the next book). No Spotlight, CarPlay or widget change. `support.md` gets
-FAQ entries for search, filters, series and lists; `docs/ios/icloud-sync.md` records the three
-columns and the merge rule; privacy and EULA unchanged (library metadata already syncs to the
-user's private CloudKit database).
+D9. **Scope edges.** iOS only. Up Next is a list, not a playback queue. No Spotlight, CarPlay or
+widget change. Docs: `icloud-sync.md` (columns, both union paths, races), `audiobookshelf.md`
+(series decoding, shared comparator), `system-surfaces.md` (search entry point and id),
+`support.md` (search, filters, series, lists), `e2e/README.md` (new resets and hooks). Privacy and
+EULA unchanged.
+- Release: new synced fields need the CloudKit schema deployed to Production before a TestFlight
+  or App Store build syncs them; `release.md` has no step for it. Ask the owner.
 
 ## Layers
 
