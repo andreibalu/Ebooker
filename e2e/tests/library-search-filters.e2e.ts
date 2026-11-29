@@ -1,5 +1,5 @@
 import { expect, type Locator, type Screen } from 'e2e';
-import { test, tapVisibleCenter, fillSearchWhenSettled, openLibrarySearch, chooseFilter as choose } from './native-actions.js';
+import { test, tapVisibleCenter, fillSearchWhenSettled, openLibrarySearch, scopeSegment, chooseFilter as choose } from './native-actions.js';
 import { bundle } from '../support/simulator.js';
 
 // Slice 07: book search beside Moment search, the Library filter bar, sort direction, series and
@@ -136,7 +136,8 @@ test('a book search result opens its detail, and its Play button opens the playe
   await screen.getByTestId('player.playPause').tap();
   await screen.getByRole('button', 'Close player').tap();
   await expect(screen.getByTestId('librarySearchButton')).toBeVisible();
-  await expect(screen.getByTestId('librarySearch.scope.books')).toBeHidden();
+  await expect(screen.getByTestId('librarySearchButton')).toBeVisible();
+  await expect(screen.getByPlaceholder(searchField)).toBeHidden();
 
   // The row's own Play does the same without opening the page.
   await openLibrarySearch(screen, 'books');
@@ -152,19 +153,19 @@ test('the search sheet keeps Moment search working, carries the query across sco
   await screen.getByTestId('librarySearchButton').tap();
   await expect(screen.getByPlaceholder(searchField)).toBeVisible();
 
-  await screen.getByTestId('librarySearch.scope.moments').tap();
+  await (await scopeSegment(screen, 'moments')).tap();
   await expect(screen.getByPlaceholder('Search saved moments')).toBeVisible();
   await fillSearchWhenSettled(screen, 'Search saved moments', 'lantern');
   await expect(screen.getByTestId('momentSearch.row.E2E Harbor')).toBeVisible();
 
   // The same words, as a book search: nothing is titled "lantern".
-  await screen.getByTestId('librarySearch.scope.books').tap();
+  await (await scopeSegment(screen, 'books')).tap();
   await expect(screen.getByPlaceholder(searchField)).toBeVisible();
   await expect(screen.getByTestId('librarySearch.noResults')).toBeVisible();
   await expect(screen.getByTestId('momentSearch.row.E2E Harbor')).toBeHidden();
 
   // Leave on Moments: the next open, and the next launch, start there.
-  await screen.getByTestId('librarySearch.scope.moments').tap();
+  await (await scopeSegment(screen, 'moments')).tap();
   await expect(screen.getByTestId('momentSearch.row.E2E Harbor')).toBeVisible();
   await tapVisibleCenter(screen.getByTestId('momentSearch.done'));
   await device.openApp(bundle, { relaunch: true, launchArguments: [...launch, '-e2e-moment-search'] });

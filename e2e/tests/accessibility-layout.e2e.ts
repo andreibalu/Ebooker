@@ -1,6 +1,6 @@
 import { execFileSync } from 'node:child_process';
 import { expect, type Screen } from 'e2e';
-import { test, tapVisibleCenter, expandEqualizerSheet, dragUntilVisible, chooseFilter, fillSearchWhenSettled } from './native-actions.js';
+import { test, tapVisibleCenter, expandEqualizerSheet, dragUntilVisible, chooseFilter, fillSearchWhenSettled, scopeSegment } from './native-actions.js';
 import { bundle, terminate, udid } from '../support/simulator.js';
 
 // Reported configuration: accessibility-XXXL text + Button Shapes + Bold Text. Before the fix the
@@ -70,7 +70,7 @@ test('large text with Button Shapes and Bold Text keeps the header, tabs and She
   // Each header button is tappable and opens its screen.
   await screen.getByTestId('librarySearchButton').tap();
   // The Books | Moments picker stays one row inside the screen, then Moments opens its own list.
-  const scope = screen.getByTestId('librarySearch.scope.moments');
+  const scope = await scopeSegment(screen, 'moments');
   await expect(scope).toBeVisible();
   const scopeBox = await scope.boundingBox();
   if (!scopeBox) throw new Error('Search scope picker has no bounds');
@@ -492,7 +492,7 @@ for (const [label, rootWidth, large] of [
 
     // Search: the sheet is a system sheet and keeps the real width, so only its rows are measured.
     await screen.getByTestId('librarySearchButton').tap();
-    await expect(screen.getByTestId('librarySearch.scope.books')).toBeVisible();
+    await expect(await scopeSegment(screen, 'books')).toBeVisible();
     await fillSearchWhenSettled(screen, 'Search books', 'chronicles');
     const row = await box(screen, 'librarySearch.row.E2E Harbour One');
     expect(row.x).toBeGreaterThanOrEqual(0);

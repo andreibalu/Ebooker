@@ -181,12 +181,22 @@ export async function dragUntilVisible(screen: Screen, target: Locator, attempts
  */
 export async function openLibrarySearch(screen: Screen, scope: 'books' | 'moments' = 'books'): Promise<void> {
   await screen.getByTestId('librarySearchButton').tap();
-  const segment = screen.getByTestId(`librarySearch.scope.${scope}`);
+  const segment = await scopeSegment(screen, scope);
   await expect(segment).toBeVisible();
   await segment.tap();
   await expect(screen.getByPlaceholder(scope === 'books' ? 'Search books' : 'Search saved moments')).toBeVisible();
 }
 
+/**
+ * The Books | Moments segment of the search sheet. A segmented control may not carry the
+ * `librarySearch.scope.<scope>` identifier set on its label (the simulator then reports only the
+ * segment's title as a button), so fall back to the button named by that title.
+ */
+export async function scopeSegment(screen: Screen, scope: 'books' | 'moments'): Promise<Locator> {
+  const byId = screen.getByTestId(`librarySearch.scope.${scope}`);
+  if (await byId.isVisible()) return byId;
+  return screen.getByRole('button', scope === 'books' ? 'Books' : 'Moments');
+}
 export type LibraryFilterChip = 'status' | 'availability' | 'source' | 'list' | 'sort';
 
 /**
