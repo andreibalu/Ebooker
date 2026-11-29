@@ -105,6 +105,31 @@ struct EqualizerDSPTests {
         #expect(rms(recovered[0].suffix(4_410)) > 0.05)
     }
 
+    // Catches: a huge finite sample squaring to inf, leaving a NaN leveler envelope that the
+    // output check never sees (softLimit keeps the output finite), so the leveler gain freezes
+    // for the rest of the tap instead of lifting the quiet passage that follows.
+    @Test func hugeFiniteSampleDoesNotFreezeTheLeveler() {
+        func quietOutputRMS(poison: Bool) -> Float {
+            let dsp = DSPHarness(parameters: params(leveling: true))
+            let loud = sine(amplitude: 0.7, frequency: 440, seconds: 0.5)
+            _ = dsp.run(nonInterleaved: [loud, loud])
+            var block = sine(amplitude: 0.7, frequency: 440, seconds: 0.05)
+            if poison { block[100] = 1e20 }
+            _ = dsp.run(nonInterleaved: [block, block])
+            // Long enough for the 800 ms release to bring the envelope under the threshold.
+            let quiet = sine(amplitude: 0.01, frequency: 440, seconds: 6)
+            let out = dsp.run(nonInterleaved: [quiet, quiet])
+            #expect(out.allSatisfy { $0.allSatisfy(\.isFinite) })
+            return rms(out[0].suffix(4_410))
+        }
+        let inputRMS = rms(sine(amplitude: 0.01, frequency: 440, seconds: 0.1))
+        let control = quietOutputRMS(poison: false)
+        let poisoned = quietOutputRMS(poison: true)
+        #expect(control > inputRMS * 1.5)
+        #expect(poisoned > inputRMS * 1.5)
+        #expect(abs(poisoned - control) < control * 0.1)
+    }
+
     // Catches: the tap ignoring a new generation (band edits inaudible until the next track) or
     // recomputing coefficients for the wrong band.
     @Test func generationChangeRecomputesCoefficients() {

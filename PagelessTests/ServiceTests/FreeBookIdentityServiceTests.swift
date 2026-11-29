@@ -111,6 +111,47 @@ struct FreeBookIdentityServiceTests {
         #expect(try context.fetch(FetchDescriptor<Audiobook>()).count == 1)
     }
 
+    /// Fails if the default seeding moves above the reuse branch: re-adding a book already in the
+    /// library would silently reset its own speed and EQ to the global default. E2E covers only
+    /// a brand-new row getting seeded.
+    @Test func reAddingAnExistingBookKeepsItsSpeedAndEqualizerWhileNewRowsGetTheDefault() async throws {
+        let savedRate = UserDefaults.standard.object(forKey: PlaybackSettingKey.defaultPlaybackRate.rawValue)
+        let savedEQ = UserDefaults.standard.object(forKey: PlaybackSettingKey.defaultEqualizerConfigurationJSON.rawValue)
+        defer {
+            UserDefaults.standard.set(savedRate, forKey: PlaybackSettingKey.defaultPlaybackRate.rawValue)
+            UserDefaults.standard.set(savedEQ, forKey: PlaybackSettingKey.defaultEqualizerConfigurationJSON.rawValue)
+        }
+        var defaultEQ = EqualizerConfiguration.flat
+        defaultEQ.preampDB = 6
+        defaultEQ.loudnessLeveling = true
+        AudioDefaults.playbackRate = 1.5
+        AudioDefaults.equalizerConfiguration = defaultEQ
+
+        let container = try makeContainer()
+        let context = container.mainContext
+        let existing = makeAudiobook(downloaded: false, archived: true, createdAt: .now)
+        existing.playbackRate = 0.8
+        var ownEQ = EqualizerConfiguration.flat
+        ownEQ.monoDownmix = true
+        existing.equalizerConfiguration = ownEQ
+        context.insert(existing)
+        try context.save()
+
+        let reAdded = try await StreamingLibraryService.addToLibrary(
+            book: makeLibriVoxBook(), tracks: [], modelContext: context
+        )
+        #expect(reAdded === existing)
+        #expect(reAdded.playbackRate == 0.8)
+        #expect(reAdded.equalizerConfiguration == ownEQ)
+
+        let fresh = try await StreamingLibraryService.addToLibrary(
+            book: makeLibriVoxBook(id: "catalog-2"), tracks: [], modelContext: context
+        )
+        #expect(fresh !== existing)
+        #expect(fresh.playbackRate == 1.5)
+        #expect(fresh.equalizerConfiguration == defaultEQ)
+    }
+
     @Test func raceResolutionRemovesFreshFolderBeforeReusingPersistedIdentity() throws {
         let container = try makeContainer()
         let context = container.mainContext

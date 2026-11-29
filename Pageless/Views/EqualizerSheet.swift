@@ -87,6 +87,8 @@ struct EqualizerSheet: View {
                 HStack(alignment: .firstTextBaseline) {
                     Text("Volume Boost")
                         .font(.subheadline.weight(.semibold))
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.8)
                         .layoutPriority(1)
                     Spacer(minLength: 8)
                     Text("+\(Int(equalizer.preampDB)) dB")
@@ -184,6 +186,8 @@ struct EqualizerSheet: View {
             VStack(alignment: .leading, spacing: 2) {
                 Text(title)
                     .font(.subheadline.weight(.medium))
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.8)
                 Text(caption)
                     .font(.caption)
                     .foregroundStyle(.secondary)
@@ -354,6 +358,7 @@ struct EqualizerSheet: View {
         _ = storedDefaultJSON  // redraw when the default changes
         return AudioDefaultsActions(
             identifierPrefix: "equalizer",
+            valueKey: EqualizerConfigurationCodec.encode(config) ?? "",
             isDefault: AudioDefaults.equalizerConfiguration == config,
             applyTitle: "Apply to All Books?",
             applyMessage: "Every book in your library (\(AudioDefaultsActions.bookCountText(activeBookCount))) gets this equalizer, Volume Boost and Clarity. New books start with them too.",
@@ -372,6 +377,8 @@ struct EqualizerSheet: View {
 /// value matches the default); Apply to All asks first in an alert.
 struct AudioDefaultsActions: View {
     let identifierPrefix: String
+    /// Identifies the value the actions apply; a change clears a stale Apply result caption.
+    let valueKey: String
     let isDefault: Bool
     let applyTitle: String
     let applyMessage: String
@@ -424,6 +431,7 @@ struct AudioDefaultsActions: View {
         .shadow(color: .black.opacity(0.04), radius: 4, y: 2)
         // Two full-width rows read fine up to here; past it the labels outgrow the sheet.
         .dynamicTypeSize(...DynamicTypeSize.accessibility2)
+        .onChange(of: valueKey) { applyResult = nil }
         .alert(applyTitle, isPresented: $showApplyConfirmation) {
             Button("Cancel", role: .cancel) {}
             Button("Apply") { apply() }

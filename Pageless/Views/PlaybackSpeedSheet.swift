@@ -208,6 +208,7 @@ struct PlaybackSpeedSheet: View {
             let count = audiobooks.filter(\.isInActiveLibrary).count
             AudioDefaultsActions(
                 identifierPrefix: "speed",
+                valueKey: String(format: "%.2f", player.playbackRate),
                 isDefault: abs(defaultPlaybackRate - player.playbackRate) < 0.005,
                 applyTitle: "Play All Books at \(speed)?",
                 applyMessage: "Every book in your library (\(AudioDefaultsActions.bookCountText(count))) plays at \(speed). New books start at \(speed) too.",

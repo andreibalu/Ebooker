@@ -400,6 +400,10 @@ nonisolated enum EqualizerDSP {
         state.pointee.monoMix = monoTarget
         state.pointee.levelerMix = levelerTarget
 
+        // A huge finite input can leave a NaN envelope while softLimit keeps the output finite;
+        // treat that like a non-finite output so the leveler doesn't freeze for the rest of the tap.
+        if !envelope.isFinite || !levelerGain.isFinite { nonFinite = true }
+
         if nonFinite {
             // Silence this block and restart every running state from scratch.
             for c in 0..<channels {

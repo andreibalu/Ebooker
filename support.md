@@ -75,7 +75,7 @@ The **Equalizer** switch controls only the presets and the five-band **Manual EQ
 
 Yes. In the speed sheet (**Fine-Tune Speed…**) and in the equalizer sheet, tap **Set as Default** to make this book's speed, or its whole equalizer setup (Volume Boost, Mono Audio and Loudness Leveling included), what every book you add from then on starts with. You can also pick **Default Speed** in **Settings → Playback**, and **Reset Audio Defaults** there returns both to 1× and a flat equalizer. Books already in your library, and books restored from iCloud, keep their own settings.
 
-**Apply to All Books** changes every book you have, including archived ones, to this book's speed or equalizer setup, and makes it the default too. It asks first and says how many books it will change. If you use Unpaged on two iPhones, a book that is playing on the other iPhone can write its own speed back, so apply it again there if a book looks unchanged. Defaults stay on the iPhone where you set them.
+**Apply to All Books** changes every book you have, including archived ones, to this book's speed or equalizer setup, and makes it the default too. It asks first and says how many books are in your library; archived books change too. If you use Unpaged on two iPhones, a book that is playing on the other iPhone can write its own speed back, so apply it again there if a book looks unchanged. Defaults stay on the iPhone where you set them.
 
 ### Can I save a moment hands-free with Siri or the Action Button?
 
