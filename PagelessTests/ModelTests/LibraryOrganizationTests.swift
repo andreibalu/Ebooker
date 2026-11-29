@@ -295,8 +295,30 @@ struct LibraryOrganizationTests {
         let target = book("T", lists: ["road trip"])
         context.insert(target)
         try context.save()
-        try LibraryLists.rename("road trip", to: "Road Trip", context: context)
+        let stored = try LibraryLists.rename("road trip", to: "Road Trip", context: context)
         #expect(target.listNames == ["Road Trip"])
+        #expect(stored == "Road Trip")
+        _ = container
+    }
+
+    /// Renaming onto an existing list that folds the same but is spelled differently keeps the
+    /// existing spelling on every row, and reports it. Catches two spellings of one list surviving
+    /// a merge (the typed one on the renamed rows, the old one on the rest).
+    @Test func renameOntoAnExistingListKeepsItsSpelling() throws {
+        let (container, context) = try makeContext()
+        let renamed = book("Renamed", lists: ["Old"])
+        let existing = book("Existing", lists: ["Road Trip"])
+        let archived = book("Archived", free: true, lists: ["Road Trip", "old"])
+        archived.isArchived = true
+        for item in [renamed, existing, archived] { context.insert(item) }
+        try context.save()
+
+        let stored = try LibraryLists.rename("Old", to: "ROAD trip", context: context)
+
+        #expect(stored == "Road Trip")
+        #expect(renamed.listNames == ["Road Trip"])
+        #expect(existing.listNames == ["Road Trip"])
+        #expect(archived.listNames == ["Road Trip"])
         _ = container
     }
 

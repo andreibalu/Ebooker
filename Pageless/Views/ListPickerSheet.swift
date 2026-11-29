@@ -202,12 +202,10 @@ struct ListPickerSheet: View {
         guard let target = renameTarget else { return }
         renameTarget = nil
         do {
-            try LibraryLists.rename(target, to: renameInput, context: modelContext)
-            if let renamed = LibraryLists.normalized([renameInput]).first {
-                NotificationCenter.default.post(
-                    name: .libraryListRenamed, object: nil, userInfo: ["old": target, "new": renamed]
-                )
-            }
+            let renamed = try LibraryLists.rename(target, to: renameInput, context: modelContext)
+            NotificationCenter.default.post(
+                name: .libraryListRenamed, object: nil, userInfo: ["old": target, "new": renamed]
+            )
         } catch {
             errorMessage = error.localizedDescription
         }

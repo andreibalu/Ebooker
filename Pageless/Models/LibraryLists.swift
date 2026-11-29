@@ -93,17 +93,30 @@ enum LibraryLists {
 
     /// Renames a list on every book that carries it, archived and cloud-only rows included so the
     /// change syncs, and saves once. A name that already exists merges the two lists (a book on both
-    /// keeps one entry); a case-only change is a rename. On a failed save every row gets its old
+    /// keeps one entry, under the existing spelling); a case-only change is a rename. Returns the
+    /// spelling the rows now carry. On a failed save every row gets its old
     /// names back and the error is rethrown.
-    static func rename(_ old: String, to new: String, context: ModelContext) throws {
+    @discardableResult
+    static func rename(_ old: String, to new: String, context: ModelContext) throws -> String {
         let trimmedNew = String(new.trimmingCharacters(in: .whitespacesAndNewlines).prefix(maxNameLength))
             .trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmedNew.isEmpty else { throw LibraryListError.emptyName }
         guard !isUpNext(old) else { throw LibraryListError.reservedName }
         let oldKey = MomentSearch.fold(old.trimmingCharacters(in: .whitespacesAndNewlines))
-        try rewrite(context: context, carrying: oldKey) { names in
-            names.map { MomentSearch.fold($0) == oldKey ? trimmedNew : $0 }
+        let newKey = MomentSearch.fold(trimmedNew)
+        // Renaming onto another list merges into it under the spelling it already has on any row
+        // (archived and cloud-only included), so one list never ends up with two spellings. The
+        // typed spelling stands for a case-only rename and for a name nobody carries yet.
+        var spelling = newKey == MomentSearch.fold(upNext) ? upNext : trimmedNew
+        if newKey != oldKey {
+            let existing = try context.fetch(FetchDescriptor<Audiobook>())
+                .lazy.flatMap(\.listNames).first { MomentSearch.fold($0) == newKey }
+            if let existing { spelling = existing }
         }
+        try rewrite(context: context, carrying: oldKey) { names in
+            names.map { MomentSearch.fold($0) == oldKey ? spelling : $0 }
+        }
+        return spelling
     }
 
     /// Removes a list from every book that carries it (the books stay), saved once, with the same
