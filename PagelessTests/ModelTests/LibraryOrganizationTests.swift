@@ -121,11 +121,33 @@ struct LibraryOrganizationTests {
     /// Catches a stale Source or List choice emptying the grid with no chip left to clear it.
     @Test func unavailableSourceAndListResetToAll() {
         let filter = LibraryFilter(source: .librivox, listName: "Gone")
-        let reset = filter.resetting(availableSources: [.myFiles], availableLists: ["Up Next"])
+        let reset = filter.resetting(availableSources: [.myFiles, .audiobookshelf], availableLists: ["Up Next"])
         #expect(reset.source == .all && reset.listName == nil)
-        let kept = LibraryFilter(source: .myFiles, listName: "up next")
-            .resetting(availableSources: [.myFiles], availableLists: ["Up Next"])
-        #expect(kept.source == .myFiles && kept.listName == "up next")
+        let kept = LibraryFilter(source: .myFiles, listName: "Up Next")
+            .resetting(availableSources: [.myFiles, .librivox], availableLists: ["Up Next"])
+        #expect(kept.source == .myFiles && kept.listName == "Up Next")
+    }
+
+    /// Catches a hidden Source chip (one source left) keeping its choice: Clear would show with
+    /// nothing filled, and the choice would come back silently when a second source returns.
+    @Test func sourceResetsToAllWhileOnlyOneSourceIsLeft() {
+        let filter = LibraryFilter(source: .myFiles)
+        let single = filter.resetting(availableSources: [.myFiles], availableLists: ["Up Next"])
+        #expect(single.source == .all && !single.isActive)
+        #expect(filter.resetting(availableSources: [], availableLists: ["Up Next"]).source == .all)
+        let backAgain = single.resetting(availableSources: [.myFiles, .librivox], availableLists: ["Up Next"])
+        #expect(backAgain.source == .all)
+    }
+
+    /// Catches the List filter keeping the old spelling after a case-only rename (or Up Next typed
+    /// in another case), which would keep the chip label stale.
+    @Test func listFilterTakesTheSpellingOfTheExistingList() {
+        let renamed = LibraryFilter(listName: "road trip")
+            .resetting(availableSources: [.myFiles, .librivox], availableLists: ["Up Next", "Road Trip"])
+        #expect(renamed.listName == "Road Trip")
+        let upNext = LibraryFilter(listName: "up next")
+            .resetting(availableSources: [.myFiles, .librivox], availableLists: ["Up Next"])
+        #expect(upNext.listName == "Up Next")
     }
 
     // MARK: - Sorts
@@ -289,6 +311,14 @@ struct LibraryOrganizationTests {
         #expect(throws: LibraryListError.emptyName) { try LibraryLists.rename("Mine", to: "  ", context: context) }
         #expect(target.listNames == ["Up Next", "Mine"])
         _ = container
+    }
+
+    /// Catches the blank-name alert reading "Pageless.LibraryListError error 0".
+    @Test func listErrorsReadAsSentences() {
+        for error in [LibraryListError.emptyName, .reservedName] {
+            let text = error.localizedDescription
+            #expect(!text.contains("LibraryListError") && !text.contains("error 0") && !text.contains("error 1"))
+        }
     }
 
     /// Delete removes the name from every row and leaves the books.

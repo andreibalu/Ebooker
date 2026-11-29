@@ -6,10 +6,17 @@
 import Foundation
 import SwiftData
 
-enum LibraryListError: Error, Equatable {
+enum LibraryListError: LocalizedError, Equatable {
     case emptyName
     /// "Up Next" is built in and can't be renamed or deleted.
     case reservedName
+
+    var errorDescription: String? {
+        switch self {
+        case .emptyName: "Enter a name for the list."
+        case .reservedName: "Up Next is built in, so it can't be renamed or deleted."
+        }
+    }
 }
 
 /// The user's lists: names stored as a JSON array on each `Audiobook` (`listNames`), with no list

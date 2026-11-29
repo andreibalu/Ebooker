@@ -6,6 +6,13 @@
 import SwiftData
 import SwiftUI
 
+extension Notification.Name {
+    /// Posted after a list rename saved. `userInfo`: `"old"` and `"new"` list names. The Library
+    /// tab moves its List filter to the new name; the picker opens from several screens, so a
+    /// notification reaches the tab without threading a callback through each of them.
+    static let libraryListRenamed = Notification.Name("libraryListRenamed")
+}
+
 /// Puts one book on and off the user's lists. Up Next comes first, then the lists that exist (a
 /// list exists while a book the Library tab shows carries it) A to Z. Each row toggles the book;
 /// its menu renames or deletes the list across every book. Up Next can't be renamed or deleted.
@@ -81,6 +88,7 @@ struct ListPickerSheet: View {
                 TextField("List name", text: $renameInput)
                     .accessibilityIdentifier("listPicker.renameField")
                 Button("Rename") { commitRename() }
+                    .disabled(renameInput.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                     .accessibilityIdentifier("listPicker.renameSave")
                 Button("Cancel", role: .cancel) { renameTarget = nil }
             }
@@ -195,6 +203,11 @@ struct ListPickerSheet: View {
         renameTarget = nil
         do {
             try LibraryLists.rename(target, to: renameInput, context: modelContext)
+            if let renamed = LibraryLists.normalized([renameInput]).first {
+                NotificationCenter.default.post(
+                    name: .libraryListRenamed, object: nil, userInfo: ["old": target, "new": renamed]
+                )
+            }
         } catch {
             errorMessage = error.localizedDescription
         }

@@ -105,14 +105,25 @@ struct LibraryFilter: Equatable {
         Set(books.map(LibrarySourceFilter.source(of:)))
     }
 
-    /// Source and List fall back to All when no visible book is left to choose (a book moved
-    /// or a list emptied while the filter was set).
+    /// Source and List fall back to All when no visible book is left to choose (a book moved or a
+    /// list emptied while the filter was set). A Source chip that is hidden (one source or none
+    /// left) counts as All, so the stored choice resets too and can't return when a second source
+    /// does. A List takes the spelling of the list that exists now (a rename, including a
+    /// case-only one, keeps the filter on it).
     func resetting(availableSources: Set<LibrarySourceFilter>, availableLists: [String]) -> LibraryFilter {
         var result = self
-        if source != .all, !availableSources.contains(source) { result.source = .all }
-        if let listName, !LibraryLists.isUpNext(listName),
-           !availableLists.contains(where: { MomentSearch.fold($0) == MomentSearch.fold(listName) }) {
-            result.listName = nil
+        if source != .all, availableSources.count <= 1 || !availableSources.contains(source) {
+            result.source = .all
+        }
+        if let listName {
+            let key = MomentSearch.fold(listName.trimmingCharacters(in: .whitespacesAndNewlines))
+            if LibraryLists.isUpNext(listName) {
+                result.listName = LibraryLists.upNext
+            } else if let existing = availableLists.first(where: { MomentSearch.fold($0) == key }) {
+                result.listName = existing
+            } else {
+                result.listName = nil
+            }
         }
         return result
     }
