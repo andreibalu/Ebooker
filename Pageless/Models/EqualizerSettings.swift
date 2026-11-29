@@ -6,7 +6,7 @@
 import Foundation
 
 /// One of five peaking EQ bands applied to audiobook playback.
-enum EqualizerBand: Int, CaseIterable, Identifiable {
+nonisolated enum EqualizerBand: Int, CaseIterable, Identifiable {
     case low60
     case lowMid230
     case mid910
@@ -37,7 +37,7 @@ enum EqualizerBand: Int, CaseIterable, Identifiable {
 }
 
 /// Preset tonal curves. `.custom` is selected when the user edits any band manually.
-enum EqualizerPreset: String, CaseIterable, Identifiable, Codable {
+nonisolated enum EqualizerPreset: String, CaseIterable, Identifiable, Codable {
     case flat
     case voiceBoost
     case bassBoost
@@ -72,7 +72,7 @@ enum EqualizerPreset: String, CaseIterable, Identifiable, Codable {
 }
 
 /// Persisted configuration snapshot for per-book EQ. Encoded to JSON in Audiobook storage.
-struct EqualizerConfiguration: Codable, Equatable {
+nonisolated struct EqualizerConfiguration: Codable, Equatable {
     var isEnabled: Bool
     var preset: EqualizerPreset
     var preampDB: Double
@@ -169,7 +169,7 @@ struct EqualizerConfiguration: Codable, Equatable {
 }
 
 /// JSON codec helpers used by `Audiobook` backing fields.
-enum EqualizerConfigurationCodec {
+nonisolated enum EqualizerConfigurationCodec {
     static func encode(_ configuration: EqualizerConfiguration) -> String? {
         guard let data = try? JSONEncoder().encode(configuration) else { return nil }
         return String(data: data, encoding: .utf8)
