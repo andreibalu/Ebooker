@@ -54,4 +54,34 @@ struct ABSSeriesDecodingTests {
             ABSSeriesEntry(name: "Half", sequence: "1.5"),
         ])
     }
+
+    private func item(series: String) throws -> ABSLibraryItem {
+        let json = "{\"id\":\"i1\",\"libraryId\":\"l1\",\"mediaType\":\"book\",\"media\":{\"metadata\":{\"title\":\"T\",\"series\":\(series)},\"duration\":10}}"
+        return try JSONDecoder().decode(ABSLibraryItem.self, from: Data(json.utf8))
+    }
+
+    /// Catches a series page's book number landing on a different series: a book in two series
+    /// (first "Dune", opened from "Cosmere") must not take Cosmere's number for Dune.
+    @MainActor
+    @Test func groupSequenceFillsOnlyTheSeriesItBelongsTo() throws {
+        let noNumber = "[{\"name\":\"Dune\",\"sequence\":null}]"
+        let other = Audiobook(title: "T", folderName: "a")
+        AudiobookshelfLibraryService.fillSeries(of: other, from: try item(series: noNumber),
+                                                fallbackSequence: "7", fallbackSeriesName: "Cosmere")
+        #expect(other.seriesName == "Dune" && other.seriesSequence == nil)
+
+        let same = Audiobook(title: "T", folderName: "b")
+        AudiobookshelfLibraryService.fillSeries(of: same, from: try item(series: noNumber),
+                                                fallbackSequence: "7", fallbackSeriesName: " dune ")
+        #expect(same.seriesName == "Dune" && same.seriesSequence == "7")
+
+        let ungrouped = Audiobook(title: "T", folderName: "c")
+        AudiobookshelfLibraryService.fillSeries(of: ungrouped, from: try item(series: noNumber), fallbackSequence: "7")
+        #expect(ungrouped.seriesSequence == nil)
+
+        let own = Audiobook(title: "T", folderName: "d")
+        AudiobookshelfLibraryService.fillSeries(of: own, from: try item(series: "[{\"name\":\"Dune\",\"sequence\":\"2\"}]"),
+                                                fallbackSequence: "7", fallbackSeriesName: "Dune")
+        #expect(own.seriesSequence == "2")
+    }
 }

@@ -408,9 +408,13 @@ final class ABSBookDetailViewModel {
     private(set) var isOffline = false
     var actionError: String?
 
-    init(item: ABSLibraryItem, progress: ABSMediaProgress?) {
+    /// The series page this book was opened from. `summary.sequence` is the number in that series only.
+    let groupSeriesName: String?
+
+    init(item: ABSLibraryItem, progress: ABSMediaProgress?, groupSeriesName: String? = nil) {
         self.summary = item
         self.progress = progress
+        self.groupSeriesName = groupSeriesName
     }
 
     var metadata: ABSBookMetadata { (item ?? summary).media.metadata }
@@ -467,7 +471,7 @@ final class ABSBookDetailViewModel {
             item = loadedItem
             // A library row added before series were read gets its series now. Never overwrites one.
             if let book = libraryBook,
-               AudiobookshelfLibraryService.fillSeries(of: book, from: loadedItem, fallbackSequence: summary.sequence) {
+               AudiobookshelfLibraryService.fillSeries(of: book, from: loadedItem, fallbackSequence: summary.sequence, fallbackSeriesName: groupSeriesName) {
                 try? modelContext.save()
             }
         }
@@ -507,6 +511,7 @@ final class ABSBookDetailViewModel {
                 progress: latestProgress,
                 coverArtData: cover,
                 fallbackSequence: summary.sequence,
+                fallbackSeriesName: groupSeriesName,
                 modelContext: modelContext
             )
             libraryBook = book

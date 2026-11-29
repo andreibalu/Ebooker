@@ -19,10 +19,10 @@ struct ABSBookDetailView: View {
     @State private var viewModel: ABSBookDetailViewModel
     @State private var isDescriptionExpanded = false
 
-    init(item: ABSLibraryItem, progress: ABSMediaProgress?, onOpenPlayer: @escaping () -> Void, account: ABSAccount? = nil) {
+    init(item: ABSLibraryItem, progress: ABSMediaProgress?, groupSeriesName: String? = nil, onOpenPlayer: @escaping () -> Void, account: ABSAccount? = nil) {
         self.onOpenPlayer = onOpenPlayer
         self.account = account ?? .shared
-        _viewModel = State(initialValue: ABSBookDetailViewModel(item: item, progress: progress))
+        _viewModel = State(initialValue: ABSBookDetailViewModel(item: item, progress: progress, groupSeriesName: groupSeriesName))
     }
 
     var body: some View {
