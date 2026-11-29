@@ -173,12 +173,22 @@ export async function fillSearchWhenSettled(screen: Screen, placeholder: string,
  * clears an existing value when asked, types into the focused field through the pinned native
  * client and checks the value. Never use it on a secure field, whose value is masked.
  */
-export async function typeInto(field: Locator, text: string, options: { clear?: boolean } = {}): Promise<void> {
+export async function typeInto(field: Locator, text: string, options: { clear?: boolean; confirm?: Locator } = {}): Promise<void> {
   const client = createAgentDeviceClient({ session: NATIVE_WORKER_SESSION });
-  await tapVisibleCenter(field);
+  // The previous field's keyboard shifts the form, which can leave the node read a moment ago stale.
+  for (let attempt = 1; ; attempt += 1) {
+    try {
+      await tapVisibleCenter(field);
+      break;
+    } catch (error) {
+      if (attempt >= 3) throw error;
+      await delay(500);
+    }
+  }
   if (options.clear) await field.clear();
   await client.interactions.type({ text });
-  await expect(field).toHaveValue(text);
+  // A field named by its value (an alert's) no longer matches `field` once it holds `text`.
+  await expect(options.confirm ?? field).toHaveValue(text);
 }
 
 /**

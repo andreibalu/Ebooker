@@ -320,7 +320,8 @@ test('Add to Up Next and a new list put books on lists the List chip filters by,
   await expect(screen.getByTestId('listPicker.row.Up Next')).toBeVisible();
   await expect(screen.getByTestId('listPicker.row.Road Trip')).toBeVisible();
   await typeInto(screen.getByTestId('listPicker.newField'), 'Weekend');
-  await screen.getByTestId('listPicker.add').tap();
+  // By position: the accessibility tree puts the Add button behind the keyboard, which stops above it.
+  await tapVisibleCenter(screen.getByTestId('listPicker.add'));
   await expect(screen.getByTestId('listPicker.row.Weekend')).toBeVisible();
   await app.screenshot('library-lists-picker');
   await tapVisibleCenter(screen.getByTestId('listPicker.done'));
@@ -335,8 +336,8 @@ test('Add to Up Next and a new list put books on lists the List chip filters by,
   await screen.getByTestId('listPicker.menu.Road Trip').tap();
   await screen.getByRole('button', 'Rename…').tap();
   // An alert's field carries no identifier: it is the only text box named for the list, holding its name.
-  await typeInto(screen.getByRole('textbox', 'Road Trip'), 'Holiday', { clear: true });
-  await screen.getByTestId('listPicker.renameSave').tap();
+  await typeInto(screen.getByRole('textbox', 'Road Trip'), 'Holiday', { clear: true, confirm: screen.getByRole('textbox', 'Holiday') });
+  await tapVisibleCenter(screen.getByTestId('listPicker.renameSave'));
   await expect(screen.getByTestId('listPicker.row.Holiday')).toBeVisible();
   await expect(screen.getByTestId('listPicker.row.Road Trip')).toBeHidden();
   await tapVisibleCenter(screen.getByTestId('listPicker.done'));
