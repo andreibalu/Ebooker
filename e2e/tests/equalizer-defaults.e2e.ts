@@ -38,6 +38,34 @@ async function openEqualizer(screen: Screen) {
   await expandEqualizerSheet();
 }
 
+/** Imports the generated WAV through the Import button (`-e2e-import`) and saves it under `title`. */
+async function importBook(screen: Screen, title: string): Promise<void> {
+  await tapVisibleCenter(screen.getByTestId('importButton'));
+  await expect(screen.getByText('Import Audiobook').first()).toBeVisible();
+  // The sheet autofocuses a field while it animates in; a fill during that settle can miss.
+  await delay(1_000);
+  // The runner sometimes can't confirm the first fill's text; the field then holds it, so check
+  // the value and fill again only when it differs.
+  for (const [placeholder, text] of [['Title', title], ['Author', 'E2E Seeded Author']] as const) {
+    try {
+      await screen.getByPlaceholder(placeholder).fill(text);
+    } catch (error) {
+      if ((await screen.getByPlaceholder(placeholder).inputValue()) !== text) {
+        await delay(1_000);
+        await screen.getByPlaceholder(placeholder).fill(text);
+      } else if (!(error instanceof Error)) throw error;
+    }
+  }
+  await screen.getByRole('button', 'Save').tap();
+}
+
+/** `scrollUntilVisible` only scrolls down; drag the sheet's content down until `target` shows. */
+async function scrollToTop(screen: Screen, target: TestId): Promise<void> {
+  for (let drag = 0; drag < 6 && !(await target.isVisible()); drag += 1) {
+    await screen.swipe({ from: { x: 8, y: 300 }, to: { x: 8, y: 760 } });
+  }
+}
+
 const toggle = (screen: Screen, id: string) => screen.getByTestId(id).getByRole('switch').last();
 
 /** Drags the Volume Boost thumb right from 0 dB, then returns the value it landed on. */
@@ -121,9 +149,9 @@ test('Reset to Flat works with the equalizer off and leaves the Mono, Leveling a
   await screen.scrollUntilVisible(resetButton);
   await expect(resetButton).toBeEnabled();
   await resetButton.tap();
+  await scrollToTop(screen, screen.getByTestId('equalizer.boost'));
   await expect(screen.getByTestId('equalizer.boost')).toHaveValue('+0 dB');
   await expect(toggle(screen, 'equalizer.enabled')).not.toBeChecked();
-  await screen.scrollUntilVisible(toggle(screen, 'equalizer.mono'));
   await expect(toggle(screen, 'equalizer.mono')).toBeChecked();
   await tapVisibleCenter(screen.getByRole('button', 'Done'));
   // Mono is still on, so the button still reads On after the boost is gone.
@@ -157,16 +185,13 @@ test('Set as Default seeds a newly imported book with the speed and the audio se
   await expect(setDefault).toHaveValue('Default');
   await tapVisibleCenter(screen.getByRole('button', 'Done'));
   await screen.getByRole('button', 'Close player').tap();
-  await screen.getByTestId('BackButton').first().tap();
+  await tapVisibleCenter(screen.getByTestId('BackButton').first());
 
   // A new book through the import pipeline starts with the default.
-  await screen.getByTestId('importButton').tap();
-  await expect(screen.getByText('Import Audiobook').first()).toBeVisible();
-  await screen.getByPlaceholder('Title').fill('E2E Seeded Book');
-  await screen.getByPlaceholder('Author').fill('E2E Seeded Author');
-  await screen.getByRole('button', 'Save').tap();
-  await screen.getByTestId('libraryTab').tap();
-  await screen.getByText('E2E Seeded Book').first().tap();
+  await importBook(screen, 'E2E Seeded Book');
+  await tapVisibleCenter(screen.getByTestId('libraryTab'));
+  await screen.scrollUntilVisible(screen.getByText('E2E Seeded Book').first());
+  await tapVisibleCenter(screen.getByText('E2E Seeded Book').first());
   await screen.getByTestId('book.play').tap();
   await expect(screen.getByTestId('player.playPause')).toHaveAccessibleName('Pause playback');
   await screen.getByTestId('player.playPause').tap();
@@ -180,9 +205,9 @@ test('Set as Default seeds a newly imported book with the speed and the audio se
 
   // Fixture books are never seeded: the one the owner didn't touch keeps its own settings.
   await screen.getByRole('button', 'Close player').tap();
-  await screen.getByTestId('BackButton').first().tap();
-  await screen.getByTestId('libraryTab').tap();
-  await screen.getByText('E2E Another Book').first().tap();
+  await tapVisibleCenter(screen.getByTestId('BackButton').first());
+  await screen.scrollUntilVisible(screen.getByText('E2E Another Book').first());
+  await tapVisibleCenter(screen.getByText('E2E Another Book').first());
   await screen.getByTestId('book.play').tap();
   await expect(screen.getByTestId('player.playPause')).toHaveAccessibleName('Pause playback');
   await screen.getByTestId('player.playPause').tap();
@@ -216,12 +241,13 @@ test('Apply to All Books changes another book\'s speed and audio settings', asyn
   await expect(screen.getByText(/Applied to \d+ books?|Every book already matches/).first()).toBeVisible();
   await tapVisibleCenter(screen.getByRole('button', 'Done'));
   await screen.getByRole('button', 'Close player').tap();
-  await screen.getByTestId('BackButton').first().tap();
+  await tapVisibleCenter(screen.getByTestId('BackButton').first());
 
   // The other fixture book now holds both values, and they survive a relaunch.
   await device.openApp(bundle, { relaunch: true, launchArguments: fixture });
-  await screen.getByTestId('libraryTab').tap();
-  await screen.getByText('E2E Another Book').first().tap();
+  await tapVisibleCenter(screen.getByTestId('libraryTab'));
+  await screen.scrollUntilVisible(screen.getByText('E2E Another Book').first());
+  await tapVisibleCenter(screen.getByText('E2E Another Book').first());
   await screen.getByTestId('book.play').tap();
   await expect(screen.getByTestId('player.playPause')).toHaveAccessibleName('Pause playback');
   await screen.getByTestId('player.playPause').tap();
@@ -242,10 +268,9 @@ test('Apply to All Books can be cancelled without changing another book', async 
   await press(screen.getByTestId('speed.applyAll'));
   await screen.getByRole('button', 'Cancel').last().tap();
   await press(screen.getByRole('button', 'Done'));
-  await screen.getByRole('button', 'Close player').tap();
-  await screen.getByTestId('BackButton').first().tap();
-  await screen.getByTestId('libraryTab').tap();
-  await screen.getByText('E2E Another Book').first().tap();
+  await device.openApp(bundle, { relaunch: true, launchArguments: fixture });
+  await tapVisibleCenter(screen.getByTestId('libraryTab'));
+  await tapVisibleCenter(screen.getByText('E2E Another Book').first());
   await screen.getByTestId('book.play').tap();
   await expect(screen.getByTestId('player.playPause')).toHaveAccessibleName('Pause playback');
   await screen.getByTestId('player.playPause').tap();
@@ -254,42 +279,45 @@ test('Apply to All Books can be cancelled without changing another book', async 
 
 test('Settings Default Speed seeds a new book and Reset Audio Defaults returns to 1× and flat', async ({ device, screen }) => {
   await device.openApp(bundle, { relaunch: true, launchArguments: withImport(reset) });
-  await screen.getByTestId('settingsButton').tap();
+  await tapVisibleCenter(screen.getByTestId('settingsButton'));
   const row = screen.getByTestId('settings.defaultSpeed');
-  await screen.scrollUntilVisible(row);
+  // The row is the last of the picker rows; scrolling to the one above it brings it into view.
+  await screen.scrollUntilVisible(screen.getByTestId('settings.picker.Skip Forward'));
+  await expect(row).toBeVisible();
   await expect(row).toHaveValue(/^1[.,]?0*×$|^1×$/);
   // Nothing is customized yet, so there is nothing to reset.
   await expect(screen.getByTestId('settings.resetAudioDefaults')).toBeHidden();
   await tapVisibleCenter(row);
+  await screen.scrollUntilVisible(screen.getByRole('button', /^1[.,]25×/).first());
   await tapVisibleCenter(screen.getByRole('button', /^1[.,]25×/).first());
   await expect(row).toHaveValue(/1[.,]25×/);
   const resetRow = screen.getByTestId('settings.resetAudioDefaults');
   await screen.scrollUntilVisible(resetRow);
   await expect(resetRow).toBeVisible();
   await tapVisibleCenter(screen.getByRole('button', /^(Close|Done)$/).first());
+  await expect(screen.getByTestId('importButton')).toBeVisible();
+  await delay(1_000);
 
   // The default reaches a new book.
-  await screen.getByTestId('importButton').tap();
-  await screen.getByPlaceholder('Title').fill('E2E Settings Seeded');
-  await screen.getByPlaceholder('Author').fill('E2E Seeded Author');
-  await screen.getByRole('button', 'Save').tap();
-  await screen.getByTestId('libraryTab').tap();
-  await screen.getByText('E2E Settings Seeded').first().tap();
+  await importBook(screen, 'E2E Settings Seeded');
+  await tapVisibleCenter(screen.getByTestId('libraryTab'));
+  await screen.scrollUntilVisible(screen.getByText('E2E Settings Seeded').first());
+  await tapVisibleCenter(screen.getByText('E2E Settings Seeded').first());
   await screen.getByTestId('book.play').tap();
   await expect(screen.getByTestId('player.playPause')).toHaveAccessibleName('Pause playback');
   await screen.getByTestId('player.playPause').tap();
   await expect(screen.getByTestId('player.speed')).toContainText(/1[.,]25/);
   await screen.getByRole('button', 'Close player').tap();
-  await screen.getByTestId('BackButton').first().tap();
+  await tapVisibleCenter(screen.getByTestId('BackButton').first());
 
   // Reset puts the default back and hides the row; it survives a relaunch.
-  await screen.getByTestId('settingsButton').tap();
+  await tapVisibleCenter(screen.getByTestId('settingsButton'));
   await screen.scrollUntilVisible(screen.getByTestId('settings.resetAudioDefaults'));
   await tapVisibleCenter(screen.getByTestId('settings.resetAudioDefaults'));
   await expect(screen.getByTestId('settings.resetAudioDefaults')).toBeHidden();
   await device.openApp(bundle, { relaunch: true, launchArguments: fixture });
-  await screen.getByTestId('settingsButton').tap();
-  await screen.scrollUntilVisible(screen.getByTestId('settings.defaultSpeed'));
+  await tapVisibleCenter(screen.getByTestId('settingsButton'));
+  await screen.scrollUntilVisible(screen.getByTestId('settings.picker.Skip Forward'));
   await expect(screen.getByTestId('settings.defaultSpeed')).toHaveValue(/^1[.,]?0*×$|^1×$/);
   await expect(screen.getByTestId('settings.resetAudioDefaults')).toBeHidden();
 });
