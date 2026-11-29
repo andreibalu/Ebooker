@@ -358,7 +358,9 @@ struct EqualizerSheet: View {
         _ = storedDefaultJSON  // redraw when the default changes
         return AudioDefaultsActions(
             identifierPrefix: "equalizer",
-            valueKey: EqualizerConfigurationCodec.encode(config) ?? "",
+            // Field by field: JSONEncoder doesn't promise a stable key order, and a key that changes
+            // on a redraw would clear the Apply result as soon as the alert closes.
+            valueKey: "\(config.isEnabled)|\(config.preset.rawValue)|\(config.preampDB)|\(config.bandGainsDB)|\(config.monoDownmix)|\(config.loudnessLeveling)",
             isDefault: AudioDefaults.equalizerConfiguration == config,
             applyTitle: "Apply to All Books?",
             applyMessage: "Every book in your library (\(AudioDefaultsActions.bookCountText(activeBookCount))) gets this equalizer, Volume Boost and Clarity. New books start with them too.",
