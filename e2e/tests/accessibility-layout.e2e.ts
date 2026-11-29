@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process';
-import { expect, type Screen } from 'e2e';
+import { expect, type Locator, type Screen } from 'e2e';
 import { test, tapVisibleCenter, expandEqualizerSheet, dragUntilVisible, chooseFilter, fillSearchWhenSettled, scopeSegment } from './native-actions.js';
 import { bundle, terminate, udid } from '../support/simulator.js';
 
@@ -427,17 +427,31 @@ async function box(screen: Screen, id: string): Promise<Frame> {
 async function expectFilterBarUsable(screen: Screen, window: Frame): Promise<void> {
   const status = await box(screen, 'libraryFilters.status');
   const barY = status.y + status.height / 2;
+  const right = window.x + window.width;
+  // A chip scrolled half in is reported at its visible part, which is not its width: drag until it
+  // sits whole inside the window (the bar runs to the window's edges, where it clips).
+  const fits = async (target: Locator): Promise<boolean> => {
+    if (!(await target.isVisible())) return false;
+    const frame = await target.boundingBox();
+    return !!frame && frame.x >= window.x - 1 && frame.x + frame.width <= right + 1 && frame.width > 40;
+  };
   for (const chip of ['status', 'availability', 'source', 'list', 'sort']) {
     const target = screen.getByTestId(`libraryFilters.${chip}`);
-    for (let drag = 0; drag < 8 && !(await target.isVisible()); drag += 1) {
-      await screen.swipe({ from: { x: window.x + window.width - 20, y: barY }, to: { x: window.x + 40, y: barY } });
+    for (let drag = 0; drag < 8 && !(await fits(target)); drag += 1) {
+      await screen.swipe({ from: { x: right - 20, y: barY }, to: { x: window.x + 40, y: barY } });
     }
     const frame = await box(screen, `libraryFilters.${chip}`);
-    expect(frame.width, `${chip} chip squeezed to a sliver`).toBeGreaterThan(40);
+    expect(frame.width, `${chip} chip squeezed to a sliver or cut by the window edge`).toBeGreaterThan(40);
     expect(frame.height, `${chip} chip taller than a chip`).toBeLessThan(110);
     expect(frame.x, `${chip} chip starts outside the window`).toBeGreaterThanOrEqual(window.x - 1);
-    expect(frame.x + frame.width, `${chip} chip ends outside the window`).toBeLessThanOrEqual(window.x + window.width + 1);
+    expect(frame.x + frame.width, `${chip} chip ends outside the window`).toBeLessThanOrEqual(right + 1);
   }
+  // Back to the first chip, for the steps that follow.
+  const first = screen.getByTestId('libraryFilters.status');
+  for (let drag = 0; drag < 8 && !(await fits(first)); drag += 1) {
+    await screen.swipe({ from: { x: window.x + 40, y: barY }, to: { x: right - 20, y: barY } });
+  }
+  await expect(first).toBeVisible();
 }
 
 for (const [label, rootWidth, large] of [
@@ -491,9 +505,10 @@ for (const [label, rootWidth, large] of [
     await expect(screen.getByText('No Matching Books')).toBeHidden();
 
     // Search: the sheet is a system sheet and keeps the real width, so only its rows are measured.
-    await screen.getByTestId('librarySearchButton').tap();
+    await tapVisibleCenter(screen.getByTestId('librarySearchButton'));
     await expect(await scopeSegment(screen, 'books')).toBeVisible();
-    await fillSearchWhenSettled(screen, 'Search books', 'chronicles');
+    // One result: at accessibility sizes a row is tall, and the keyboard hides all but the first.
+    await fillSearchWhenSettled(screen, 'Search books', 'harbour one');
     const row = await box(screen, 'librarySearch.row.E2E Harbour One');
     expect(row.x).toBeGreaterThanOrEqual(0);
     expect(row.x + row.width).toBeLessThanOrEqual(screenWidth);

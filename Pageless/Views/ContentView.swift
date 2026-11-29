@@ -1236,6 +1236,9 @@ struct ContentView: View {
             .buttonStyle(.bordered)
             .accessibilityIdentifier("libraryFilters.clear")
         }
+        // At the largest accessibility sizes the heading and text fill the screen and push the one
+        // way out (Clear Filters) below the fold, so the state caps Dynamic Type like other chrome.
+        .dynamicTypeSize(...DynamicTypeSize.accessibility1)
         // `.contain` keeps the Clear Filters button's own identifier.
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("libraryFilters.empty")
