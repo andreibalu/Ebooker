@@ -9,89 +9,135 @@ stores EQ in four optional synced columns (`_eqEnabled`, `_eqPreampDB`, `_eqPres
 `_eqBandGainsJSON`, `Models/Audiobook.swift`). Persisting Mono and Leveling per book adds
 synced columns, so this is a CloudKit schema change.
 
-## Decisions (proposed, pending decision review)
+## Decisions (settled after decision review)
 
-D1. **Tap activation.** The render callback runs whenever any DSP stage is active:
-`isEnabled` (bands), `preampDB > 0`, `monoDownmix`, or `loudnessLeveling`. Biquads run only
-when `isEnabled`. All inactive: return straight after `GetSourceAudio` (bit-exact passthrough,
-as today). Stage order per frame: mono downmix → EQ biquads → loudness leveler (gain from a
-linked envelope across channels) → Volume Boost gain → soft limiter. Boost comes after the
-leveler so the leveler doesn't undo it, and the limiter stays last.
-Rejected: keep preamp first (today's order), because the leveler would then absorb most of it.
+Two Opus 5.5 `high` reviews (the Neon review was skipped, see Run log). Both accepted the
+direction; the amendments below are folded in. The proposals they replace are in this file's
+git history (`017627a`).
 
-D2. **Realtime safety.** No Swift `Array` on the audio thread. Today's `coefficients` copy
-retains a CoW buffer the main thread may then release-free on the audio thread, and
-`processChannel` copies `delays` into a local `var`, so every callback allocates. Replace both
-with fixed storage allocated once in `TapState` (`UnsafeMutablePointer` sized
-`maxChannels × bandCount`, coefficients a fixed-size buffer of `bandCount`). The writer builds
-coefficients outside the lock and copies them in under the lock; the reader copies them out
-under the lock to a stack tuple or fixed buffer. `prepare` resets delays and leveler state
-in place. The same code path handles non-interleaved buffers (one buffer per channel, the
-AVPlayer norm) and interleaved buffers (one buffer, `mNumberChannels > 1`) by addressing
-sample `(frame, channel)` through a per-callback base-pointer and stride table on the stack
-(fixed `maxChannels` tuple). Mono downmix averages all channels (`sum / n`, for stereo
-`(L + R) * 0.5`) and writes the mean to every channel; it does nothing for one channel.
+D1. **Tap activation and stage order.** One pure predicate, `EqualizerConfiguration.isProcessing`
+(`isEnabled || preampDB > 0 || monoDownmix || loudnessLeveling`), used by the tap, the player's
+EQ button and the tests. All inactive: return right after `GetSourceAudio` (bit-exact
+passthrough). Per frame: mono downmix → EQ biquads (only when `isEnabled`) → loudness leveler →
+Volume Boost gain → soft limiter. Gain budget: with Leveling on, makeup plus Boost is capped at
++12 dB total (effective boost = `min(boost, 12 − makeup)`), so the soft clipper isn't driven
+by +18 dB. Switching Mono or Leveling on or off crossfades from the old to the new signal over
+one callback block. Turning the bands on (false → true) zeroes the biquad delays first, so
+they never resume from stale state.
 
-D3. **Leveler constants** (named constants in `EqualizerTap.swift`, pure math in a
-testable `LoudnessLeveler` struct with no allocation): RMS-style envelope on the linked
-(max-of-channels squared) signal; attack 10 ms, release 300 ms; threshold −24 dBFS, ratio 3:1,
-soft knee 6 dB; makeup +6 dB; gain smoothed per sample; upward gain capped by the makeup so
-silence and noise floor are not pumped up further (no expander/upward compressor). Coefficients
-`exp(-1 / (time * sampleRate))` recomputed in `prepare`. `log10`/`pow` once per 32-frame block
-is acceptable; per-sample is also acceptable on Float32 at 48 kHz stereo.
+D2. **Realtime safety.**
+- No Swift class, `Array` or other refcounted value is touched on the audio thread.
+- Shared **parameters** are a plain struct (`EqualizerTapParameters`: enabled, mono, leveling,
+  boost dB, gains as a fixed 5-tuple, and a `generation: UInt64`) in raw allocated memory, with
+  `os_unfair_lock` in its own `UnsafeMutablePointer<os_unfair_lock>`. Main thread writes under
+  the lock and bumps `generation`. Nothing is computed inside the lock.
+- The audio thread calls `os_unfair_lock_trylock`. On success it copies the struct into its
+  per-tap snapshot; on failure it keeps the previous snapshot. It never blocks.
+- **DSP state is per tap**, not shared: biquad delays (`maxChannels × bandCount`), coefficients
+  for this tap's sample rate, leveler envelope and gain, smoothed boost gain, and the last seen
+  generation live in a raw-memory struct allocated in `tapInit` (not realtime) and freed in
+  `tapFinalize`. `tapStorage` points at it; it holds a pointer to the shared parameters.
+  `tapPrepare` sets sample rate and channel count, recomputes coefficients and resets delays.
+  When the snapshot's generation changes, the tap recomputes its 5 coefficients for its own
+  rate (a few trig calls, no allocation). This also fixes the old race where one item's
+  `prepare` rewrote the delays another tap was rendering.
+- Boost is applied through a one-pole smoother (~20 ms) so drag ticks don't zipper.
+- Any non-finite output resets that tap's delays and leveler state and outputs silence for the
+  block. The leveler envelope is floored (1e-10) before `log10`. Denormals: low risk on arm64,
+  no flush needed.
+- Non-interleaved (one buffer per channel) and interleaved (`mNumberChannels > 1`) buffers go
+  through one path addressing `(frame, channel)` via a stack table of base pointers and
+  strides (fixed `maxChannels` tuple). Channels beyond `maxChannels` pass through untouched.
+- Mono averages all processed channels and writes the mean to each; one channel is a no-op.
+- The math lives in a pure, allocation-free `EqualizerDSP` that unit tests drive with
+  synthetic buffers; the C callbacks are thin wrappers around it.
+- Invariant to record: `EqualizerTapContext.release()` frees the shared parameter block in the
+  service's `deinit`; that is safe only because the service lives as long as the app.
 
-D4. **Where Mono and Leveling live.** Per book, in `EqualizerConfiguration` (`monoDownmix`,
-`loudnessLeveling`, decode missing keys as `false`) and two new optional synced columns
-`_eqMonoDownmix: Bool?`, `_eqLoudnessLeveling: Bool?` (nil reads `false`). Additive optional
-columns are lightweight-migration and CloudKit safe; `SchemaCompatibilityTests` must pass.
-Rejected: device-wide `@AppStorage` for Mono (it describes the listener's earbuds, not the
-book). Per book keeps one model; "Set as Default" and "Apply to All Books" cover the
-"always mono" listener, and iOS has a system Mono Audio switch too.
+D3. **Leveler.** Named constants in the DSP file. RMS envelope on the linked signal (mean of
+squares across channels), attack 30 ms, release 800 ms, threshold −24 dBFS, ratio 3:1, soft knee
+6 dB, makeup +6 dB. Gate: below −55 dBFS the gain holds instead of rising, so pauses and breaths
+aren't pumped. Gain math once per 32-frame block, interpolated across the block. A new tap seeds
+its leveler gain from the last gain the previous tap published (a shared `Float` the audio thread
+writes; one tap renders at a time), so a file boundary in a multi-file book doesn't restart at
+full makeup. Constants get one listening pass on real speech before merge.
+Speed: the tap is `PreEffects`; confirm with a DEBUG log of frames per wall-clock second at 2×.
+If it sees source time, time constants follow the content, which is fine; record that in
+playback.md.
 
-D5. **Sheet UX.** Volume Boost becomes its own active control: always enabled, audible with
-the EQ off. Mono Audio and Loudness Leveling are toggles in one "Voice" card next to Volume
-Boost, each independent of the EQ switch. The EQ switch governs only presets and bands (those
-two cards stay dimmed and disabled while it is off); its subtitle drops "boost quiet books".
-Order: Volume Boost, Voice (Mono, Leveling), Equalizer switch, Presets, Manual EQ, Reset,
-then the defaults actions. "Reset to Flat" resets bands, preset and Volume Boost (as today);
-it leaves the EQ, Mono and Leveling switches alone. The player's EQ button shows filled
-when any stage is active (`AudioEqualizerService.isProcessing`), not only when the EQ switch
-is on. Rejected: moving Volume Boost auto-enables the EQ (hides the reason the bands changed
-state and makes the switch lie).
+D4. **Mono and Leveling per book.** `EqualizerConfiguration` gains `monoDownmix` and
+`loudnessLeveling` (default `false`) with a hand-written `init(from:)` using `decodeIfPresent`,
+so JSON without the keys decodes (only the new default key stores this JSON). Two new optional
+synced columns, `_eqMonoDownmix: Bool?` and `_eqLoudnessLeveling: Bool?`, mapped in
+`equalizerConfiguration`'s getter and setter (nil reads `false`). `SchemaCompatibilityTests`
+must pass. Restore and merge keep the surviving record's EQ, so a restored book's EQ beats a
+seeded default; no extra copy sites.
 
-D6. **Drag-end persistence.** `setPreamp(_:persist:)` and `setBandGain(_:dB:persist:)`
-default `persist: true`. Sliders call `persist: false` while dragging and the service's
-`persist()` (made internal) once when the drag ends, is cancelled or the sheet disappears,
-the same `@GestureState` pattern as the speed slider. VoiceOver adjustable steps persist each
-step. Toggles and presets persist immediately.
+D5. **Sheet UX.**
+- Volume Boost is its own active card: always enabled, audible with the EQ off.
+- Mono Audio and Loudness Leveling are switches in a **"Clarity"** card (not "Voice", which
+  collides with the "Voice Boost" preset). Each is independent of the EQ switch.
+- The EQ switch governs only presets and bands; those cards stay dimmed and disabled while it
+  is off, and the band slider keeps its `isEnabled` guard. Its subtitle drops "boost quiet books".
+- Order: Volume Boost, Clarity, Equalizer switch, Presets, Manual EQ, Reset to Flat, defaults
+  actions. Reset to Flat stays enabled with the EQ off and resets bands, preset and Boost; it
+  leaves the EQ, Mono and Leveling switches alone.
+- The distortion warning shows when the effective post-gain exceeds 9 dB (Boost, plus makeup
+  with Leveling on).
+- The player's EQ button is filled when `isProcessing`, and gets an accessibility value
+  ("On"/"Off").
+- Rejected: moving Volume Boost auto-enables the EQ.
 
-D7. **Global defaults storage.** Device-local `@AppStorage` keys `defaultPlaybackRate`
-(Double, default 1.0) and `defaultEqualizerConfigurationJSON` (String via
-`EqualizerConfigurationCodec`, default `.flat`), declared in `Models/PlaybackSettings.swift`.
-Not synced, like every other setting. One `AudioDefaults` enum (Services) reads them from
-`UserDefaults.standard` and seeds a new `Audiobook` (`apply(to:)`), used at every place that
-creates a library book: `LibraryImportService.importAudiobook`, `StreamingLibraryService`,
+D6. **Drag-end persistence.** `setPreamp(_:persist:)` and `setBandGain(_:dB:persist:)` default
+`persist: true`; `persist()` becomes internal and saves only when the config changed since the
+last save. Both EQ sliders gain `onCommit`, fired when the drag ends, is cancelled or the
+slider disappears. VoiceOver steps, toggles and presets persist immediately.
+`AudioEqualizerService.bind(to:)` flushes any pending change to the old book before binding
+the new one.
+
+D7. **Global defaults.** Device-local keys `defaultPlaybackRate` (Double, 1.0) and
+`defaultEqualizerConfigurationJSON` (String via `EqualizerConfigurationCodec`, `.flat`), named in
+`Models/PlaybackSettings.swift`. One `AudioDefaults` enum (Services) reads them and seeds a new
+row (`apply(to:)`; speed through the existing `playbackRate:` init parameter). Seeded only on
+the **new-row branch** of the six creation sites (`LibraryImportService`, `StreamingLibraryService`,
 `LibriVoxDownloadService`, `FreeBookDownloadService`, `AudiobookshelfLibraryService`,
-`CarPlayCoordinator.addCatalogEntryAsStreamingAudiobook`. Not seeded: books that arrive from
-CloudKit (they carry their synced values), a streaming book later downloaded into the same row,
-and E2E fixture books unless a test hook asks. Existing books never change except through
-"Apply to All Books".
+`CarPlayCoordinator`): never when a site reuses an existing or streaming row, never on orphan
+adoption, never on CloudKit arrivals, never on E2E fixture books. `-e2e-reset-fixture` clears
+both keys.
 
-D8. **Actions.** `PlaybackSpeedSheet` and `EqualizerSheet` each get "Set as Default"
-(writes the current book's speed or full EQ config, Mono and Leveling included, to the
-default; brief confirmation text, no alert) and "Apply to All Books" (alert: "Apply 1.5× to
-all N books? This also becomes the default for new books." Cancel / Apply). Apply writes the
-value to every `Audiobook` row in the synced store (archived and cloud-only included, so it
-syncs to other devices), saves once, sets the default, and leaves the loaded book's live state
-as is (it is the source). Speed apply goes through the model only, the player already has the
-rate. `SettingsView` → Playback gets a "Default Speed" menu (the player presets) bound to
-`defaultPlaybackRate`, plus a "Reset Audio Defaults" row when either default differs from
-1.0× / flat. Both actions are hidden when no book is loaded.
+D8. **Set as Default and Apply to All Books.**
+- Both sheets get "Set as Default" (writes this book's speed, or its full EQ config including
+  Mono and Leveling, to the default; inline confirmation text, no alert) and "Apply to All
+  Books" (alert with Cancel / Apply; copy names the value and says it also becomes the default
+  for new books; the count is books in the active library, `isInActiveLibrary`).
+- Apply writes every `Audiobook` row (archived and cloud-only included), skips rows already
+  holding the value, saves once, and sets the default. The loaded book goes through the live
+  path (`AudioPlayerManager` / `AudioEqualizerService`) so a pending persist can't overwrite it.
+- Cross-device: last write wins per book. A book playing on another device can write its old
+  speed back on its next progress save; documented, not solved in this slice.
+- `SettingsView` → Playback: "Default Speed" with `SettingsInlinePicker` (player presets), plus
+  "Reset Audio Defaults" when either default isn't 1.0× / flat. Reset writes the explicit
+  default values. The sheet actions are hidden when no book is loaded.
 
-D9. **Scope edges.** iOS only; Android parity is a later pass. No change to ABS progress
-sync (ABS doesn't receive our speed). `support.md` gains the new FAQ copy; privacy and EULA
-unaffected. `docs/ios/playback.md` → Equalizer and Playback speed replace the old "Volume
-Boost applies only once the EQ is on" rule.
+D9. **Scope.** iOS only (Android parity later). No ABS progress sync change. `support.md` gets
+FAQ copy; privacy and EULA unaffected. `docs/ios/playback.md`: Equalizer and Playback speed, and
+Sleep timer → Fade (line "the tap is bypassed with the EQ off" is now wrong; the fade writes
+`AVPlayer.volume` after the tap, so the leveler can't undo it). Check whether Audiobookshelf
+streams reach the tap (HLS?) before support copy promises Mono or Leveling there.
+
+## API contract between layers
+
+- `EqualizerConfiguration`: `monoDownmix`, `loudnessLeveling`, `isProcessing`,
+  `effectiveBoostDB` (D1 budget), `static let levelerMakeupDB`.
+- `AudioEqualizerService` (`@Published`): `monoDownmix`, `loudnessLeveling`, `isProcessing`;
+  `setMonoDownmix(_:)`, `setLoudnessLeveling(_:)`, `setPreamp(_:persist:)`,
+  `setBandGain(_:dB:persist:)`, `persist()`, `currentConfiguration()` (internal),
+  `setAsDefault()`, `applyToAllBooks(modelContext:) throws -> Int`.
+- `AudioPlayerManager`: `setPlaybackRateAsDefault()`, `applyPlaybackRateToAllBooks(modelContext:) throws -> Int`.
+- `AudioDefaults`: `playbackRate`, `equalizerConfiguration` (get/set), `apply(to: Audiobook)`,
+  `reset()`, `isCustomized`.
+- Keys: `PlaybackSettingKey.defaultPlaybackRate`, `.defaultEqualizerConfigurationJSON`.
+- `EqualizerTapContext.update(with: EqualizerConfiguration)` keeps its signature.
 
 ## Tests (planned)
 
