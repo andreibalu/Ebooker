@@ -55,6 +55,13 @@ nonisolated struct ABSBookMetadata: Decodable, Equatable, Sendable {
     var subtitle: String? = nil
     var authors: [ABSPerson]? = nil
     var narrators: [String]? = nil
+    /// The series the book is in. Present on `items/<id>?expanded=1` as an array and, on a list
+    /// filtered by `series.<id>`, as one object; absent from other list responses (they carry only
+    /// the `seriesName` string). Decoding never fails the page (`ABSSeriesList`).
+    var series: ABSSeriesList? = nil
+
+    /// The first series, the one Unpaged fills a library row with.
+    var firstSeries: ABSSeriesEntry? { series?.entries.first }
 
     var displayTitle: String {
         let trimmed = title.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -70,6 +77,57 @@ nonisolated struct ABSBookMetadata: Decodable, Equatable, Sendable {
     var displayNarrator: String? {
         let trimmed = (narratorName ?? narrators?.joined(separator: ", ") ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
         return trimmed.isEmpty ? nil : trimmed
+    }
+}
+
+nonisolated struct ABSSeriesEntry: Equatable, Sendable {
+    let name: String
+    /// Text, because servers store "2.5" or "Prequel"; nil when the server has none.
+    let sequence: String?
+}
+
+/// Lenient `series`: an array of `{name, sequence?}`, a single such object, or nothing usable.
+/// Its `init(from:)` never throws, so an odd shape cannot fail the page that carries it, and an
+/// element that isn't a usable object is skipped without stopping the array.
+nonisolated struct ABSSeriesList: Decodable, Equatable, Sendable {
+    let entries: [ABSSeriesEntry]
+
+    init(entries: [ABSSeriesEntry]) { self.entries = entries }
+
+    init(from decoder: Decoder) throws {
+        if var array = try? decoder.unkeyedContainer() {
+            var found: [ABSSeriesEntry] = []
+            while !array.isAtEnd {
+                // `Element.init` never throws, so the container always advances.
+                guard let element = try? array.decode(Element.self) else { break }
+                if let entry = element.entry { found.append(entry) }
+            }
+            entries = found
+        } else {
+            entries = (try? Element(from: decoder))?.entry.map { [$0] } ?? []
+        }
+    }
+
+    private struct Element: Decodable {
+        let entry: ABSSeriesEntry?
+
+        enum Keys: String, CodingKey { case name, sequence }
+
+        init(from decoder: Decoder) throws {
+            guard let keyed = try? decoder.container(keyedBy: Keys.self),
+                  let name = try? keyed.decode(String.self, forKey: .name)
+            else { entry = nil; return }
+            let trimmedName = name.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !trimmedName.isEmpty else { entry = nil; return }
+            var sequence: String?
+            if let text = try? keyed.decode(String.self, forKey: .sequence) {
+                sequence = text
+            } else if let number = try? keyed.decode(Double.self, forKey: .sequence), abs(number) < 1e12 {
+                sequence = number == number.rounded() ? String(Int(number)) : String(number)
+            }
+            let trimmedSequence = sequence?.trimmingCharacters(in: .whitespacesAndNewlines)
+            entry = ABSSeriesEntry(name: trimmedName, sequence: (trimmedSequence ?? "").isEmpty ? nil : trimmedSequence)
+        }
     }
 }
 
@@ -161,18 +219,8 @@ nonisolated struct ABSBookGroup: Decodable, Sendable, Identifiable {
 
     var readingOrder: [ABSLibraryItem] {
         books.sorted { lhs, rhs in
-            let a = lhs.sequence?.trimmingCharacters(in: .whitespacesAndNewlines)
-            let b = rhs.sequence?.trimmingCharacters(in: .whitespacesAndNewlines)
-            let hasA = !(a ?? "").isEmpty
-            let hasB = !(b ?? "").isEmpty
-            if hasA != hasB { return hasA }
-            if hasA, let a, let b, a != b {
-                if let numberA = Decimal(string: a, locale: Locale(identifier: "en_US_POSIX")),
-                   let numberB = Decimal(string: b, locale: Locale(identifier: "en_US_POSIX")), numberA != numberB {
-                    return numberA < numberB
-                }
-                return a.compare(b, options: [.numeric, .caseInsensitive]) == .orderedAscending
-            }
+            let order = SeriesSequence.compare(lhs.sequence, rhs.sequence)
+            if order != .orderedSame { return order == .orderedAscending }
             let comparison = lhs.media.metadata.displayTitle.localizedStandardCompare(rhs.media.metadata.displayTitle)
             return comparison == .orderedSame ? lhs.id < rhs.id : comparison == .orderedAscending
         }

@@ -29,9 +29,11 @@ enum AudiobookshelfLibraryService {
         trackURLs: [URL],
         progress: ABSMediaProgress?,
         coverArtData: Data?,
+        fallbackSequence: String? = nil,
         modelContext: ModelContext
     ) throws -> Audiobook {
         if let existing = try existingBook(itemID: item.id, modelContext: modelContext) {
+            fillSeries(of: existing, from: item, fallbackSequence: fallbackSequence)
             if let progress { reconcile(progress, for: existing) }
             if existing.coverArtData == nil, let coverArtData { existing.coverArtData = coverArtData }
             try modelContext.save()
@@ -60,6 +62,7 @@ enum AudiobookshelfLibraryService {
             isDownloaded: false
         )
         AudioDefaults.apply(to: audiobook)
+        fillSeries(of: audiobook, from: item, fallbackSequence: fallbackSequence)
         modelContext.insert(audiobook)
 
         let titles = trackTitles(tracks: tracks, chapters: item.media.chapters ?? [])
@@ -94,6 +97,18 @@ enum AudiobookshelfLibraryService {
 
         try modelContext.save()
         return audiobook
+    }
+
+    /// Fills a book's series from the item's first series when the book has none. A series the
+    /// book already has (the user's edit, or an earlier fill) is never overwritten. The book number
+    /// is the series entry's, else `fallbackSequence`, the sequence a series page gave the item.
+    /// Returns whether it changed the book.
+    @discardableResult
+    static func fillSeries(of book: Audiobook, from item: ABSLibraryItem, fallbackSequence: String? = nil) -> Bool {
+        guard book.seriesName == nil, let first = item.media.metadata.firstSeries else { return false }
+        book.seriesName = first.name
+        book.seriesSequence = first.sequence ?? fallbackSequence
+        return true
     }
 
     @MainActor

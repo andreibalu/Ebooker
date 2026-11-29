@@ -131,6 +131,8 @@ enum OrphanRestoreService {
             if localFolder != prepared.folderURL {
                 try transaction.backupExistingFolder(at: localFolder)
             }
+            // The local row goes, so its lists and series come along to the survivor.
+            LibraryLists.absorb(localBook, into: cloudEntry)
             modelContext.delete(localBook)
             try mutationEnvironment.save(modelContext)
             do {
@@ -179,6 +181,8 @@ enum OrphanRestoreService {
         // Whether the backup's audio is on this device stays as it is: it may still be downloaded
         // here if it was removed on another device.
         backup.isArchived = false
+        // The discarded row's lists and series come along to the survivor.
+        LibraryLists.absorb(current, into: backup)
         try LibraryImportService.deleteAudiobook(current, deleteFiles: current.isDownloaded, modelContext: modelContext)
         log.info("Restored free backup by catalogId match and discarded duplicate")
     }

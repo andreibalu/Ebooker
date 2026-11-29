@@ -463,7 +463,14 @@ final class ABSBookDetailViewModel {
             async let serverProgress = try? account.client.mediaProgress(itemID: summary.id)
             return await (expanded, serverProgress)
         }
-        if let loadedItem { item = loadedItem }
+        if let loadedItem {
+            item = loadedItem
+            // A library row added before series were read gets its series now. Never overwrites one.
+            if let book = libraryBook,
+               AudiobookshelfLibraryService.fillSeries(of: book, from: loadedItem, fallbackSequence: summary.sequence) {
+                try? modelContext.save()
+            }
+        }
         if let loadedProgress { progress = loadedProgress }
         isOffline = cacheUse.used || loadedItem == nil
     }
@@ -499,6 +506,7 @@ final class ABSBookDetailViewModel {
                 trackURLs: urls,
                 progress: latestProgress,
                 coverArtData: cover,
+                fallbackSequence: summary.sequence,
                 modelContext: modelContext
             )
             libraryBook = book

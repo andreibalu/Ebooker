@@ -11,6 +11,7 @@ enum LibrarySortOption: String, CaseIterable, Identifiable {
     case author
     case duration
     case dateAdded
+    case remainingTime
 
     var id: String { rawValue }
 
@@ -26,6 +27,38 @@ enum LibrarySortOption: String, CaseIterable, Identifiable {
             "Duration"
         case .dateAdded:
             "Date Added"
+        case .remainingTime:
+            "Remaining Time"
+        }
+    }
+}
+
+/// `@AppStorage` keys of the Library tab's filters, sort direction and search sheet.
+enum LibrarySettingsKey {
+    /// Bool: finished books stay out of the Library grid while Status is All.
+    static let hideFinished = "libraryHideFinished"
+    /// Bool: the Library tab's sort runs in the opposite direction.
+    static let librarySortReversed = "librarySortReversed"
+    /// Bool: the Favorites tab's sort runs in the opposite direction.
+    static let favoritesSortReversed = "favoritesSortReversed"
+    /// `LibrarySearchScope` raw value: the scope the search sheet opens on.
+    static let searchScope = LibrarySearchScope.storageKey
+}
+
+/// The search sheet's segments, stored under `LibrarySettingsKey.searchScope`.
+enum LibrarySearchScope: String, CaseIterable, Identifiable {
+    case books
+    case moments
+
+    /// The `@AppStorage` key that remembers the last scope.
+    static let storageKey = "librarySearchScope"
+
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .books: "Books"
+        case .moments: "Moments"
         }
     }
 }
