@@ -156,3 +156,34 @@ streams reach the tap (HLS?) before support copy promises Mono or Leveling there
 - 2026-11-29: Antigravity Neon decision review skipped: individual quota reached (resets in
   about 106 h). A second Opus 5.5 `high` review on the other Claude account took its place.
   Antigravity roles in this slice go to Claude.
+
+## Implementation notes
+
+### Model and service layer
+
+- `Audiobook`: `_eqMonoDownmix`, `_eqLoudnessLeveling` (optional synced columns), mapped in
+  `equalizerConfiguration`. `SchemaCompatibilityTests` passes.
+- `AudioDefaults` (`Services/AudioDefaults.swift`): static `playbackRate`, `equalizerConfiguration`,
+  `isCustomized`, `apply(to:)`, `reset()` on the standard store, each with an `in: UserDefaults`
+  variant for tests. `write(rate:to:)` and `write(equalizer:to:)` are the shared Apply to All rows
+  rule: write rows that differ, skip equal rows, return the count written. Seeded at the six
+  new-row branches only.
+- `AudioEqualizerService`: `setMonoDownmix(_:)`, `setLoudnessLeveling(_:)`,
+  `setPreamp(_:persist:)`, `setBandGain(_:dB:persist:)`, internal `persist()` (saves only when the
+  configuration differs from `lastPersisted`), internal `currentConfiguration()`, `setAsDefault()`,
+  `applyToAllBooks(modelContext:) throws -> Int`. `bind(to:)` calls `persist()` for the old book
+  first. `persist()` skips a deleted or detached book. `isProcessing` is refreshed in
+  `refreshTapCoefficients()`.
+- `AudioPlayerManager`: `setPlaybackRateAsDefault()`, `applyPlaybackRateToAllBooks(modelContext:) throws -> Int`.
+
+Decisions for gaps:
+- Both `applyToAll…` methods return the number of rows actually **written**, not books in the
+  active library. The alert's count (D8) comes from the view's own `isInActiveLibrary` count.
+- The bound book is written like every other row (in the fetched rows) from live state; no
+  second path. `lastPersisted` is set to the applied value, so a later `persist()` is a no-op.
+- `AudioDefaults` clamps the stored speed on read (`normalizedPlaybackRate`) and falls back to
+  flat on unreadable JSON.
+- Not done, not mine: `-e2e-reset-fixture` must clear `defaultPlaybackRate` and
+  `defaultEqualizerConfigurationJSON` in `Pageless/App/E2EFixtures.swift`.
+- New tests: `AudioDefaultsTests` (column mapping, default round trip and fallbacks, seeding,
+  apply-to-all skip rule).
