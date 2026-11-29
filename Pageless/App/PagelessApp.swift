@@ -33,6 +33,9 @@ struct PagelessApp: App {
                 .environment(onboardingManager)
                 .environment(appDelegate.freeBookDownloader)
                 .appAppearance(appearance)
+                #if DEBUG
+                .e2eRootWidth()
+                #endif
                 .onReceive(NotificationCenter.default.publisher(for: Notification.Name("UnpagedPlayLatestBook"))) { _ in
                     handlePendingIntent()
                 }
