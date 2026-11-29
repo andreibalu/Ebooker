@@ -187,3 +187,57 @@ Decisions for gaps:
   `defaultEqualizerConfigurationJSON` in `Pageless/App/E2EFixtures.swift`.
 - New tests: `AudioDefaultsTests` (column mapping, default round trip and fallbacks, seeding,
   apply-to-all skip rule).
+
+### DSP layer
+
+- `EqualizerConfiguration` (`Models/EqualizerSettings.swift`): `monoDownmix`, `loudnessLeveling`
+  (memberwise init keeps the four-argument form), hand-written `init(from:)` with
+  `decodeIfPresent`, `isProcessing`, `effectiveBoostDB`, `levelerMakeupDB = 6`,
+  `maxTotalGainDB = 12`. The EQ model types are now `nonisolated` (the target defaults to
+  `MainActor`), so the audio thread can read `EqualizerBand.frequencyHz` and the tap parameters
+  can be built from a configuration anywhere.
+- `Services/EqualizerDSP.swift`: `EqualizerTapParameters` (plain value, gains as a 5-tuple,
+  `generation`; `init(configuration:generation:)` uses `effectiveBoostDB`), `EqualizerLevelerSeed`,
+  `EqualizerDSPState` (raw memory), and `EqualizerDSP.makeState / destroyState / prepare /
+  setParameters / process(_:bufferList:frameCount:)`. Leveler constants are named there.
+- `Services/EqualizerTap.swift`: shared block `EqualizerTapShared` (separately allocated
+  `os_unfair_lock`, parameters, pointer to the leveler seed). `update(with:)` builds the
+  parameters outside the lock, bumps the generation, and only assigns under it. `tapInit` allocates
+  per-tap storage and DSP state, `tapFinalize` frees them, `tapPrepare` takes the lock (not
+  realtime) and resets the DSP for the new rate, `tapProcess` uses `trylock` and keeps the previous
+  snapshot on contention. `EqualizerTapContext.release()` invariant is in the type's doc comment.
+- Tests: `EqualizerDSPTests` (a–d, f–i of the brief, through `EqualizerDSP.process` with real
+  `AudioBufferList`s) and `EqualizerConfigurationDecodingTests` (e, plus the round trip,
+  `isProcessing` and the gain budget). The DSP tests failed to compile before the DSP existed
+  (red run); the decoding tests came after the model change, because the brief ordered that
+  commit first for the other layers.
+
+**D3 speed answer (measured).** DEBUG launch argument `-dsp-log-rate` logs frames per
+wall-clock second every 2 s (`Logger` subsystem `andreibaludev.Pageless`, category
+`EqualizerTap`; nothing runs without the argument). iPhone 17 Simulator, iOS 27.0, fixture book
+(8 kHz): 1× → ratio 1.00 (≈8,000 frames/s), 2× → ratio 2.00 (≈16,010 frames/s). The
+`PreEffects` tap sees **source time**: time-pitch runs after it, so at 2× the leveler's attack and
+release take half as long in wall-clock time. Accepted per D3; record in playback.md.
+
+Decisions for gaps:
+- **Leveler seed carries the envelope too**, not only the gain. Seeding the gain alone does
+  nothing once the envelope (starting at the floor) crosses the gate, because the gain is a pure
+  function of the envelope; with both seeded, a new file continues where the last one stopped.
+  Without a seed (or when toggling Leveling on with none) the envelope is primed from the first
+  32-frame chunk and the gain set from the curve, so it doesn't start at full makeup.
+- **Gate holds** means the gain doesn't change at all below −55 dBFS (neither rises nor falls).
+- **A fresh tap starts at its targets**: no crossfade or Boost ramp on the first block after
+  `prepare`; crossfades are only for toggles while playing.
+- **Passthrough** waits until Mono and Leveling have faded out and the Boost smoother reached
+  unity, so turning the last stage off fades instead of jumping.
+- **Channel table** lives in the per-tap raw state (`channelBases` / `channelStrides`, sized
+  `maxChannels`), filled each callback. Same effect as D2's stack tuple, without a tuple
+  subscript; still no allocation on the audio thread.
+- **Mono** writes `mean * w + x * (1 − w)`, so a settled downmix is bit-identical on every
+  channel (`x + (mean − x)` isn't).
+- **Non-finite output** silences the processed channels for the whole block and resets delays,
+  leveler and Boost smoother (Boost snaps to its target). Passthrough copies whatever came in,
+  NaN included, to stay bit-exact.
+- The soft limiter clamps its knee term so it can never exceed ±1.0 in Float rounding.
+- The DEBUG rate log calls `Logger` from the audio thread, which isn't realtime-safe. It is
+  DEBUG-only and off unless `-dsp-log-rate` is passed.
