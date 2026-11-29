@@ -104,3 +104,9 @@ Boost applies only once the EQ is on" rule.
 - E2E: Volume Boost + Mono + Leveling persist across relaunch with the EQ off; Set as Default
   seeds a newly added book; Apply to All changes another book; accessibility layout at large
   text for both sheets.
+
+## Run log
+
+- 2026-11-29: Antigravity Neon decision review skipped: individual quota reached (resets in
+  about 106 h). A second Opus 5.5 `high` review on the other Claude account took its place.
+  Antigravity roles in this slice go to Claude.
