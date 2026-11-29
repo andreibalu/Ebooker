@@ -139,6 +139,112 @@ EULA unchanged.
   edit alerts, detail rows.
 - **E2E & Docs** (`e2e/`, `Pageless/App/E2EFixtures.swift`, `docs/ios/`, `support.md`).
 
+## Core layer (notes for UI and Docs)
+
+APIs (all in `Pageless/Models/` unless noted; signatures are stable):
+- `Audiobook`: `seriesName`, `seriesSequence`, `listNames` over `_seriesName`, `_seriesSequence`,
+  `_listNamesRaw`; `listeningStatus: AudiobookListeningStatus`.
+- `SeriesSequence.compare(_:_:)` (nonisolated); `ABSBookGroup.readingOrder` calls it.
+- `LibrarySortOption.remainingTime`; `LibraryViewModel.sorted(_:by:reversed:)`.
+- `LibraryFilter` (+ `LibraryStatusFilter`, `LibraryAvailabilityFilter`, `LibrarySourceFilter`, each with
+  `title`; `LibrarySourceFilter.source(of:)`), `LibraryFilter.sources(in:)`, and
+  `resetting(availableSources:availableLists:)` for the "selected Source or List has no books left" rule.
+- `LibrarySearch.results(query:in:)` (`Services/`), `LibraryLists` (`upNext`, `normalized`,
+  `existingNames(in:)`, `count(of:in:)`, `contains`, `add`, `remove`, `toggle`,
+  `rename(_:to:context:)`, `delete(_:context:)`, `absorb(_:into:)`; `LibraryListError`
+  `.emptyName` / `.reservedName`).
+- `BookDetailsEdit` (`init(snapshotOf:)`, `apply(to:)` returning the previous values, `restore(to:)`,
+  `applyAndSave(to:in:)`). `LibraryViewModel` gains `renameSeriesNameInput` / `renameSeriesSequenceInput`,
+  and `commitRename(modelContext:)` (saves; a failed save restores all four fields and alerts).
+  `commitRename()` with no context still just writes the fields.
+- `LibrarySettingsKey` (`hideFinished`, `librarySortReversed`, `favoritesSortReversed`, `searchScope`),
+  `LibrarySearchScope` (`.books`, `.moments`, `storageKey`) in `PlaybackSettings.swift`.
+- ABS: `ABSBookMetadata.series: ABSSeriesList?`, `firstSeries: ABSSeriesEntry?`;
+  `AudiobookshelfLibraryService.fillSeries(of:from:fallbackSequence:)`; `addToLibrary` takes
+  `fallbackSequence:`.
+- `LibraryBookVisibility` lives in `ContentView.swift` (UI), so the D5 overload is the UI agent's.
+
+Gaps decided (small, not in D1–D9):
+- Author sort keeps the old fallback (an empty author sorts by its title), then series name (books with
+  a series before those without), `SeriesSequence`, title. Reverse flips this whole chain; the id
+  tie-break never flips.
+- Remaining Time: finished and `totalDuration <= 0` books sort last in either direction, by title then id.
+- `LibraryFilter.isActive` counts `hideFinished`, so Clear Filters also clears it.
+- Search tiers use the first query word (title prefix, title contains, rest). The empty-query "recent"
+  list and rank ties use `lastPlayedAt ?? createdAt` (the Recently Played sort key).
+- `BookDetailsEdit`: an empty series name clears the book number too. `absorb` carries a sequence
+  only with its series (never pairs a sequence with another series' name).
+- A list rename or delete that finds no carrying row is a no-op (no save). Up Next throws
+  `.reservedName` from `rename` / `delete`; renaming another list onto "up next" merges into Up Next.
+- ABS sequence may arrive as a JSON number; it is kept as text ("3", "1.5").
+
+ABS 2.36.1 `series` shapes (server source, tag `v2.36.1`; `Book.js`, `LibraryItem.js`,
+`libraryItemsBookFilters.js`):
+- `GET /api/items/<id>?expanded=1`: `media.metadata.series` is an **array** of `{id, name, sequence}`
+  (`oldMetadataToJSON`); `sequence` is a string or `null`. `seriesName` (a "Name #1, Other" string) is
+  there too and is not parsed.
+- `GET /api/libraries/<id>/items` (the minified list, also with `collapseseries=0`): metadata has only the
+  `seriesName` string, **no `series` key**, unless the list is filtered by `series.<id>`; then
+  `LibraryItem.getByFilterAndSort` sets `media.metadata.series` to a single **object**
+  `{id, name, sequence|null}` (not an array).
+- `GET /api/libraries/<id>/series?minified=0` (group pages): books are the series' items; the app
+  reads each book's top-level `sequence`. `ABSBookGroup.readingOrder` and Author sort share
+  `SeriesSequence.compare`.
+- Lenient decoding covers all of these and a missing key, null, or garbage (never fails the page).
+  Fill on row creation uses the first series entry, falling back to the group item's `sequence`
+  (`summary.sequence` in `ABSBookDetailViewModel`) when the entry has none; the detail load backfills a
+  row with no series. Never overwrites a series already set.
+
+## E2E & Docs layer
+
+Fixtures (`Pageless/App/E2EFixtures.swift`):
+- `-e2e-library-mix` seeds eight books beside the two standard ones (table in
+  `e2e/tests/library-search-filters.e2e.ts`, description in `e2e/README.md`). The books use the
+  folder names the tests address (`E2E-Finished-Book`, `E2E-In-Progress-Book`,
+  `E2E-Listened-Only-Book`, `E2E-Harbour-One/Two/Ten`, `E2E-Free-Stream-Book`,
+  `E2E-Shelf-Server-Book`). It writes `seriesName`, `seriesSequence` and `listNames` straight onto
+  the models.
+- `-e2e-reset-fixture` also clears `librarySearchScope`, `libraryHideFinished`,
+  `librarySortReversed`, `favoritesSortReversed`, and (beyond the brief) `librarySortOption` and
+  `favoritesSortOption`: the sort keys persist across launches, so a test that picks Title would
+  otherwise leave every later reset run sorted by title.
+- `-e2e-root-width <points>` plus `View.e2eRootWidth()` (DEBUG, in `E2EFixtures.swift`). **One line
+  is still needed outside E2E's paths**, in `Pageless/App/PagelessApp.swift`, after
+  `.appAppearance(appearance)` on `PagelessRootView(...)`:
+  ```swift
+  #if DEBUG
+  .e2eRootWidth()
+  #endif
+  ```
+  Until it lands, the two 320 pt cases in `accessibility-layout.e2e.ts` fail on the window-bounds
+  assertions (the app stays 402 pt wide).
+
+Tests: `library-search-filters.e2e.ts` (new, 12 cases), `moment-search.e2e.ts` (opens through
+`openLibrarySearch(screen, 'moments')`), `accessibility-layout.e2e.ts` (the search button, plus three
+filter-bar / empty-state / search-row cases: 402 pt large text, 320 pt default, 320 pt large text),
+`library.e2e.ts` (Edit Details by id). Shared helpers in `native-actions.ts`: `openLibrarySearch`,
+`scopeSegment`, `chooseFilter`.
+
+Things the first run may need to adjust (nothing was run):
+- `librarySearch.scope.*` is set on the `Text` inside a segmented `Picker`; UIKit may not expose it,
+  so `scopeSegment` falls back to the segment's title (`Books` / `Moments`) as a button.
+- Menu entries are `Picker` options and a `Toggle`; `chooseFilter` taps the last button with the
+  entry's name, because a chip showing a value carries the same words.
+- Order assertions use only the first card (`Remaining Time`, `Reverse Order`) and one grid row
+  (`Author` keeps Harbour One and Two on the first row, Ten after), since the grid is lazy.
+- `Listened Only` relies on `listenedDuration > 0` with no progress marker counting as in progress
+  (the D6 rule); the Not Started filter test relies on Play moving `Another Book` out of it after
+  about a second of listening.
+
+Docs touched: `icloud-sync.md` (new "Series and lists"), `audiobookshelf.md` (shared comparator,
+series shapes and fill), `system-surfaces.md` ("Library search"), `e2e/README.md`, `e2e/COVERAGE.md`,
+`support.md` (four FAQ entries; last-updated date moved). The support Gist mirror is the
+orchestrator's.
+
+Open: the library filter, sort and list rules (D6) and "the detail screen is pushed by value"
+have no `docs/ios/` home. `AGENTS.md` → Architecture could take one bullet, or a new
+`docs/ios/library.md` (its Feature references list would then name it).
+
 ## Run log
 
 - 2026-11-29: Neon `high` decision review skipped: Antigravity quota reached (resets in about
