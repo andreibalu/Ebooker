@@ -36,7 +36,7 @@ The header's magnifying glass opens `LibrarySearchView`; its entry points, scope
 
 - Books match on title, author, series name and list names (folded, every word somewhere), so a list or series name finds its books.
 - **Every way the sheet opens the player goes through one closure**, which the presenter defers until the sheet has closed (the player sits under the sheet): a book's Play, a moment, and Play on a detail screen pushed inside the sheet. Starting playback is asynchronous, so the closure can fire after the user already dismissed the sheet. The presenter therefore opens the player directly when the sheet is no longer up, and never leaves a "open the player when it closes" flag set. A stale flag opens the player uninvited the next time the sheet closes, so the flag is also cleared whenever the sheet presents.
-- Rows lay out for accessibility sizes too: a title that truncates to a few letters is useless, so there the cover shrinks and Play moves under the text.
+- Rows lay out for accessibility sizes too: a title that truncates to a few letters is useless, so there the cover is dropped and Play moves under the text, and the title, author and series wrap instead of truncating.
 
 ## Opening a book from the grid
 
