@@ -173,6 +173,49 @@ struct OrphanRestoreServiceTests {
         try? FileManager.default.removeItem(at: localStorage)
     }
 
+    /// Catches `merge` deleting the local row with the lists and series the user gave it: the
+    /// surviving cloud row keeps its own and takes the local row's.
+    @Test func mergeKeepsListsAndSeriesFromBothRows() throws {
+        let (container, context) = try makeInMemoryContainerAndContext()
+        _ = container
+        let cloudFolder = "merge-lists-cloud-\(UUID().uuidString)"
+        let cloudEntry = makeOrphan(in: context, title: "Cloud Backup", folderName: cloudFolder, fingerprints: ["fp-1"])
+        cloudEntry.listNames = ["Road Trip"]
+        cloudEntry.seriesName = "Saga"
+
+        let localFolder = "merge-lists-local-\(UUID().uuidString)"
+        let localBook = Audiobook(title: "Local Copy", folderName: localFolder, isDownloaded: true)
+        localBook.listNames = ["Up Next", "road trip"]
+        localBook.seriesName = "Other Saga"
+        localBook.seriesSequence = "4"
+        context.insert(localBook)
+        let localTrack = AudioTrack(
+            title: "Chapter 1",
+            originalFileName: "ch01.m4a",
+            storedFileName: "001-ch01.m4a",
+            orderIndex: 0,
+            duration: 60,
+            audiobook: localBook
+        )
+        localTrack.contentFingerprint = "fp-1"
+        localBook.tracks.append(localTrack)
+        context.insert(localTrack)
+        try context.save()
+
+        let localStorage = try storageFolder(for: localFolder)
+        try FileManager.default.createDirectory(at: localStorage, withIntermediateDirectories: true)
+        try Data("local-audio".utf8).write(to: localStorage.appendingPathComponent("001-ch01.m4a"))
+        let cloudStorage = try storageFolder(for: cloudFolder)
+
+        let survivor = try OrphanRestoreService.merge(localBook: localBook, into: cloudEntry, modelContext: context)
+
+        #expect(survivor.listNames == ["Road Trip", "Up Next"])
+        #expect(survivor.seriesName == "Saga" && survivor.seriesSequence == nil)
+
+        try? FileManager.default.removeItem(at: cloudStorage)
+        try? FileManager.default.removeItem(at: localStorage)
+    }
+
     @Test func mergeSaveFailureRestoresBothRecordsAndBothFoldersInFreshContext() throws {
         let (container, context) = try makeInMemoryContainerAndContext()
         let cloudFolder = "merge-cloud-failure-\(UUID().uuidString)"
