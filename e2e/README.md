@@ -80,7 +80,7 @@ DEBUG-only launch hooks:
 | `-e2e-abs-rewind-current <seconds>` | Saves each Audiobookshelf book's current position as its marker, then sets the current position to this value. |
 | `-e2e-welcome-threshold-days <n>` | Overrides the three-day return threshold for this DEBUG fixture launch. |
 | `-e2e-fixture` | Opens the separate fixture store and seeds it once. |
-| `-e2e-reset-fixture` | Deletes the fixture store (fake iCloud Drive folder included), saved scene state, the fixture Audiobookshelf login, onboarding preference keys, the sleep timer's rewind, last-used and shake settings, and the iCloud sync and audio preferences, the Welcome-back cards switch and the AI Features toggles before seeding. |
+| `-e2e-reset-fixture` | Deletes the fixture store (fake iCloud Drive folder included), saved scene state, the fixture Audiobookshelf login, onboarding preference keys, the sleep timer's rewind, last-used and shake settings, and the iCloud sync and audio preferences, the Welcome-back cards switch, the AI Features toggles and the global audio defaults (`defaultPlaybackRate`, `defaultEqualizerConfigurationJSON`) before seeding. |
 | `-e2e-online` | Lets NetworkMonitor report a connection. The fixture is offline otherwise. |
 | `-e2e-librivox-feed <url>` | Sends LibriVox feed requests to `<url>`. |
 | `-e2e-rating-stub` | Counts rating-prompt requests in the on-screen `ratingPrompt.requests` label instead of raising the system sheet. |
@@ -106,6 +106,8 @@ DEBUG-only launch hooks:
 | `-e2e-forget-device-downloads` | With `-e2e-other-device-flags`, drops this device's per-device download answers, as on the first launch after the update. |
 | `-e2e-other-device-import-after <n>` | With `-e2e-other-device-flags`, writes the flags again after `n` seconds and runs what a finished CloudKit import runs. Each pass is logged to `E2EFixtures/other-device-imports.json` with every book's files, download answer and library membership. |
 | `-e2e-ai-unsupported-device` | Reports an iPhone that can't run Apple Intelligence to `AppleIntelligenceCapability`. |
+
+A new book that should pick up the global audio defaults comes from a production creation site, never from the fixture seed (seeded books are exempt by design). `-e2e-import` with the Import button is the cheapest one: `equalizer-defaults.e2e.ts` sets a default through the speed and equalizer sheets or Settings, imports a book, and checks it starts with them.
 
 Fixture mode Settings also shows "Seed Reading Activity · 7/30/113 days" and "Clear Reading Activity".
 

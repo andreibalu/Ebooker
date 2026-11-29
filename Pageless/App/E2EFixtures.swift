@@ -142,7 +142,10 @@ enum E2EFixtures {
                         SaveMomentAction.intentFlagKey, SaveMomentAction.intentNoteKey,
                         "absSelectedLibraryID", "abs.progressOutbox",
                         IcloudSyncGate.preferenceKey, CloudAudioStore.preferenceKey,
-                        CloudAudioStore.pendingUploadsKey, CloudAudioStore.pendingDeletesKey] {
+                        CloudAudioStore.pendingUploadsKey, CloudAudioStore.pendingDeletesKey,
+                        // The global audio defaults a new book is seeded from. Plain strings, not
+                        // `PlaybackSettingKey`, so this file builds whichever layer lands first.
+                        "defaultPlaybackRate", "defaultEqualizerConfigurationJSON"] {
                 UserDefaults.standard.removeObject(forKey: key)
             }
         }
