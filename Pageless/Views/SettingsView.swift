@@ -33,12 +33,16 @@ struct SettingsView: View {
     @AppStorage("momentBacktrackSeconds") private var momentBacktrackSeconds = MomentBacktrackOption.exact.rawValue
     @AppStorage("startOnFreeBooks") private var startOnFreeBooks = false
     @AppStorage(PlaybackSettingKey.welcomeBackCards.rawValue) private var welcomeBackCards = true
+    @AppStorage(PlaybackSettingKey.defaultPlaybackRate.rawValue) private var defaultPlaybackRate = 1.0
+    /// Read only so the Reset row redraws when the EQ default changes; `AudioDefaults` decodes it.
+    @AppStorage(PlaybackSettingKey.defaultEqualizerConfigurationJSON.rawValue)
+    private var defaultEqualizerJSON = ""
     @AppStorage(AppAppearance.storageKey) private var appearance = AppAppearance.system
     @AppStorage(IcloudSyncGate.preferenceKey) private var iCloudSyncEnabled = false
 
     /// Identifies which inline playback picker (if any) is currently expanded, so only one
     /// option tray is open at a time.
-    private enum PlaybackPicker { case resume, moment, skipBack, skipForward }
+    private enum PlaybackPicker { case resume, moment, skipBack, skipForward, defaultSpeed }
 
     private var hideAIEntirely: Bool {
         AppleIntelligenceCapability.availabilityState == .unsupportedDevice
@@ -392,6 +396,20 @@ struct SettingsView: View {
                         onToggle: { togglePicker(.skipForward) },
                         isLast: false
                     )
+                    SettingsInlinePicker(
+                        title: "Default Speed",
+                        caption: "The speed new books start at",
+                        selection: $defaultPlaybackRate,
+                        options: DefaultSpeedOption.options(including: defaultPlaybackRate),
+                        rowTitle: \.title,
+                        isExpanded: expandedPicker == .defaultSpeed,
+                        onToggle: { togglePicker(.defaultSpeed) },
+                        isLast: false,
+                        identifier: "settings.defaultSpeed"
+                    )
+                    if audioDefaultsCustomized {
+                        resetAudioDefaultsRow
+                    }
                     SettingsToggleRow(isOn: $welcomeBackCards) {
                         SettingsRowLabel(
                             title: "Welcome-back cards",
@@ -403,6 +421,40 @@ struct SettingsView: View {
                 }
             }
         }
+    }
+
+    /// Either default differs from 1× / flat. Reads both stored values so the row redraws.
+    private var audioDefaultsCustomized: Bool {
+        _ = (defaultPlaybackRate, defaultEqualizerJSON)
+        return AudioDefaults.isCustomized
+    }
+
+    private var resetAudioDefaultsRow: some View {
+        Button {
+            withAnimation(.snappy(duration: 0.3)) {
+                AudioDefaults.reset()
+            }
+        } label: {
+            HStack(spacing: 12) {
+                VStack(alignment: .leading, spacing: 3) {
+                    Text("Reset Audio Defaults")
+                        .font(.system(size: 15, weight: .medium))
+                        .foregroundStyle(Color.amber)
+                    Text("New books start at 1× with no equalizer or boost")
+                        .font(.system(size: 11))
+                        .foregroundStyle(SettingsDesign.secondaryLabel)
+                        .lineSpacing(1)
+                        .multilineTextAlignment(.leading)
+                }
+                Spacer(minLength: 0)
+            }
+            .padding(.horizontal, 16)
+            .padding(.vertical, 13)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityIdentifier("settings.resetAudioDefaults")
+        .overlay(alignment: .bottom) { SettingsHairline() }
     }
 
     /// Opens the tapped picker (closing any other) or closes it if already open. The whole
@@ -583,6 +635,8 @@ private struct SettingsInlinePicker<Option: Identifiable & RawRepresentable>: Vi
     let isExpanded: Bool
     let onToggle: () -> Void
     let isLast: Bool
+    /// Overrides the default `settings.picker.<title>` accessibility identifier.
+    var identifier: String? = nil
 
     private var currentTitle: String {
         options.first { $0.rawValue == selection }?[keyPath: rowTitle] ?? ""
@@ -617,7 +671,7 @@ private struct SettingsInlinePicker<Option: Identifiable & RawRepresentable>: Vi
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-            .accessibilityIdentifier("settings.picker.\(title)")
+            .accessibilityIdentifier(identifier ?? "settings.picker.\(title)")
             .accessibilityValue(currentTitle)
 
             if isExpanded {
@@ -664,6 +718,25 @@ private struct SettingsInlinePicker<Option: Identifiable & RawRepresentable>: Vi
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+    }
+}
+
+/// A Default Speed choice: the player's preset speeds, plus the stored default when it is
+/// another speed (Set as Default in the speed sheet takes any slider value).
+private struct DefaultSpeedOption: Identifiable, RawRepresentable {
+    let rawValue: Double
+    init(rawValue: Double) { self.rawValue = rawValue }
+
+    var id: Double { rawValue }
+    var title: String { PlayerQuickActionDisplay.playbackRateSymbolTitle(for: rawValue) }
+
+    static func options(including current: Double) -> [DefaultSpeedOption] {
+        var rates = PlaybackSpeedSheet.presets
+        if !rates.contains(where: { abs($0 - current) < 0.005 }) {
+            rates.append(current)
+            rates.sort()
+        }
+        return rates.map(DefaultSpeedOption.init(rawValue:))
     }
 }
 

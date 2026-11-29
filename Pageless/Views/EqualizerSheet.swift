@@ -3,21 +3,32 @@
 //  Pageless
 //
 
+import SwiftData
 import SwiftUI
 
 struct EqualizerSheet: View {
     @EnvironmentObject private var equalizer: AudioEqualizerService
+    @EnvironmentObject private var player: AudioPlayerManager
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.modelContext) private var modelContext
+    @Query private var audiobooks: [Audiobook]
+    /// Read only so the view redraws when the default changes; `AudioDefaults` decodes it.
+    @AppStorage(PlaybackSettingKey.defaultEqualizerConfigurationJSON.rawValue)
+    private var storedDefaultJSON = ""
 
     var body: some View {
         NavigationStack {
             ScrollView {
                 VStack(spacing: 16) {
-                    enableCard
                     amplifierCard
+                    clarityCard
+                    enableCard
                     presetsCard
                     bandsCard
                     resetButton
+                    if player.currentAudiobook != nil {
+                        defaultsActions
+                    }
                 }
                 .padding(.horizontal, 20)
                 .padding(.vertical, 16)
@@ -45,7 +56,7 @@ struct EqualizerSheet: View {
             VStack(alignment: .leading, spacing: 4) {
                 Text("Equalizer")
                     .font(.subheadline.weight(.semibold))
-                Text("Adjust tone and boost quiet books")
+                Text("Shape the tone with presets and bands")
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }
@@ -89,13 +100,16 @@ struct EqualizerSheet: View {
                 value: equalizer.preampDB,
                 range: EqualizerConfiguration.preampRange,
                 step: 1,
-                // Volume Boost stays adjustable with the EQ off; the tap applies it once EQ is on.
-                onChange: { equalizer.setPreamp($0) }
+                // Volume Boost works with the EQ off: the tap runs whenever any stage is active.
+                onChange: { equalizer.setPreamp($0, persist: false) },
+                onAccessibilityChange: { equalizer.setPreamp($0) },
+                onCommit: { equalizer.persist() }
             )
             .accessibilityLabel("Volume Boost")
             .accessibilityValue("+\(Int(equalizer.preampDB)) dB")
+            .accessibilityIdentifier("equalizer.boost")
 
-            if equalizer.preampDB > 9 {
+            if showsDistortionWarning {
                 Label("High boost may distort very quiet passages.", systemImage: "exclamationmark.triangle.fill")
                     .font(.caption)
                     .foregroundStyle(.orange)
@@ -110,7 +124,76 @@ struct EqualizerSheet: View {
                 .strokeBorder(Color.primary.opacity(0.08), lineWidth: 1)
         )
         .shadow(color: .black.opacity(0.04), radius: 4, y: 2)
-        .animation(.easeInOut(duration: 0.2), value: equalizer.preampDB > 9)
+        .animation(.easeInOut(duration: 0.2), value: showsDistortionWarning)
+    }
+
+    /// Gain after the bands: the Boost the tap applies plus the leveler's makeup when it is on.
+    private var effectivePostGainDB: Double {
+        let config = equalizer.currentConfiguration()
+        return config.effectiveBoostDB + (config.loudnessLeveling ? EqualizerConfiguration.levelerMakeupDB : 0)
+    }
+
+    private var showsDistortionWarning: Bool { effectivePostGainDB > 9 }
+
+    // MARK: - Clarity
+
+    private var clarityCard: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            Text("Clarity")
+                .font(.subheadline.weight(.semibold))
+                .padding(.bottom, 6)
+
+            clarityRow(
+                title: "Mono Audio",
+                caption: "Play both channels in each ear, for one AirPod or a lopsided recording",
+                identifier: "equalizer.mono",
+                isOn: Binding(
+                    get: { equalizer.monoDownmix },
+                    set: { equalizer.setMonoDownmix($0) }
+                )
+            )
+
+            Divider()
+                .padding(.vertical, 4)
+
+            clarityRow(
+                title: "Loudness Leveling",
+                caption: "Lift quiet voices and soften loud ones",
+                identifier: "equalizer.leveling",
+                isOn: Binding(
+                    get: { equalizer.loudnessLeveling },
+                    set: { equalizer.setLoudnessLeveling($0) }
+                )
+            )
+        }
+        .padding(16)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Color.cardWhite, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: 16, style: .continuous)
+                .strokeBorder(Color.primary.opacity(0.08), lineWidth: 1)
+        )
+        .shadow(color: .black.opacity(0.04), radius: 4, y: 2)
+    }
+
+    private func clarityRow(title: String, caption: String, identifier: String, isOn: Binding<Bool>) -> some View {
+        HStack(alignment: .center, spacing: 12) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(title)
+                    .font(.subheadline.weight(.medium))
+                Text(caption)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            .layoutPriority(1)
+            Spacer(minLength: 0)
+            Toggle(title, isOn: isOn)
+                .accessibilityIdentifier(identifier)
+                .labelsHidden()
+                .tint(Color.primary.opacity(0.7))
+        }
+        .padding(.vertical, 6)
     }
 
     // MARK: - Presets
@@ -207,8 +290,13 @@ struct EqualizerSheet: View {
                 step: 1,
                 onChange: {
                     guard equalizer.isEnabled else { return }
+                    equalizer.setBandGain(band, dB: $0, persist: false)
+                },
+                onAccessibilityChange: {
+                    guard equalizer.isEnabled else { return }
                     equalizer.setBandGain(band, dB: $0)
-                }
+                },
+                onCommit: { equalizer.persist() }
             )
             .frame(width: 44, height: 180)
             .accessibilityLabel("\(band.shortLabel) Hz band")
@@ -247,6 +335,130 @@ struct EqualizerSheet: View {
                 .padding(.vertical, 12)
         }
         .buttonStyle(.plain)
+        .accessibilityIdentifier("equalizer.reset")
+    }
+
+    // MARK: - Defaults
+
+    private var defaultsActions: some View {
+        let config = equalizer.currentConfiguration()
+        _ = storedDefaultJSON  // redraw when the default changes
+        return AudioDefaultsActions(
+            identifierPrefix: "equalizer",
+            isDefault: AudioDefaults.equalizerConfiguration == config,
+            applyTitle: "Apply to All Books?",
+            applyMessage: "Every book in your library (\(AudioDefaultsActions.bookCountText(activeBookCount))) gets this equalizer, Volume Boost and Clarity. New books start with them too.",
+            setAsDefault: { equalizer.setAsDefault() },
+            applyToAll: { try equalizer.applyToAllBooks(modelContext: modelContext) }
+        )
+    }
+
+    private var activeBookCount: Int {
+        audiobooks.filter(\.isInActiveLibrary).count
+    }
+}
+
+/// "Set as Default" and "Apply to All Books" for the speed and equalizer sheets.
+/// Set as Default confirms inline (the row turns into "Default for New Books" while the
+/// value matches the default); Apply to All asks first in an alert.
+struct AudioDefaultsActions: View {
+    let identifierPrefix: String
+    let isDefault: Bool
+    let applyTitle: String
+    let applyMessage: String
+    let setAsDefault: () -> Void
+    let applyToAll: () throws -> Int
+
+    @State private var showApplyConfirmation = false
+    @State private var applyResult: String?
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            Button {
+                setAsDefault()
+            } label: {
+                row(
+                    systemImage: isDefault ? "checkmark.circle.fill" : "star",
+                    title: isDefault ? "Default for New Books" : "Set as Default",
+                    caption: isDefault ? nil : "New books start with this"
+                )
+            }
+            .buttonStyle(.plain)
+            .disabled(isDefault)
+            .accessibilityIdentifier("\(identifierPrefix).setDefault")
+            .accessibilityValue(isDefault ? "Default" : "")
+
+            Divider()
+                .padding(.leading, 44)
+
+            Button {
+                applyResult = nil
+                showApplyConfirmation = true
+            } label: {
+                row(
+                    systemImage: "square.stack.3d.up",
+                    title: "Apply to All Books",
+                    caption: applyResult ?? "Change every book in your library"
+                )
+            }
+            .buttonStyle(.plain)
+            .accessibilityIdentifier("\(identifierPrefix).applyAll")
+        }
+        .padding(.vertical, 4)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Color.cardWhite, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: 16, style: .continuous)
+                .strokeBorder(Color.primary.opacity(0.08), lineWidth: 1)
+        )
+        .shadow(color: .black.opacity(0.04), radius: 4, y: 2)
+        .alert(applyTitle, isPresented: $showApplyConfirmation) {
+            Button("Cancel", role: .cancel) {}
+            Button("Apply") { apply() }
+                .accessibilityIdentifier("\(identifierPrefix).applyAll.confirm")
+        } message: {
+            Text(applyMessage)
+        }
+    }
+
+    private func row(systemImage: String, title: String, caption: String?) -> some View {
+        HStack(alignment: .center, spacing: 12) {
+            Image(systemName: systemImage)
+                .font(.body.weight(.medium))
+                .foregroundStyle(.primary)
+                .frame(width: 20)
+                .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(title)
+                    .font(.subheadline.weight(.medium))
+                    .foregroundStyle(.primary)
+                if let caption {
+                    Text(caption)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+            Spacer(minLength: 0)
+        }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 10)
+        .contentShape(Rectangle())
+    }
+
+    private func apply() {
+        do {
+            let changed = try applyToAll()
+            applyResult = changed == 0
+                ? "Every book already matches"
+                : "Applied to \(Self.bookCountText(changed))"
+        } catch {
+            applyResult = "Couldn't apply. Try again."
+        }
+    }
+
+    static func bookCountText(_ count: Int) -> String {
+        count == 1 ? "1 book" : "\(count) books"
     }
 }
 
@@ -255,7 +467,12 @@ private struct EqualizerHorizontalSlider: View {
     let value: Double
     let range: ClosedRange<Double>
     let step: Double
+    /// Each drag tick: live audio only.
     let onChange: (Double) -> Void
+    /// A VoiceOver step: applied and saved at once.
+    let onAccessibilityChange: (Double) -> Void
+    /// Drag ended, was cancelled or the slider disappeared mid-drag: save once.
+    let onCommit: () -> Void
 
     @GestureState private var isDragging = false
     @State private var dragStartValue: Double?
@@ -319,11 +536,11 @@ private struct EqualizerHorizontalSlider: View {
         .frame(height: hitTargetSize)
         .onChange(of: isDragging) { wasDragging, nowDragging in
             if wasDragging && !nowDragging {
-                dragStartValue = nil
+                commitDragIfNeeded()
             }
         }
         .onDisappear {
-            dragStartValue = nil
+            commitDragIfNeeded()
         }
         .accessibilityElement()
         .accessibilityAdjustableAction { direction in
@@ -337,9 +554,15 @@ private struct EqualizerHorizontalSlider: View {
                 return
             }
             if next != value {
-                onChange(next)
+                onAccessibilityChange(next)
             }
         }
+    }
+
+    private func commitDragIfNeeded() {
+        guard dragStartValue != nil else { return }
+        dragStartValue = nil
+        onCommit()
     }
 
     private func snappedValue(_ raw: Double) -> Double {
@@ -353,7 +576,12 @@ private struct EqualizerVerticalSlider: View {
     let value: Double
     let range: ClosedRange<Double>
     let step: Double
+    /// Each drag tick: live audio only.
     let onChange: (Double) -> Void
+    /// A VoiceOver step: applied and saved at once.
+    let onAccessibilityChange: (Double) -> Void
+    /// Drag ended, was cancelled or the slider disappeared mid-drag: save once.
+    let onCommit: () -> Void
 
     @GestureState private var isDragging = false
     @State private var dragStartValue: Double?
@@ -419,11 +647,11 @@ private struct EqualizerVerticalSlider: View {
         }
         .onChange(of: isDragging) { wasDragging, nowDragging in
             if wasDragging && !nowDragging {
-                dragStartValue = nil
+                commitDragIfNeeded()
             }
         }
         .onDisappear {
-            dragStartValue = nil
+            commitDragIfNeeded()
         }
         .accessibilityElement()
         .accessibilityAdjustableAction { direction in
@@ -437,9 +665,15 @@ private struct EqualizerVerticalSlider: View {
                 return
             }
             if next != value {
-                onChange(next)
+                onAccessibilityChange(next)
             }
         }
+    }
+
+    private func commitDragIfNeeded() {
+        guard dragStartValue != nil else { return }
+        dragStartValue = nil
+        onCommit()
     }
 
     private func snappedValue(_ raw: Double) -> Double {
