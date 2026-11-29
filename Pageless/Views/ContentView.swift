@@ -152,6 +152,9 @@ struct ContentView: View {
     @State private var isPlusHubPresented = false
     @State private var isLibrarySearchPresented = false
     @State private var openPlayerAfterSearch = false
+    /// Bumped by the router's reset. A Play from the search sheet that finishes loading after the
+    /// sheet closed opens the player only if no reset ran since its sheet was built.
+    @State private var searchPlayRequestToken: UInt = 0
     /// Status, Availability, Source and List reset at launch; Hide Finished persists (`hideFinished`).
     @State private var libraryFilterSelection = LibraryFilter()
     @State private var editDetailsBook: Audiobook?
@@ -281,14 +284,18 @@ struct ContentView: View {
                 openPlayer()
             }
         }) {
+            // A request keeps the token of the sheet it came from: a task started in this sheet
+            // holds this closure, and the router's reset moves the token on.
+            let requestToken = searchPlayRequestToken
             LibrarySearchView {
                 if isLibrarySearchPresented {
                     openPlayerAfterSearch = true
                     isLibrarySearchPresented = false
-                } else {
+                } else if requestToken == searchPlayRequestToken && !isAnotherRootSheetPresented {
                     // Starting playback is asynchronous, so the request can arrive after the
                     // sheet closed. The user asked to play: open now, and leave no flag set for
-                    // the next dismissal to act on.
+                    // the next dismissal to act on. After a route reset (the download Live
+                    // Activity) or with another sheet up, the request is dropped instead.
                     openPlayer()
                 }
             }
@@ -494,6 +501,14 @@ struct ContentView: View {
                 skipForward: newValue
             )
         }
+        // A selected Source or List with no visible book left falls back to All. Here rather than
+        // on the Library page: that page is lazy and may be unloaded (a list deleted from a Favorites
+        // book's detail screen), and a stale choice would leave the Library tab empty.
+        .onChange(of: overview.resetKey, initial: true) { _, _ in
+            let reset = libraryFilterSelection.resetting(availableSources: overview.sources,
+                                                         availableLists: overview.listNames)
+            if reset != libraryFilterSelection { libraryFilterSelection = reset }
+        }
         .onChange(of: player.playerErrorMessage) { _, newValue in
             guard let newValue else { return }
             viewModel.presentAlert(message: newValue)
@@ -509,6 +524,7 @@ struct ContentView: View {
             isPlusHubPresented = false
             isLibrarySearchPresented = false
             openPlayerAfterSearch = false
+            searchPlayRequestToken &+= 1
             editDetailsBook = nil
             listPickerBook = nil
             // The download Live Activity opens this link, often while the book's detail screen
@@ -850,12 +866,6 @@ struct ContentView: View {
                 )
                 booksScroll(for: tab, overview)
             }
-            // A selected Source or List with no visible book left falls back to All.
-            .onChange(of: overview.resetKey) { _, _ in
-                let reset = libraryFilterSelection.resetting(availableSources: overview.sources,
-                                                             availableLists: overview.listNames)
-                if reset != libraryFilterSelection { libraryFilterSelection = reset }
-            }
         } else {
             booksScroll(for: tab, overview)
         }
@@ -1017,6 +1027,14 @@ struct ContentView: View {
     }
 
     // MARK: - Player Presentation
+
+    /// A sheet other than the search sheet is up, so a late open-player request would slide the
+    /// player up beneath it.
+    private var isAnotherRootSheetPresented: Bool {
+        isSettingsPresented || isPlusHubPresented || isABSConnectPresented || isImporterPresented
+            || editDetailsBook != nil || listPickerBook != nil
+            || viewModel.pendingImport != nil || viewModel.restoreMatch != nil
+    }
 
     private func openPlayer() {
         playerTeardownTask?.cancel()

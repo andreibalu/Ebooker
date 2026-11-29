@@ -1,6 +1,7 @@
 import { expect, type Locator, type Screen } from 'e2e';
 import { test, tapVisibleCenter, revealInGrid, typeInto, fillSearchWhenSettled, openLibrarySearch, scopeSegment, chooseFilter as choose } from './native-actions.js';
-import { bundle } from '../support/simulator.js';
+import { setTimeout as delay } from 'node:timers/promises';
+import { bundle, openURL } from '../support/simulator.js';
 
 // Slice 07: book search beside Moment search, the Library filter bar, sort direction, series and
 // lists. `-e2e-library-mix` adds eight books to the two standard ones (see E2EFixtures.swift):
@@ -467,6 +468,31 @@ test('a Play that finishes loading after the search sheet closed opens the playe
   await expect(screen.getByPlaceholder(searchField)).toBeHidden();
   await expect(screen.getByTestId('librarySearchButton')).toBeVisible();
   await expect(screen.getByTestId('player.title')).toBeHidden();
+});
+
+test('a Play that finishes loading after a download link reset the app does not raise the player', async ({ device, screen }) => {
+  // Same setup as above, but the download Live Activity's link arrives while the Play is loading:
+  // it closes the sheets and the player, and the late request must not undo that.
+  await device.openApp(bundle, { relaunch: true, launchArguments: [...reset, '-e2e-search-play-delay', '12'] });
+  await openLibrarySearch(screen, 'books');
+  await fillSearchWhenSettled(screen, searchField, 'another');
+  await tapVisibleCenter(screen.getByTestId('librarySearch.play.E2E Another Book'));
+  await tapVisibleCenter(screen.getByRole('button', 'Close'));
+  await tapVisibleCenter(screen.getByTestId('momentSearch.done'));
+  await expect(screen.getByPlaceholder(searchField)).toBeHidden();
+
+  openURL('unpaged://library/downloads');
+  // iOS may ask before a link from outside opens the app.
+  const open = screen.getByRole('button', 'Open');
+  await expect.poll(() => open.isVisible(), { timeout: 3_000 }).toBe(true).catch(() => undefined);
+  if (await open.isVisible()) await open.tap();
+  await expect(screen.getByTestId('librarySearchButton')).toBeVisible();
+
+  // The hold is twelve seconds from the tap, and the earlier steps took part of it. Wait it out
+  // with margin: the earlier test shows this request opens the player when nothing reset the app.
+  await delay(16_000);
+  await expect(screen.getByTestId('player.title')).toBeHidden();
+  await expect(screen.getByTestId('librarySearchButton')).toBeVisible();
 });
 
 test('a List filter follows its list through a rename, and a blank name can\'t be saved', async ({ device, screen }) => {
