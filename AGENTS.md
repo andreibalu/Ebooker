@@ -116,6 +116,7 @@ SwiftData, with one `ModelContainer` built in `AppDelegate` from two configurati
 Each file in `docs/ios/` records what the code can't tell you about one area: its invariants, the reasons behind them, and its traps. Read it before changing that area, and update it in the same commit as any behavior change it describes.
 
 - `playback.md`: `AudioPlayerManager`, chapters, sleep timer, Now Playing and remote commands, titles and rename, equalizer, reading sessions and stats.
+- `library.md`: the Library tab's visibility set, filters, sorts, book search sheet, lists, series editing and by-value detail navigation.
 - `ai.md`: Apple Intelligence, smart save, moment naming, transcription, recaps, welcome-back cards, `FoundationModels` limits.
 - `purchases.md`: StoreKit products, Unpaged Plus, legacy unlocks, the coffee tip, trial and price copy, App Review reachability.
 - `icloud-sync.md`: the sync gate, CloudKit, orphans, fingerprints, restore and merge, archived free books, Cloud Library, audio in iCloud, deleting synced records.

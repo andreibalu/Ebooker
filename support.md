@@ -220,7 +220,7 @@ Filters combine. **Clear** (or **Clear Filters** when nothing matches) puts them
 
 ### Can I keep books in a series?
 
-Yes. Open a book, tap the **⋯** button and choose **Edit Details**, then fill in **Series** and **Book #** (numbers like 1, 2 or 2.5 all work). The book's page shows "Series name · Book 2", and search finds the book by its series. With **Sort → Author**, a series' books sit together under their author in book order. Books from your Audiobookshelf server arrive with the series the server has for them; if you change it, Unpaged keeps your version. Free LibriVox books can't be edited, so they have no series.
+Yes. Open a book, tap the **⋯** button and choose **Edit Details**, then fill in **Series** and **Book #** (numbers like 1, 2 or 2.5 all work). The book's page shows "Series name · Book 2", and search finds the book by its series. With **Sort → Author**, a series' books sit together under their author in book order. Books from your Audiobookshelf server arrive with the series the server has for them; if you change a book's series, Unpaged keeps your version, and if you clear it, the server's series fills back in. Free LibriVox books can't be edited, so they have no series.
 
 ### What are lists and Up Next?
 
