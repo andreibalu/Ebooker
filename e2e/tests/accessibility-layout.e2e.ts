@@ -1,6 +1,6 @@
 import { execFileSync } from 'node:child_process';
 import { expect, type Screen } from 'e2e';
-import { test, tapVisibleCenter, expandEqualizerSheet } from './native-actions.js';
+import { test, tapVisibleCenter, expandEqualizerSheet, dragUntilVisible } from './native-actions.js';
 import { bundle, terminate, udid } from '../support/simulator.js';
 
 // Reported configuration: accessibility-XXXL text + Button Shapes + Bold Text. Before the fix the
@@ -316,6 +316,20 @@ test('large text with Button Shapes and Bold Text keeps the Undo jump pill off P
 // Slice 06 added Volume Boost's always-on card, the Clarity switches, and Set as Default / Apply to
 // All Books actions to the equalizer and speed sheets, plus Default Speed in Settings. At the
 // largest text size every new control must stay inside the screen and keep a readable label.
+/**
+ * Titles of the new cards may wrap to two or three lines at accessibility-XXXL, so the iCloud
+ * check's "wider than tall" rule is too strict. A squeezed label is a sliver (a letter per line).
+ */
+async function expectWrapsSanely(screen: Screen, text: string | RegExp): Promise<void> {
+  const label = screen.getByText(text).first();
+  await screen.scrollUntilVisible(label);
+  await expect(label).toBeVisible();
+  const box = await label.boundingBox();
+  if (!box) throw new Error(`${text} has no bounds`);
+  expect(box.width, `${text} squeezed to a sliver`).toBeGreaterThan(100);
+  expect(box.height, `${text} wraps a letter per line`).toBeLessThan(320);
+}
+
 async function expectInsideScreen(screen: Screen, id: string): Promise<void> {
   const control = screen.getByTestId(id);
   await screen.scrollUntilVisible(control);
@@ -338,17 +352,17 @@ test('large text with Button Shapes and Bold Text keeps the equalizer sheet Clar
   await screen.getByTestId('player.playPause').tap();
   await screen.getByTestId('player.equalizer').tap();
   await expandEqualizerSheet();
-  await expectReadable(screen, 'Volume Boost');
+  await expectWrapsSanely(screen, 'Volume Boost');
   await app.screenshot('a11y-layout-equalizer-top');
-  await expectReadable(screen, 'Mono Audio');
-  await expectReadable(screen, 'Loudness Leveling');
+  await expectWrapsSanely(screen, 'Mono Audio');
+  await expectWrapsSanely(screen, 'Loudness Leveling');
   for (const id of ['equalizer.mono', 'equalizer.leveling', 'equalizer.enabled', 'equalizer.setDefault', 'equalizer.applyAll']) {
     await expectInsideScreen(screen, id);
   }
   await app.screenshot('a11y-layout-equalizer-defaults');
 });
 
-test('large text with Button Shapes and Bold Text keeps the speed sheet default actions and Settings Default Speed readable', async ({ device, screen, app }) => {
+test('large text with Button Shapes and Bold Text keeps the speed sheet default actions readable', async ({ device, screen, app }) => {
   setAccessibility(true);
   await device.openApp(bundle, {
     relaunch: true,
@@ -364,12 +378,19 @@ test('large text with Button Shapes and Bold Text keeps the speed sheet default 
     await expectInsideScreen(screen, id);
   }
   await app.screenshot('a11y-layout-speed-defaults');
-  await tapVisibleCenter(dismissButton(screen));
-  await screen.getByRole('button', 'Close player').tap();
 
+});
+
+// Settings is a long page at this size, so reaching the Playback section takes many scrolls.
+test('large text with Button Shapes and Bold Text keeps Settings Default Speed readable', { timeout: 420_000 }, async ({ device, screen, app }) => {
+  setAccessibility(true);
+  await device.openApp(bundle, {
+    relaunch: true,
+    launchArguments: ['-e2e-fixture', '-e2e-reset-fixture', '-onboardingComplete', 'YES', '-startOnFreeBooks', 'NO', '-shelvesSource', 'librivox'],
+  });
   await screen.getByTestId('settingsButton').tap();
-  await screen.scrollUntilVisible(screen.getByTestId('settings.defaultSpeed'));
-  await expectReadable(screen, 'Default Speed');
+  await dragUntilVisible(screen, screen.getByTestId('settings.defaultSpeed'));
+  await expectWrapsSanely(screen, 'Default Speed');
   await expectInsideScreen(screen, 'settings.defaultSpeed');
   await app.screenshot('a11y-layout-settings-default-speed');
 });

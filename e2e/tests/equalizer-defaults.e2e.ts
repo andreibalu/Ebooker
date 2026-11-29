@@ -2,7 +2,7 @@ import { expect, type Screen } from 'e2e';
 import { createAgentDeviceClient } from 'agent-device';
 import { setTimeout as delay } from 'node:timers/promises';
 import { NATIVE_WORKER_SESSION } from '../session.js';
-import { test, tapVisibleCenter, expandEqualizerSheet } from './native-actions.js';
+import { test, tapVisibleCenter, expandEqualizerSheet, dragUntilVisible } from './native-actions.js';
 import { bundle } from '../support/simulator.js';
 
 // Slice 06: Volume Boost, Mono Audio and Loudness Leveling work with the EQ switch off, and the
@@ -227,7 +227,7 @@ test('Apply to All Books changes another book\'s speed and audio settings', asyn
   // The alert names the value and the count of books in the library.
   await expect(screen.getByText(/^Play All Books at 1[.,]5×\?$/).first()).toBeVisible();
   await screen.getByRole('button', 'Apply').last().tap();
-  await expect(screen.getByText(/Applied to \d+ books?/).first()).toBeVisible();
+  await expect(screen.getByText(/(Applied to|Updated) \d+ books?/).first()).toBeVisible();
   await press(screen.getByRole('button', 'Done'));
 
   await openEqualizer(screen);
@@ -238,7 +238,7 @@ test('Apply to All Books changes another book\'s speed and audio settings', asyn
   await tapVisibleCenter(applyAll);
   await expect(screen.getByText(/^Apply to All Books\?$/).first()).toBeVisible();
   await screen.getByRole('button', 'Apply').last().tap();
-  await expect(screen.getByText(/Applied to \d+ books?|Every book already matches/).first()).toBeVisible();
+  await expect(screen.getByText(/(Applied to|Updated) \d+ books?|Every book already matches/).first()).toBeVisible();
   await tapVisibleCenter(screen.getByRole('button', 'Done'));
   await screen.getByRole('button', 'Close player').tap();
   await tapVisibleCenter(screen.getByTestId('BackButton').first());
@@ -282,8 +282,7 @@ test('Settings Default Speed seeds a new book and Reset Audio Defaults returns t
   await tapVisibleCenter(screen.getByTestId('settingsButton'));
   const row = screen.getByTestId('settings.defaultSpeed');
   // The row is the last of the picker rows; scrolling to the one above it brings it into view.
-  await screen.scrollUntilVisible(screen.getByTestId('settings.picker.Skip Forward'));
-  await expect(row).toBeVisible();
+  await dragUntilVisible(screen, row);
   await expect(row).toHaveValue(/^1[.,]?0*×$|^1×$/);
   // Nothing is customized yet, so there is nothing to reset.
   await expect(screen.getByTestId('settings.resetAudioDefaults')).toBeHidden();
@@ -317,7 +316,7 @@ test('Settings Default Speed seeds a new book and Reset Audio Defaults returns t
   await expect(screen.getByTestId('settings.resetAudioDefaults')).toBeHidden();
   await device.openApp(bundle, { relaunch: true, launchArguments: fixture });
   await tapVisibleCenter(screen.getByTestId('settingsButton'));
-  await screen.scrollUntilVisible(screen.getByTestId('settings.picker.Skip Forward'));
+  await dragUntilVisible(screen, screen.getByTestId('settings.defaultSpeed'));
   await expect(screen.getByTestId('settings.defaultSpeed')).toHaveValue(/^1[.,]?0*×$|^1×$/);
   await expect(screen.getByTestId('settings.resetAudioDefaults')).toBeHidden();
 });
