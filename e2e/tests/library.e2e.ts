@@ -1,7 +1,7 @@
 import { expect, type Screen } from 'e2e';
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
-import { test, tapVisibleCenter } from './native-actions.js';
+import { test, tapVisibleCenter, typeInto } from './native-actions.js';
 import { appDataPath, bundle, terminate, waitUntilRunning, writeAppBool, appDefaultExists } from '../support/simulator.js';
 
 const fixture = ['-e2e-fixture', '-onboardingComplete', 'YES', '-startOnFreeBooks', 'NO', '-shelvesSource', 'librivox'];
@@ -145,8 +145,8 @@ test('editing title and author, marking finished, and resetting progress preserv
   await screen.getByTestId('book.card.E2E-Listening-Book').tap();
   await screen.getByTestId('book.actions').tap();
   await screen.getByRole('button', 'Edit Details').tap();
-  await screen.getByTestId('editDetails.title').fill('E2E Edited Title');
-  await screen.getByTestId('editDetails.author').fill('E2E Edited Author');
+  await typeInto(screen.getByTestId('editDetails.title'), 'E2E Edited Title', { clear: true });
+  await typeInto(screen.getByTestId('editDetails.author'), 'E2E Edited Author', { clear: true });
   await tapVisibleCenter(screen.getByTestId('editDetails.save'));
   await expect(screen.getByText('E2E Edited Title').first()).toBeVisible();
   await expect(screen.getByText('E2E Edited Author').first()).toBeVisible();
