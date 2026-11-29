@@ -22,27 +22,19 @@ struct PlaybackSpeedSheet: View {
 
     var body: some View {
         NavigationStack {
-            ViewThatFits(in: .vertical) {
+            // Scrolls only when the content outgrows the detent (the medium detent with the
+            // defaults actions, or large text).
+            ScrollView {
                 VStack(spacing: 16) {
                     speedControlCard
                     presetsStrip
                     defaultsActionsIfLoaded
-                    Spacer(minLength: 0)
                 }
                 .padding(.horizontal, 20)
                 .padding(.vertical, 16)
-
-                ScrollView {
-                    VStack(spacing: 16) {
-                        speedControlCard
-                        presetsStrip
-                        defaultsActionsIfLoaded
-                    }
-                    .padding(.horizontal, 20)
-                    .padding(.vertical, 16)
-                }
-                .scrollContentBackground(.hidden)
             }
+            .scrollBounceBehavior(.basedOnSize)
+            .scrollContentBackground(.hidden)
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
             .background(Color.cream.ignoresSafeArea())
             .navigationTitle("Playback Speed")

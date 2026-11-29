@@ -82,18 +82,21 @@ struct EqualizerSheet: View {
 
     private var amplifierCard: some View {
         VStack(alignment: .leading, spacing: 10) {
-            HStack(alignment: .firstTextBaseline) {
-                VStack(alignment: .leading, spacing: 2) {
+            // The caption spans the card so large text doesn't squeeze it beside the readout.
+            VStack(alignment: .leading, spacing: 2) {
+                HStack(alignment: .firstTextBaseline) {
                     Text("Volume Boost")
                         .font(.subheadline.weight(.semibold))
-                    Text("Override the max volume for quiet books")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
+                        .layoutPriority(1)
+                    Spacer(minLength: 8)
+                    Text("+\(Int(equalizer.preampDB)) dB")
+                        .font(.title3.monospacedDigit().weight(.semibold))
+                        .foregroundStyle(.primary)
+                        .fixedSize()
                 }
-                Spacer()
-                Text("+\(Int(equalizer.preampDB)) dB")
-                    .font(.title3.monospacedDigit().weight(.semibold))
-                    .foregroundStyle(.primary)
+                Text("Override the max volume for quiet books")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
             }
 
             EqualizerHorizontalSlider(
@@ -271,6 +274,8 @@ struct EqualizerSheet: View {
         .shadow(color: .black.opacity(0.04), radius: 4, y: 2)
         .opacity(equalizer.isEnabled ? 1.0 : 0.4)
         .disabled(!equalizer.isEnabled)
+        // Five fixed-width columns: past this size the frequency labels break mid-number.
+        .dynamicTypeSize(...DynamicTypeSize.accessibility1)
     }
 
     private func bandSlider(for band: EqualizerBand) -> some View {
@@ -281,6 +286,8 @@ struct EqualizerSheet: View {
             Text(gainLabel(gain))
                 .font(.caption2.monospacedDigit().weight(.medium))
                 .foregroundStyle(.secondary)
+                .lineLimit(1)
+                .minimumScaleFactor(0.7)
                 .frame(minWidth: 32)
                 .accessibilityHidden(true)
 
@@ -305,6 +312,8 @@ struct EqualizerSheet: View {
             Text(band.shortLabel)
                 .font(.caption2.monospacedDigit().weight(.medium))
                 .foregroundStyle(.primary)
+                .lineLimit(1)
+                .minimumScaleFactor(0.7)
                 .frame(minWidth: 32)
                 .accessibilityHidden(true)
 
@@ -371,6 +380,7 @@ struct AudioDefaultsActions: View {
 
     @State private var showApplyConfirmation = false
     @State private var applyResult: String?
+    @ScaledMetric(relativeTo: .body) private var iconWidth: CGFloat = 20
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -389,7 +399,7 @@ struct AudioDefaultsActions: View {
             .accessibilityValue(isDefault ? "Default" : "")
 
             Divider()
-                .padding(.leading, 44)
+                .padding(.leading, iconWidth + 24)
 
             Button {
                 applyResult = nil
@@ -412,6 +422,8 @@ struct AudioDefaultsActions: View {
                 .strokeBorder(Color.primary.opacity(0.08), lineWidth: 1)
         )
         .shadow(color: .black.opacity(0.04), radius: 4, y: 2)
+        // Two full-width rows read fine up to here; past it the labels outgrow the sheet.
+        .dynamicTypeSize(...DynamicTypeSize.accessibility2)
         .alert(applyTitle, isPresented: $showApplyConfirmation) {
             Button("Cancel", role: .cancel) {}
             Button("Apply") { apply() }
@@ -426,7 +438,7 @@ struct AudioDefaultsActions: View {
             Image(systemName: systemImage)
                 .font(.body.weight(.medium))
                 .foregroundStyle(.primary)
-                .frame(width: 20)
+                .frame(width: iconWidth)
                 .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 2) {
                 Text(title)
@@ -451,7 +463,7 @@ struct AudioDefaultsActions: View {
             let changed = try applyToAll()
             applyResult = changed == 0
                 ? "Every book already matches"
-                : "Applied to \(Self.bookCountText(changed))"
+                : "Updated \(Self.bookCountText(changed))"
         } catch {
             applyResult = "Couldn't apply. Try again."
         }
