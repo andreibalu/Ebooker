@@ -1,6 +1,6 @@
 # iCloud sync
 
-Read this before changing anything that syncs, deletes or restores a library record: the sync gate, the CloudKit container, orphan detection, fingerprints, restore on re-import, archived free books, Cloud Library, audio in iCloud, the backup badge or delete copy.
+Read this before changing anything that syncs, deletes or restores a library record: the sync gate, the CloudKit container, orphan detection, fingerprints, restore on re-import, archived free books, series and lists, Cloud Library, audio in iCloud, the backup badge or delete copy.
 
 iCloud sync is free for anyone signed in to iCloud; it is not part of Plus (see `purchases.md`). The `"synced"` SwiftData configuration (library, progress, moments, EQ, reading sessions, covers) goes to the CloudKit private database of container `IcloudSyncGate.containerIdentifier`. Audio files sync only when the user stores them in iCloud (see "Audio in iCloud"); otherwise each device re-acquires them.
 
@@ -57,6 +57,18 @@ The synced record is shared by every device, so it can't say whether this device
 ## Free books
 
 Free books match on `catalogId`, never on fingerprints. `FreeBookIdentityService` resolves downloaded, streaming and archived matches deterministically, and the add, download and legacy CarPlay paths all reuse that row. An archived row reactivates in place, keeping progress, moments, favorites and EQ. A matched free book has no "add as new" path. Removing a free book with sync on calls `LibraryImportService.archiveFreeBook` (drops files, sets `isArchived`, keeps the record and remote URLs).
+
+## Series and lists
+
+Three optional String columns on `Audiobook` carry them: `_seriesName`, `_seriesSequence` and `_listNamesRaw` (a JSON `[String]`, the `Moment._categoriesRaw` pattern). They sync with the record, like favorites, so a series or list set on one device shows on the others. `SchemaCompatibilityTests` validates the shape; keep new columns optional and relationship-free.
+
+- **No list record exists.** A list is only a name on books, so there is nothing to sync, orphan or merge but those names. A list *exists* while at least one book the Library tab shows carries it (the `LibraryBookVisibility` set); a name held only by archived or cloud-only rows is invisible in the picker and the List chip, and comes back the moment a visible book takes it. Up Next is the one list that always exists, stored as the literal "Up Next"; any name that folds to it is Up Next.
+- **Setters normalize.** Series fields trim and store nil for empty. List names dedupe by `MomentSearch.fold` (first spelling wins), drop empties and cap each name's length, so two devices writing the same list agree on its shape.
+- **Rename and delete rewrite every row** carrying the name, archived and cloud-only rows included (otherwise the old name would sync back from them), saved once and rolled back together on a failed save. Renaming onto an existing name merges the lists, one entry per book; a case-only rename is a rename.
+- **Two paths delete one of two rows for the same book and must keep what the user set.** `OrphanRestoreService.merge` (Match with iCloud) and `restoreFreeBackup` (a free book found by `catalogId`) call `LibraryLists.absorb`: the survivor takes the union of both rows' lists, and the deleted row's series only where the survivor's own is empty, with a book number travelling only alongside its series (never paired with another series' name). A new path that deletes a duplicate `Audiobook` row must do the same. Paths that reuse the row (`FreeBookIdentityService.promoteToDownloaded`, restore on re-import, `adopt`) keep it as is, and creation sites start with nil.
+- **Conflicts are per field.** CloudKit merges per record field, so two devices editing one book's lists at once keep the later write for that book, not a union. A rename racing an offline device's add can bring the old name back on that one book. This is accepted; do not add conflict handling that needs a list record.
+- **Remove from Library on an Audiobookshelf book deletes its record**, so its lists and any series the user typed go with it. A re-add starts from the server's series.
+- **Release.** New synced fields have to be deployed to the CloudKit schema in Production before a TestFlight or App Store build can sync them; sync fails on a development-only schema. `release.md` has no step for it yet.
 
 ## Cloud Library
 
