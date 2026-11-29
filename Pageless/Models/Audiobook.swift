@@ -179,6 +179,9 @@ final class Audiobook: Identifiable {
     private var _eqPreampDB: Double?
     private var _eqPresetRaw: String?
     private var _eqBandGainsJSON: String?
+    // Added with Mono Audio and Loudness Leveling. nil (every older row) reads false.
+    private var _eqMonoDownmix: Bool?
+    private var _eqLoudnessLeveling: Bool?
 
     var equalizerConfiguration: EqualizerConfiguration {
         get {
@@ -190,7 +193,9 @@ final class Audiobook: Identifiable {
                 isEnabled: enabled,
                 preset: preset,
                 preampDB: preamp,
-                bandGainsDB: bands
+                bandGainsDB: bands,
+                monoDownmix: _eqMonoDownmix ?? false,
+                loudnessLeveling: _eqLoudnessLeveling ?? false
             )
             config.clamp()
             return config
@@ -202,6 +207,8 @@ final class Audiobook: Identifiable {
             _eqPreampDB = clamped.preampDB
             _eqPresetRaw = clamped.preset.rawValue
             _eqBandGainsJSON = encodeBandGains(clamped.bandGainsDB)
+            _eqMonoDownmix = clamped.monoDownmix
+            _eqLoudnessLeveling = clamped.loudnessLeveling
         }
     }
 

@@ -8,6 +8,14 @@ This matrix covers every iOS feature except Apple Intelligence and CloudKit itse
 - `support/fake-audiobookshelf.ts` serves an Audiobookshelf server on localhost.
 - The local `Products.storekit` configuration stands in for the App Store.
 
+## Validation, 2026-11-29 (slice 06: equalizer DSP and audio defaults)
+
+`Unpaged e2e` (iPhone 18 Pro, iOS 27.0), branch `feat/06-equalizer-dsp-and-audio-defaults` at `1226cb5`, run serially (`E2E_BUILD_DIR=/tmp/unpaged-e2e-build`). Evidence is outside Git.
+
+- `equalizer-defaults.e2e.ts` (new, 7 cases): Volume Boost moves and persists with the EQ off and lights the player's EQ button; Mono Audio and Loudness Leveling persist across relaunch with the EQ off; Reset to Flat works with the EQ off and leaves the three switches alone; Set as Default (speed, then Boost plus Mono) seeds a book added through the real import pipeline, and an untouched fixture book keeps its own settings; Apply to All Books changes another book's speed and audio settings (and Cancel changes nothing); Settings → Default Speed seeds a new book and Reset Audio Defaults returns to 1× and flat. Together with `extended-flows`, `native-flows` and `accessibility-layout` (two new cases: the equalizer sheet's Clarity switches and defaults actions, the speed sheet's defaults actions, Settings Default Speed, all at accessibility-XXXL with Button Shapes and Bold Text): 43 of 43 passed in the final run.
+- Not asserted by E2E: what the audio sounds like. The DSP is covered by the unit tests over synthetic buffers, and a listening pass on real speech stays with the owner. Nothing here exercises Apply to All across two devices.
+- Fixture notes: `-e2e-reset-fixture` clears the two default keys. A book that must pick the defaults up comes from a production creation site (`-e2e-import` with the Import button), never from the fixture seed.
+
 ## Validation, 2026-11-28 (slice 05: universal welcome-back and AI opt-in)
 
 `Unpaged e2e` (iPhone 18 Pro, iOS 27.0), branch `feat/05-universal-welcome-back-and-ai-opt-in`. Evidence is outside Git.

@@ -6,7 +6,7 @@
 import Foundation
 
 /// One of five peaking EQ bands applied to audiobook playback.
-enum EqualizerBand: Int, CaseIterable, Identifiable {
+nonisolated enum EqualizerBand: Int, CaseIterable, Identifiable {
     case low60
     case lowMid230
     case mid910
@@ -37,7 +37,7 @@ enum EqualizerBand: Int, CaseIterable, Identifiable {
 }
 
 /// Preset tonal curves. `.custom` is selected when the user edits any band manually.
-enum EqualizerPreset: String, CaseIterable, Identifiable, Codable {
+nonisolated enum EqualizerPreset: String, CaseIterable, Identifiable, Codable {
     case flat
     case voiceBoost
     case bassBoost
@@ -72,14 +72,66 @@ enum EqualizerPreset: String, CaseIterable, Identifiable, Codable {
 }
 
 /// Persisted configuration snapshot for per-book EQ. Encoded to JSON in Audiobook storage.
-struct EqualizerConfiguration: Codable, Equatable {
+nonisolated struct EqualizerConfiguration: Codable, Equatable {
     var isEnabled: Bool
     var preset: EqualizerPreset
     var preampDB: Double
     var bandGainsDB: [Double]
+    /// Averages all channels into each one (single-AirPod listening on stereo recordings).
+    var monoDownmix: Bool = false
+    /// Gentle RMS compressor with makeup gain, so quiet passages rise and loud ones stay comfortable.
+    var loudnessLeveling: Bool = false
 
     static let preampRange: ClosedRange<Double> = 0...12
     static let bandRange: ClosedRange<Double> = -12...12
+    /// Makeup gain the loudness leveler adds (dB). The DSP reads it from here.
+    static let levelerMakeupDB: Double = 6
+    /// Cap on leveler makeup plus Volume Boost, so the soft limiter isn't driven past +12 dB.
+    static let maxTotalGainDB: Double = 12
+
+    init(
+        isEnabled: Bool,
+        preset: EqualizerPreset,
+        preampDB: Double,
+        bandGainsDB: [Double],
+        monoDownmix: Bool = false,
+        loudnessLeveling: Bool = false
+    ) {
+        self.isEnabled = isEnabled
+        self.preset = preset
+        self.preampDB = preampDB
+        self.bandGainsDB = bandGainsDB
+        self.monoDownmix = monoDownmix
+        self.loudnessLeveling = loudnessLeveling
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case isEnabled, preset, preampDB, bandGainsDB, monoDownmix, loudnessLeveling
+    }
+
+    /// JSON stored before Mono and Leveling existed has no keys for them; both read `false`.
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        isEnabled = try container.decode(Bool.self, forKey: .isEnabled)
+        preset = try container.decode(EqualizerPreset.self, forKey: .preset)
+        preampDB = try container.decode(Double.self, forKey: .preampDB)
+        bandGainsDB = try container.decode([Double].self, forKey: .bandGainsDB)
+        monoDownmix = try container.decodeIfPresent(Bool.self, forKey: .monoDownmix) ?? false
+        loudnessLeveling = try container.decodeIfPresent(Bool.self, forKey: .loudnessLeveling) ?? false
+    }
+
+    /// Whether the tap does anything at all. With this false the tap is a bit-exact passthrough.
+    /// The EQ switch governs only the bands; Boost, Mono and Leveling work with it off.
+    var isProcessing: Bool {
+        isEnabled || preampDB > 0 || monoDownmix || loudnessLeveling
+    }
+
+    /// Volume Boost actually applied: with Leveling on, makeup plus boost stays within
+    /// `maxTotalGainDB`.
+    var effectiveBoostDB: Double {
+        guard loudnessLeveling else { return preampDB }
+        return max(0, min(preampDB, Self.maxTotalGainDB - Self.levelerMakeupDB))
+    }
 
     static let flat = EqualizerConfiguration(
         isEnabled: false,
@@ -117,7 +169,7 @@ struct EqualizerConfiguration: Codable, Equatable {
 }
 
 /// JSON codec helpers used by `Audiobook` backing fields.
-enum EqualizerConfigurationCodec {
+nonisolated enum EqualizerConfigurationCodec {
     static func encode(_ configuration: EqualizerConfiguration) -> String? {
         guard let data = try? JSONEncoder().encode(configuration) else { return nil }
         return String(data: data, encoding: .utf8)

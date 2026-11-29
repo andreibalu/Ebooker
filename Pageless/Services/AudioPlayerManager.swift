@@ -1135,6 +1135,27 @@ final class AudioPlayerManager: NSObject, ObservableObject {
         updateNowPlayingInfo()
     }
 
+    /// Makes the loaded book's current speed the default for new books.
+    func setPlaybackRateAsDefault() {
+        AudioDefaults.playbackRate = playbackRate
+    }
+
+    /// Writes the loaded book's current speed to every `Audiobook` row (archived and cloud-only
+    /// included), skipping rows that already hold it, with one save, and makes it the default for
+    /// new books. The speed comes from live state, so a drag whose save is pending can't
+    /// overwrite it. Returns the rows written.
+    @discardableResult
+    func applyPlaybackRateToAllBooks(modelContext: ModelContext) throws -> Int {
+        let rate = playbackRate
+        let books = try modelContext.fetch(FetchDescriptor<Audiobook>())
+        let written = AudioDefaults.write(rate: rate, to: books)
+        if modelContext.hasChanges {
+            try modelContext.save()
+        }
+        AudioDefaults.playbackRate = rate
+        return written
+    }
+
     /// Rebuilds the cached chapter list and updates Now Playing after a book's title or author changes.
     func refreshMetadataIfCurrent(_ audiobook: Audiobook) {
         guard currentAudiobook?.id == audiobook.id else { return }

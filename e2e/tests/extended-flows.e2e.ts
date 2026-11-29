@@ -7,6 +7,7 @@ import { setSystemAppearance } from '../support/simulator.js';
 const bundle = 'andreibaludev.Pageless';
 const args = ['-e2e-fixture', '-onboardingComplete', 'YES', '-startOnFreeBooks', 'NO', '-shelvesSource', 'librivox'];
 const reset = [...args, '-e2e-reset-fixture'];
+const screenHeightForSwipe = 874;
 
 test('EQ preset enabled state persists and reset returns flat', async ({ device, screen }) => {
   await device.openApp(bundle, { relaunch: true, launchArguments: reset });
@@ -18,6 +19,8 @@ test('EQ preset enabled state persists and reset returns flat', async ({ device,
   await expandEqualizerSheet();
   await tapVisibleCenter(screen.getByTestId('equalizer.enabled').getByRole('switch').last());
   await expect(screen.getByTestId('equalizer.enabled').getByRole('switch').last()).toBeChecked();
+  // Volume Boost and the Clarity switches now lead the sheet, so the presets may sit below the fold.
+  await screen.scrollUntilVisible(screen.getByRole('button', 'Voice Boost'));
   await screen.getByRole('button', 'Voice Boost').tap();
   await expect(screen.getByTestId('equalizer.preset.voiceBoost')).toBeSelected();
   await device.openApp(bundle, { relaunch: true, launchArguments: args });
@@ -50,6 +53,15 @@ test('equalizer band sliders ignore off-thumb vertical swipes and move when drag
   await screen.scrollUntilVisible(targetBand);
   for (const label of bandLabels) {
     await expect(screen.getByLabel(label)).toHaveValue('0 dB');
+  }
+
+  // The sheet now ends with the Reset and defaults cards, so the first scroll that shows the band can
+  // leave its track against the bottom edge, where a swipe starting 12 pt above it begins in the
+  // home-indicator zone. Scroll it clear of the edge first (from x=8, never on a thumb).
+  for (let attempt = 0; attempt < 3; attempt += 1) {
+    const current = await targetBand.boundingBox();
+    if (current && current.y + current.height < screenHeightForSwipe - 60) break;
+    await screen.swipe({ from: { x: 8, y: 640 }, to: { x: 8, y: 340 } });
   }
 
   const client = createAgentDeviceClient({ session: NATIVE_WORKER_SESSION });

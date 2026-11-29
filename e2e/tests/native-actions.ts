@@ -40,8 +40,9 @@ export async function expandEqualizerSheet(options: { allowVisibleControls?: boo
   if (grabber.value == null && options.allowVisibleControls) {
     const root = (snapshot.nodes.find((node) => node.type === 'Application') ?? snapshot.nodes[0])?.rect;
     const required = [
-      snapshot.nodes.find((node) => node.identifier === 'equalizer.enabled'),
-      snapshot.nodes.find((node) => node.identifier === 'equalizer.preset.voiceBoost'),
+      // The sheet opens with Volume Boost and the Clarity switches; the switch and presets sit below.
+      snapshot.nodes.find((node) => node.identifier === 'equalizer.boost'),
+      snapshot.nodes.find((node) => node.identifier === 'equalizer.mono'),
     ];
     if (root && required.every((node) => node?.rect && node.rect.width > 0 && node.rect.height > 0 &&
       node.rect.x >= root.x && node.rect.y >= root.y &&
@@ -156,4 +157,17 @@ export async function fillSearchWhenSettled(screen: Screen, placeholder: string,
     await delay(150);
   }
   await field.fill(text);
+}
+
+/**
+ * Drags a scroll view up until `target` is visible. `scrollUntilVisible` synthesizes a scroll that
+ * some sheets ignore (the Settings sheet at its first position, for one); a raw drag from the
+ * left edge moves them and never lands on a slider thumb.
+ */
+export async function dragUntilVisible(screen: Screen, target: Locator, attempts = 40, distance = 260): Promise<void> {
+  // A short drag: a long fling moves a tall accessibility-size row past the screen between two checks.
+  for (let drag = 0; drag < attempts && !(await target.isVisible()); drag += 1) {
+    await screen.swipe({ from: { x: 8, y: 640 }, to: { x: 8, y: 640 - distance } });
+  }
+  await expect(target).toBeVisible();
 }

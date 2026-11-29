@@ -23,7 +23,7 @@ dependencies are satisfied, or name a slice explicitly (e.g., `$ship-feature 03`
 | Status | Slice | Summary | Effort | Depends on | PR |
 | --- | --- | --- | --- | --- | --- |
 | [x] | [05 — Universal Welcome-Back & Frictionless AI Opt-In](slices/05-universal-welcome-back-and-ai-opt-in.md) | Non-AI Welcome-Back card for all listeners after 3+ days away (layered with AI recap when eligible) + fix 3-toggle AI opt-in wall | S–M | — | [#112](https://github.com/andreibalu/Ebooker/pull/112) |
-| [ ] | [06 — Equalizer Volume Boost Fix, Spoken-Word DSP & Global Defaults](slices/06-equalizer-dsp-and-audio-defaults.md) | Fix silent Volume Boost when EQ is off, drag-end persistence, Mono Downmix + Loudness Leveling in `EqualizerTap`, default Speed/EQ for new books | M | — | — |
+| [x] | [06 — Equalizer Volume Boost Fix, Spoken-Word DSP & Global Defaults](slices/06-equalizer-dsp-and-audio-defaults.md) | Fix silent Volume Boost when EQ is off, drag-end persistence, Mono Downmix + Loudness Leveling in `EqualizerTap`, default Speed/EQ for new books | M | — | [#113](https://github.com/andreibalu/Ebooker/pull/113) |
 
 ### Wave 3 — Library Scale, Frictionless Import & Content Sources
 

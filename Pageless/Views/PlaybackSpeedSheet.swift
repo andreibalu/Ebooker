@@ -3,6 +3,7 @@
 //  Pageless
 //
 
+import SwiftData
 import SwiftUI
 import UIKit
 
@@ -10,31 +11,30 @@ struct PlaybackSpeedSheet: View {
     @EnvironmentObject private var player: AudioPlayerManager
     @Environment(\.dismiss) private var dismiss
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.modelContext) private var modelContext
+    @Query private var audiobooks: [Audiobook]
+    @AppStorage(PlaybackSettingKey.defaultPlaybackRate.rawValue) private var defaultPlaybackRate = 1.0
 
     @State private var selectionHaptic = UISelectionFeedbackGenerator()
-    private let presets: [Double] = [0.8, 1.0, 1.25, 1.5, 1.75, 2.0, 2.5, 3.0]
+    /// The player's preset speeds; Settings → Default Speed offers the same list.
+    static let presets: [Double] = [0.8, 1.0, 1.25, 1.5, 1.75, 2.0, 2.5, 3.0]
+    private var presets: [Double] { Self.presets }
 
     var body: some View {
         NavigationStack {
-            ViewThatFits(in: .vertical) {
+            // Scrolls only when the content outgrows the detent (the medium detent with the
+            // defaults actions, or large text).
+            ScrollView {
                 VStack(spacing: 16) {
                     speedControlCard
                     presetsStrip
-                    Spacer(minLength: 0)
+                    defaultsActionsIfLoaded
                 }
                 .padding(.horizontal, 20)
                 .padding(.vertical, 16)
-
-                ScrollView {
-                    VStack(spacing: 16) {
-                        speedControlCard
-                        presetsStrip
-                    }
-                    .padding(.horizontal, 20)
-                    .padding(.vertical, 16)
-                }
-                .scrollContentBackground(.hidden)
             }
+            .scrollBounceBehavior(.basedOnSize)
+            .scrollContentBackground(.hidden)
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
             .background(Color.cream.ignoresSafeArea())
             .navigationTitle("Playback Speed")
@@ -197,6 +197,25 @@ struct PlaybackSpeedSheet: View {
             }
         }
         .dynamicTypeSize(...DynamicTypeSize.accessibility1)
+    }
+
+    // MARK: - Defaults
+
+    @ViewBuilder
+    private var defaultsActionsIfLoaded: some View {
+        if player.currentAudiobook != nil {
+            let speed = PlayerQuickActionDisplay.playbackRateSymbolTitle(for: player.playbackRate)
+            let count = audiobooks.filter(\.isInActiveLibrary).count
+            AudioDefaultsActions(
+                identifierPrefix: "speed",
+                valueKey: String(format: "%.2f", player.playbackRate),
+                isDefault: abs(defaultPlaybackRate - player.playbackRate) < 0.005,
+                applyTitle: "Play All Books at \(speed)?",
+                applyMessage: "Every book in your library (\(AudioDefaultsActions.bookCountText(count))) plays at \(speed). New books start at \(speed) too.",
+                setAsDefault: { player.setPlaybackRateAsDefault() },
+                applyToAll: { try player.applyPlaybackRateToAllBooks(modelContext: modelContext) }
+            )
+        }
     }
 
     // MARK: - Helpers

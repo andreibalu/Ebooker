@@ -2,150 +2,126 @@
 //  EqualizerTap.swift
 //  Pageless
 //
-//  C-level MTAudioProcessingTap implementing 5-band peaking EQ + preamp with a soft tanh limiter.
-//  Callbacks run on a realtime audio thread. TapState is heap-allocated and its pointer is shared
-//  across every AVPlayerItem mix; main-thread updates protect coefficients with an `os_unfair_lock`.
+//  C-level MTAudioProcessingTap that runs `EqualizerDSP` on the realtime audio thread.
+//
+//  Two kinds of raw memory:
+//  - One shared parameter block (`EqualizerTapShared`), owned by `EqualizerTapContext`. The main
+//    thread writes it under an `os_unfair_lock` and bumps a generation; the audio thread only ever
+//    `trylock`s it and keeps its previous snapshot when the lock is busy, so it never blocks.
+//  - Per-tap DSP state (`EqualizerDSPState`), allocated in `tapInit` and freed in `tapFinalize`, so
+//    one item's `prepare` can't rewrite delays another item's tap is rendering.
 //
 
 import AVFoundation
 import Darwin
 import Foundation
 import MediaToolbox
+import os
 
-// MARK: - Filter math
+// MARK: - Shared parameters
 
-private let bandCount = EqualizerBand.allCases.count
-private let maxChannels = 8
-
-private struct BiquadCoefficients {
-    var b0: Float
-    var b1: Float
-    var b2: Float
-    var a1: Float
-    var a2: Float
-
-    static let identity = BiquadCoefficients(b0: 1, b1: 0, b2: 0, a1: 0, a2: 0)
+nonisolated struct EqualizerTapShared {
+    /// Separately allocated so its address never moves.
+    var lock: UnsafeMutablePointer<os_unfair_lock>
+    var parameters: EqualizerTapParameters
+    /// Leveler hand-off between taps (see `EqualizerLevelerSeed`). Audio thread only.
+    var levelerSeed: UnsafeMutablePointer<EqualizerLevelerSeed>
 }
 
-private struct BiquadDelay {
-    var x1: Float = 0
-    var x2: Float = 0
-    var y1: Float = 0
-    var y2: Float = 0
-}
-
-/// RBJ cookbook peaking EQ coefficients, normalized by a0. Q = 1.0 gives a ~1-octave bell.
-private func makePeakingCoefficients(
-    frequencyHz: Double,
-    gainDB: Double,
-    q: Double,
-    sampleRate: Double
-) -> BiquadCoefficients {
-    guard sampleRate > 0, frequencyHz > 0, frequencyHz < sampleRate * 0.5 else {
-        return .identity
-    }
-    let w0 = 2.0 * .pi * frequencyHz / sampleRate
-    let cosW0 = cos(w0)
-    let sinW0 = sin(w0)
-    let alpha = sinW0 / (2.0 * q)
-    let A = pow(10.0, gainDB / 40.0)
-
-    let b0 = 1 + alpha * A
-    let b1 = -2 * cosW0
-    let b2 = 1 - alpha * A
-    let a0 = 1 + alpha / A
-    let a1 = -2 * cosW0
-    let a2 = 1 - alpha / A
-
-    return BiquadCoefficients(
-        b0: Float(b0 / a0),
-        b1: Float(b1 / a0),
-        b2: Float(b2 / a0),
-        a1: Float(a1 / a0),
-        a2: Float(a2 / a0)
-    )
-}
-
-// MARK: - Shared state
-
-/// Heap-allocated block shared between main thread (writers) and the audio thread (reader).
-/// Coefficients are small and written atomically under `lock`; delay state is audio-thread-only.
-final class TapState: @unchecked Sendable {
-    var lock = os_unfair_lock()
-
-    // Writer-controlled (main thread under lock).
-    var enabled: Bool = false
-    var preampLinear: Float = 1.0
-    fileprivate var coefficients: [BiquadCoefficients] = Array(repeating: .identity, count: bandCount)
-
-    // Reader-controlled (audio thread, no lock needed — single-producer single-consumer).
-    var sampleRate: Double = 44_100
-    var channelCount: Int = 2
-    fileprivate var delays: [[BiquadDelay]] = Array(
-        repeating: Array(repeating: BiquadDelay(), count: bandCount),
-        count: 2
-    )
-
-    // Pending coefficients for when sample rate changes in `prepare`.
-    var pendingGainsDB: [Double] = Array(repeating: 0, count: bandCount)
-}
-
-/// Allocates/deallocates a `TapState` and publishes updates to it. The class itself carries no
-/// actor isolation — `update` is called from the main thread by `AudioEqualizerService`, while
-/// the audio thread reads the same storage through the tap's C callbacks.
+/// Owns the shared parameter block and publishes updates to it. `update(with:)` is called from
+/// the main thread by `AudioEqualizerService`; the audio thread reads the block through the tap's
+/// C callbacks.
+///
+/// Invariant: `release()` frees the shared block in the service's `deinit`, while taps may still
+/// point at it. That is safe only because `AudioEqualizerService` lives as long as the app.
 final class EqualizerTapContext: @unchecked Sendable {
-    fileprivate let pointer: UnsafeMutablePointer<TapState>
+    fileprivate let shared: UnsafeMutablePointer<EqualizerTapShared>
+    private var generation: UInt64 = 0
 
     init() {
-        let heap = UnsafeMutablePointer<TapState>.allocate(capacity: 1)
-        heap.initialize(to: TapState())
-        self.pointer = heap
+        let lock = UnsafeMutablePointer<os_unfair_lock>.allocate(capacity: 1)
+        lock.initialize(to: os_unfair_lock())
+        let seed = UnsafeMutablePointer<EqualizerLevelerSeed>.allocate(capacity: 1)
+        seed.initialize(to: EqualizerLevelerSeed())
+        shared = UnsafeMutablePointer<EqualizerTapShared>.allocate(capacity: 1)
+        shared.initialize(to: EqualizerTapShared(lock: lock, parameters: .passthrough, levelerSeed: seed))
     }
 
     func release() {
-        pointer.deinitialize(count: 1)
-        pointer.deallocate()
+        let block = shared.pointee
+        block.lock.deinitialize(count: 1)
+        block.lock.deallocate()
+        block.levelerSeed.deinitialize(count: 1)
+        block.levelerSeed.deallocate()
+        shared.deinitialize(count: 1)
+        shared.deallocate()
     }
 
-    /// Recompute coefficients from the given configuration and publish under lock.
+    /// Publishes the configuration to every tap. Everything is computed before taking the lock;
+    /// each tap recomputes its own coefficients for its sample rate when it sees the new generation.
     func update(with config: EqualizerConfiguration) {
-        let enabled = config.isEnabled
-        let preamp = Float(pow(10.0, config.preampDB / 20.0))
-        let gains = config.bandGainsDB
-
-        os_unfair_lock_lock(&pointer.pointee.lock)
-        let sampleRate = pointer.pointee.sampleRate
-        var newCoeffs: [BiquadCoefficients] = []
-        newCoeffs.reserveCapacity(bandCount)
-        for (index, band) in EqualizerBand.allCases.enumerated() {
-            let gain = index < gains.count ? gains[index] : 0
-            newCoeffs.append(
-                makePeakingCoefficients(
-                    frequencyHz: band.frequencyHz,
-                    gainDB: gain,
-                    q: 1.0,
-                    sampleRate: sampleRate
-                )
-            )
-        }
-        pointer.pointee.enabled = enabled
-        pointer.pointee.preampLinear = preamp
-        pointer.pointee.coefficients = newCoeffs
-        pointer.pointee.pendingGainsDB = gains
-        os_unfair_lock_unlock(&pointer.pointee.lock)
+        generation &+= 1
+        let parameters = EqualizerTapParameters(configuration: config, generation: generation)
+        let lock = shared.pointee.lock
+        os_unfair_lock_lock(lock)
+        shared.pointee.parameters = parameters
+        os_unfair_lock_unlock(lock)
     }
 }
+
+// MARK: - Per-tap storage
+
+/// What `tapStorage` points at.
+nonisolated private struct EqualizerTapStorage {
+    var dsp: UnsafeMutablePointer<EqualizerDSPState>
+    var shared: UnsafeMutablePointer<EqualizerTapShared>
+    #if DEBUG
+    var rate: EqualizerTapRateLog?
+    #endif
+}
+
+#if DEBUG
+/// DEBUG-only, behind `-dsp-log-rate`: logs frames rendered per wall-clock second, to tell whether
+/// the `PreEffects` tap sees source time (2× speed → ~2× the sample rate) or output time.
+nonisolated private struct EqualizerTapRateLog {
+    var sampleRate: Double = 0
+    var frames: Int = 0
+    var startTicks: UInt64 = 0
+
+    static let isOn = ProcessInfo.processInfo.arguments.contains("-dsp-log-rate")
+    static let logger = Logger(subsystem: "andreibaludev.Pageless", category: "EqualizerTap")
+    static let ticksPerSecond: Double = {
+        var info = mach_timebase_info_data_t()
+        mach_timebase_info(&info)
+        return 1e9 * Double(info.denom) / Double(info.numer)
+    }()
+
+    mutating func record(frames count: Int) {
+        let now = mach_absolute_time()
+        if startTicks == 0 { startTicks = now }
+        frames += count
+        let seconds = Double(now - startTicks) / Self.ticksPerSecond
+        guard seconds >= 2 else { return }
+        let perSecond = Double(frames) / seconds
+        let ratio = sampleRate > 0 ? perSecond / sampleRate : 0
+        let rate = sampleRate
+        Self.logger.debug("dsp-rate frames/s=\(perSecond, format: .fixed(precision: 0)) sampleRate=\(rate, format: .fixed(precision: 0)) ratio=\(ratio, format: .fixed(precision: 2))")
+        frames = 0
+        startTicks = now
+    }
+}
+#endif
 
 // MARK: - Tap factory
 
 enum EqualizerTap {
-    /// Creates a retained MTAudioProcessingTap wired to this context's shared state.
+    /// Creates a retained MTAudioProcessingTap wired to this context's shared parameters.
     /// The returned tap is owned by the caller (assign to `audioTapProcessor` — AVFoundation will
     /// release it when the mix is destroyed).
     static func make(context: EqualizerTapContext) -> MTAudioProcessingTap? {
         var callbacks = MTAudioProcessingTapCallbacks(
             version: kMTAudioProcessingTapCallbacksVersion_0,
-            clientInfo: UnsafeMutableRawPointer(context.pointer),
+            clientInfo: UnsafeMutableRawPointer(context.shared),
             init: tapInit,
             finalize: tapFinalize,
             prepare: tapPrepare,
@@ -167,60 +143,61 @@ enum EqualizerTap {
 
 // MARK: - C callbacks
 
-private func tapInit(
+nonisolated private func tapInit(
     tap: MTAudioProcessingTap,
     clientInfo: UnsafeMutableRawPointer?,
     tapStorageOut: UnsafeMutablePointer<UnsafeMutableRawPointer?>
 ) {
-    tapStorageOut.pointee = clientInfo
+    guard let clientInfo else {
+        tapStorageOut.pointee = nil
+        return
+    }
+    let shared = clientInfo.assumingMemoryBound(to: EqualizerTapShared.self)
+    let storage = UnsafeMutablePointer<EqualizerTapStorage>.allocate(capacity: 1)
+    var value = EqualizerTapStorage(
+        dsp: EqualizerDSP.makeState(levelerSeed: shared.pointee.levelerSeed),
+        shared: shared
+    )
+    #if DEBUG
+    value.rate = EqualizerTapRateLog.isOn ? EqualizerTapRateLog() : nil
+    #endif
+    storage.initialize(to: value)
+    tapStorageOut.pointee = UnsafeMutableRawPointer(storage)
 }
 
-private func tapFinalize(tap: MTAudioProcessingTap) {
-    // TapState is owned by EqualizerTapContext and outlives the tap. Nothing to free here.
+nonisolated private func tapFinalize(tap: MTAudioProcessingTap) {
+    let raw = MTAudioProcessingTapGetStorage(tap)
+    let storage = raw.assumingMemoryBound(to: EqualizerTapStorage.self)
+    EqualizerDSP.destroyState(storage.pointee.dsp)
+    storage.deinitialize(count: 1)
+    storage.deallocate()
 }
 
-private func tapPrepare(
+nonisolated private func tapPrepare(
     tap: MTAudioProcessingTap,
     maxFrames: CMItemCount,
     processingFormat: UnsafePointer<AudioStreamBasicDescription>
 ) {
-    let statePtr = MTAudioProcessingTapGetStorage(tap).assumingMemoryBound(to: TapState.self)
-    let format = processingFormat.pointee
-    let channels = max(1, Int(min(format.mChannelsPerFrame, UInt32(maxChannels))))
-    let sampleRate = format.mSampleRate > 0 ? format.mSampleRate : 44_100
-    let delays = Array(
-        repeating: Array(repeating: BiquadDelay(), count: bandCount),
-        count: channels
-    )
+    let storage = MTAudioProcessingTapGetStorage(tap).assumingMemoryBound(to: EqualizerTapStorage.self)
+    let shared = storage.pointee.shared
+    // Not realtime: a blocking lock is fine here.
+    os_unfair_lock_lock(shared.pointee.lock)
+    let parameters = shared.pointee.parameters
+    os_unfair_lock_unlock(shared.pointee.lock)
 
-    // Recompute coefficients for the new sample rate using the most-recent pending gains.
-    os_unfair_lock_lock(&statePtr.pointee.lock)
-    statePtr.pointee.sampleRate = sampleRate
-    statePtr.pointee.channelCount = channels
-    statePtr.pointee.delays = delays
-    let gains = statePtr.pointee.pendingGainsDB
-    var newCoeffs: [BiquadCoefficients] = []
-    newCoeffs.reserveCapacity(bandCount)
-    for (index, band) in EqualizerBand.allCases.enumerated() {
-        let gain = index < gains.count ? gains[index] : 0
-        newCoeffs.append(
-            makePeakingCoefficients(
-                frequencyHz: band.frequencyHz,
-                gainDB: gain,
-                q: 1.0,
-                sampleRate: sampleRate
-            )
-        )
-    }
-    statePtr.pointee.coefficients = newCoeffs
-    os_unfair_lock_unlock(&statePtr.pointee.lock)
+    let sampleRate = processingFormat.pointee.mSampleRate
+    EqualizerDSP.setParameters(storage.pointee.dsp, parameters)
+    EqualizerDSP.prepare(storage.pointee.dsp, sampleRate: sampleRate)
+    #if DEBUG
+    storage.pointee.rate?.sampleRate = sampleRate
+    #endif
 }
 
-private func tapUnprepare(tap: MTAudioProcessingTap) {
-    // No realtime resources to free; delay state is reset on next prepare.
+nonisolated private func tapUnprepare(tap: MTAudioProcessingTap) {
+    // Nothing to release; the next prepare resets the DSP state.
 }
 
-private func tapProcess(
+nonisolated private func tapProcess(
     tap: MTAudioProcessingTap,
     numberFrames: CMItemCount,
     flags: MTAudioProcessingTapFlags,
@@ -240,101 +217,23 @@ private func tapProcess(
     numberFramesOut.pointee = framesProvided
     guard status == noErr else { return }
 
-    let statePtr = MTAudioProcessingTapGetStorage(tap).assumingMemoryBound(to: TapState.self)
+    let storage = MTAudioProcessingTapGetStorage(tap).assumingMemoryBound(to: EqualizerTapStorage.self)
+    let shared = storage.pointee.shared
+    let dsp = storage.pointee.dsp
 
-    // Snapshot writer-controlled values under lock (tiny copy).
-    os_unfair_lock_lock(&statePtr.pointee.lock)
-    let enabled = statePtr.pointee.enabled
-    let preamp = statePtr.pointee.preampLinear
-    let coeffs = statePtr.pointee.coefficients
-    os_unfair_lock_unlock(&statePtr.pointee.lock)
-
-    guard enabled else { return }
-
-    let bufferList = UnsafeMutableAudioBufferListPointer(bufferListInOut)
-    let channelCount = statePtr.pointee.channelCount
-    let frames = Int(framesProvided)
-
-    // Typical AVPlayer tap format: non-interleaved Float32, one AudioBuffer per channel.
-    for (bufferIndex, buffer) in bufferList.enumerated() {
-        guard bufferIndex < channelCount else { break }
-        guard let raw = buffer.mData else { continue }
-        let samplesPerBuffer = Int(buffer.mDataByteSize) / MemoryLayout<Float>.size
-        let buffered = buffer.mNumberChannels > 1
-            ? samplesPerBuffer / Int(buffer.mNumberChannels)
-            : samplesPerBuffer
-        let frameCount = min(frames, buffered)
-        let samples = raw.assumingMemoryBound(to: Float.self)
-
-        let interleavedChannels = Int(buffer.mNumberChannels)
-        if interleavedChannels <= 1 {
-            processChannel(
-                samples: samples,
-                frameCount: frameCount,
-                stride: 1,
-                preamp: preamp,
-                coeffs: coeffs,
-                delaysPtr: &statePtr.pointee.delays[bufferIndex]
-            )
-        } else {
-            // Interleaved within a single buffer — process each interleaved channel separately.
-            for channelOffset in 0..<interleavedChannels {
-                let delayIndex = min(channelOffset, statePtr.pointee.delays.count - 1)
-                processChannel(
-                    samples: samples.advanced(by: channelOffset),
-                    frameCount: frameCount,
-                    stride: interleavedChannels,
-                    preamp: preamp,
-                    coeffs: coeffs,
-                    delaysPtr: &statePtr.pointee.delays[delayIndex]
-                )
-            }
-        }
+    // Never block the audio thread: on contention keep the previous snapshot.
+    let lock = shared.pointee.lock
+    if os_unfair_lock_trylock(lock) {
+        let parameters = shared.pointee.parameters
+        os_unfair_lock_unlock(lock)
+        EqualizerDSP.setParameters(dsp, parameters)
     }
-}
 
-@inline(__always)
-private func processChannel(
-    samples: UnsafeMutablePointer<Float>,
-    frameCount: Int,
-    stride: Int,
-    preamp: Float,
-    coeffs: [BiquadCoefficients],
-    delaysPtr: UnsafeMutablePointer<[BiquadDelay]>
-) {
-    var delays = delaysPtr.pointee
-    for i in 0..<frameCount {
-        let idx = i * stride
-        var sample = samples[idx] * preamp
+    EqualizerDSP.process(dsp, bufferList: bufferListInOut, frameCount: Int(framesProvided))
 
-        for band in 0..<bandCount {
-            let c = coeffs[band]
-            var d = delays[band]
-            let x = sample
-            let y = c.b0 * x + c.b1 * d.x1 + c.b2 * d.x2 - c.a1 * d.y1 - c.a2 * d.y2
-            d.x2 = d.x1
-            d.x1 = x
-            d.y2 = d.y1
-            d.y1 = y
-            delays[band] = d
-            sample = y
-        }
-
-        // Soft limiter: tanh-like curve using a cheap polynomial approximation. Prevents the
-        // preamp from driving the output past ±1.0 and causing speaker-damaging clipping.
-        samples[idx] = softLimit(sample)
+    #if DEBUG
+    if storage.pointee.rate != nil {
+        storage.pointee.rate?.record(frames: Int(framesProvided))
     }
-    delaysPtr.pointee = delays
-}
-
-@inline(__always)
-private func softLimit(_ x: Float) -> Float {
-    // Linear pass-through below a soft knee at ±0.9; rational curve above to gently saturate at ±1.
-    // Protects speakers when the preamp + EQ peaks drive samples past nominal range.
-    let absX = x < 0 ? -x : x
-    if absX < 0.9 { return x }
-    let sign: Float = x < 0 ? -1 : 1
-    let over = absX - 0.9
-    let squeezed = 0.1 * over / (0.1 + over)  // asymptotes to 0.1 as `over` grows
-    return sign * (0.9 + squeezed)
+    #endif
 }

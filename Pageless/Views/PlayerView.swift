@@ -738,12 +738,14 @@ struct PlayerView: View {
                 compactQuickActionSegment(
                     icon: "slider.horizontal.3",
                     text: "EQ",
-                    filled: equalizer.isEnabled,
+                    // Filled whenever the tap processes audio: bands, Boost, Mono or Leveling.
+                    filled: equalizer.isProcessing,
                     expands: true
                 )
             }
             .buttonStyle(TactileScaleButtonStyle())
             .disabled(player.currentAudiobook == nil)
+            .accessibilityValue(equalizer.isProcessing ? "On" : "Off")
             .accessibilityIdentifier("player.equalizer")
             .frame(width: 74)
 

@@ -59,6 +59,7 @@ enum AudiobookshelfLibraryService {
             absItemID: item.id,
             isDownloaded: false
         )
+        AudioDefaults.apply(to: audiobook)
         modelContext.insert(audiobook)
 
         let titles = trackTitles(tracks: tracks, chapters: item.media.chapters ?? [])

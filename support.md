@@ -61,6 +61,22 @@ Open the player and tap **Chapters** to jump to a chapter. The previous and next
 
 Open the player's speed menu to pick a preset from **0.8× to 3×**, or choose **Fine-Tune Speed…** to dial any speed from **0.5× to 3×** in **0.05×** steps. Remaining-time readouts in the player and on the book's detail page adjust automatically for the book's speed. To edit a book's title and author, mark a book as finished, or reset its progress (while keeping your saved moments), long-press the book in your library or tap the **⋯** button on its detail screen.
 
+### How do Volume Boost, Mono Audio and Loudness Leveling work?
+
+Tap **EQ** in the player. Three controls work whether or not the **Equalizer** switch is on:
+
+- **Volume Boost** raises a quiet recording by up to 12 dB, past what the volume buttons give you. A very high boost can distort quiet passages, and the sheet warns you.
+- **Mono Audio** plays the left and right channels as one. It helps if you listen with a single earbud, or if an older stereo recording puts the narrator in one ear.
+- **Loudness Leveling** gently lifts quiet passages and holds loud ones back, so you reach for the volume buttons less. It works on speech and stays quiet during pauses. When it is on, it shares one loudness limit with Volume Boost, so a high boost may sound smaller than its number.
+
+The **Equalizer** switch controls only the presets and the five-band **Manual EQ** underneath. **Reset to Flat** clears the bands, the preset and the boost, and leaves Mono Audio, Loudness Leveling and the switch as you set them. These settings belong to each book and sync with it if you use iCloud Sync. They apply to downloaded and streamed books alike, Audiobookshelf included.
+
+### Can I set a default speed and equalizer for new books?
+
+Yes. In the speed sheet (**Fine-Tune Speed…**) and in the equalizer sheet, tap **Set as Default** to make this book's speed, or its whole equalizer setup (Volume Boost, Mono Audio and Loudness Leveling included), what every book you add from then on starts with. You can also pick **Default Speed** in **Settings → Playback**, and **Reset Audio Defaults** there returns both to 1× and a flat equalizer. Books already in your library, and books restored from iCloud, keep their own settings.
+
+**Apply to All Books** changes every book you have, including archived ones, to this book's speed or equalizer setup, and makes it the default too. It asks first and says how many books are in your library; archived books change too. If you use Unpaged on two iPhones, a book that is playing on the other iPhone can write its own speed back, so apply it again there if a book looks unchanged. Defaults stay on the iPhone where you set them.
+
 ### Can I save a moment hands-free with Siri or the Action Button?
 
 Yes. Unpaged includes a **Save Moment** App Shortcut in the Shortcuts app. You can say *"Save a moment in Unpaged"* to Siri, or assign it to your iPhone's **Action Button** or **Back Tap** to bookmark your current position without opening the app. It uses your **Save Moment Offset** setting and can also accept an optional note from a Shortcut.

@@ -41,6 +41,7 @@ enum StreamingLibraryService {
             catalogId: book.id,
             isDownloaded: false
         )
+        AudioDefaults.apply(to: audiobook)
 
         modelContext.insert(audiobook)
 

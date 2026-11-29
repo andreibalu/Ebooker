@@ -324,6 +324,7 @@ final class FreeBookDownloadService: FreeBookDownloading {
             isFreeBook: true,
             catalogId: catalogEntry.id
         )
+        AudioDefaults.apply(to: audiobook)
         modelContext.insert(audiobook)
 
         for track in catalogEntry.tracks {
