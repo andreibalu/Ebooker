@@ -130,3 +130,9 @@ user's private CloudKit database).
 - **UI** (`Pageless/Views/`, `Pageless/Utilities/`): search sheet, filter bar, list picker,
   edit alerts, detail rows.
 - **E2E & Docs** (`e2e/`, `Pageless/App/E2EFixtures.swift`, `docs/ios/`, `support.md`).
+
+## Run log
+
+- 2026-11-29: Neon `high` decision review skipped: Antigravity quota reached (resets in about
+  98 hours). A second Opus 5.5 `high` review on the other Claude account took its place. Later
+  Neon roles in this slice go to Claude until the quota resets.
