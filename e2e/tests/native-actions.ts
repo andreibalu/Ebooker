@@ -171,3 +171,29 @@ export async function dragUntilVisible(screen: Screen, target: Locator, attempts
   }
   await expect(target).toBeVisible();
 }
+
+/**
+ * Opens the library search sheet from the header and picks a scope. The sheet remembers its last
+ * scope (`librarySearchScope`), so a launch without a reset can open on either: always tap the one
+ * wanted. Fill the field with `fillSearchWhenSettled` afterwards, which waits for the search bar to
+ * stop moving. The Moments scope's field prompt is "Search saved moments", the Books scope's
+ * "Search books".
+ */
+export async function openLibrarySearch(screen: Screen, scope: 'books' | 'moments' = 'books'): Promise<void> {
+  await screen.getByTestId('librarySearchButton').tap();
+  const segment = screen.getByTestId(`librarySearch.scope.${scope}`);
+  await expect(segment).toBeVisible();
+  await segment.tap();
+  await expect(screen.getByPlaceholder(scope === 'books' ? 'Search books' : 'Search saved moments')).toBeVisible();
+}
+
+export type LibraryFilterChip = 'status' | 'availability' | 'source' | 'list' | 'sort';
+
+/**
+ * Taps a Library filter chip, then one entry of the menu it opens. A chip that holds a value carries
+ * the same words as an entry, so the open menu's entry is the last match.
+ */
+export async function chooseFilter(screen: Screen, chip: LibraryFilterChip, item: string): Promise<void> {
+  await screen.getByTestId(`libraryFilters.${chip}`).tap();
+  await screen.getByRole('button', item).last().tap();
+}

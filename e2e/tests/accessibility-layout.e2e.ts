@@ -1,6 +1,6 @@
 import { execFileSync } from 'node:child_process';
 import { expect, type Screen } from 'e2e';
-import { test, tapVisibleCenter, expandEqualizerSheet, dragUntilVisible } from './native-actions.js';
+import { test, tapVisibleCenter, expandEqualizerSheet, dragUntilVisible, chooseFilter, fillSearchWhenSettled } from './native-actions.js';
 import { bundle, terminate, udid } from '../support/simulator.js';
 
 // Reported configuration: accessibility-XXXL text + Button Shapes + Bold Text. Before the fix the
@@ -68,7 +68,17 @@ test('large text with Button Shapes and Bold Text keeps the header, tabs and She
   }
 
   // Each header button is tappable and opens its screen.
-  await screen.getByTestId('momentSearchButton').tap();
+  await screen.getByTestId('librarySearchButton').tap();
+  // The Books | Moments picker stays one row inside the screen, then Moments opens its own list.
+  const scope = screen.getByTestId('librarySearch.scope.moments');
+  await expect(scope).toBeVisible();
+  const scopeBox = await scope.boundingBox();
+  if (!scopeBox) throw new Error('Search scope picker has no bounds');
+  expect(scopeBox.x).toBeGreaterThanOrEqual(0);
+  expect(scopeBox.x + scopeBox.width).toBeLessThanOrEqual(screenWidth);
+  expect(scopeBox.height).toBeLessThan(120);
+  await app.screenshot('a11y-layout-library-search');
+  await scope.tap();
   await expect(screen.getByTestId('momentSearch.recent')).toBeVisible();
   await app.screenshot('a11y-layout-moment-search');
   // The search field takes focus on appear, so the first tap can land while the keyboard animates.
@@ -394,3 +404,105 @@ test('large text with Button Shapes and Bold Text keeps Settings Default Speed r
   await expectInsideScreen(screen, 'settings.defaultSpeed');
   await app.screenshot('a11y-layout-settings-default-speed');
 });
+
+// Slice 07: the Library tab gains a filter bar under the tab picker, and the search sheet a
+// Books | Moments picker and book rows. The suite otherwise runs at 402 pt, so the same checks
+// also run at the 320 pt of an iPhone SE or Display Zoom (`-e2e-root-width`, DEBUG), where the
+// header drops its title and every control must still fit.
+const libraryMix = ['-e2e-fixture', '-e2e-reset-fixture', '-e2e-library-mix', '-onboardingComplete', 'YES', '-startOnFreeBooks', 'NO'];
+
+async function box(screen: Screen, id: string): Promise<Frame> {
+  const control = screen.getByTestId(id);
+  await expect(control).toBeVisible();
+  const frame = await control.boundingBox();
+  if (!frame) throw new Error(`${id} has no bounds`);
+  return frame;
+}
+
+/**
+ * Walks the filter chips left to right. The bar scrolls horizontally, so each chip may need a drag
+ * to come into view, and none may be squeezed to a sliver, taller than a chip should be, or wider
+ * than the window it lives in.
+ */
+async function expectFilterBarUsable(screen: Screen, window: Frame): Promise<void> {
+  const status = await box(screen, 'libraryFilters.status');
+  const barY = status.y + status.height / 2;
+  for (const chip of ['status', 'availability', 'source', 'list', 'sort']) {
+    const target = screen.getByTestId(`libraryFilters.${chip}`);
+    for (let drag = 0; drag < 8 && !(await target.isVisible()); drag += 1) {
+      await screen.swipe({ from: { x: window.x + window.width - 20, y: barY }, to: { x: window.x + 40, y: barY } });
+    }
+    const frame = await box(screen, `libraryFilters.${chip}`);
+    expect(frame.width, `${chip} chip squeezed to a sliver`).toBeGreaterThan(40);
+    expect(frame.height, `${chip} chip taller than a chip`).toBeLessThan(110);
+    expect(frame.x, `${chip} chip starts outside the window`).toBeGreaterThanOrEqual(window.x - 1);
+    expect(frame.x + frame.width, `${chip} chip ends outside the window`).toBeLessThanOrEqual(window.x + window.width + 1);
+  }
+}
+
+for (const [label, rootWidth, large] of [
+  ['402 pt, accessibility-XXXL text, Button Shapes and Bold Text', screenWidth, true],
+  ['320 pt, default text', 320, false],
+  ['320 pt, accessibility-XXXL text, Button Shapes and Bold Text', 320, true],
+] as const) {
+  test(`the library filter bar, empty state and search sheet fit at ${label}`, { timeout: 300_000 }, async ({ device, screen, app }) => {
+    setAccessibility(large);
+    const narrow = rootWidth < screenWidth ? ['-e2e-root-width', String(rootWidth)] : [];
+    await device.openApp(bundle, { relaunch: true, launchArguments: [...libraryMix, ...narrow] });
+    const inset = (screenWidth - rootWidth) / 2;
+    const window: Frame = { x: inset, y: 0, width: rootWidth, height: screenHeight };
+    const slug = `${rootWidth}-${large ? 'large' : 'default'}`;
+
+    // The header: every button inside the window and clear of its neighbours. The title may give
+    // way (ViewThatFits), but never wrap a letter per line.
+    const buttons: Frame[] = [];
+    for (const id of ['librarySearchButton', 'plusButton', 'settingsButton', 'importButton']) {
+      const frame = await box(screen, id);
+      expect(frame.x, `${id} starts outside the window`).toBeGreaterThanOrEqual(window.x - 1);
+      expect(frame.x + frame.width, `${id} ends outside the window`).toBeLessThanOrEqual(window.x + window.width + 1);
+      expect(frame.width, `${id} squeezed`).toBeGreaterThan(24);
+      for (const other of buttons) expect(intersects(frame, other), `${id} overlaps another header button`).toBe(false);
+      buttons.push(frame);
+    }
+    const title = screen.getByText('My Library', { exact: true }).first();
+    if (await title.isVisible()) {
+      const titleBox = await title.boundingBox();
+      if (!titleBox) throw new Error('My Library title has no bounds');
+      expect(titleBox.width).toBeGreaterThan(titleBox.height);
+      expect(titleBox.height).toBeLessThan(60);
+    }
+    await app.screenshot(`library-filter-header-${slug}`);
+
+    // The filter bar, on the Library tab only.
+    await screen.getByTestId('libraryTab').tap();
+    await expectFilterBarUsable(screen, window);
+    await app.screenshot(`library-filter-bar-${slug}`);
+
+    // The empty state's one-tap way out stays inside the window.
+    await chooseFilter(screen, 'status', 'Finished');
+    await chooseFilter(screen, 'availability', 'Streaming');
+    await expect(screen.getByText('No Matching Books').first()).toBeVisible();
+    const clear = await box(screen, 'libraryFilters.clear');
+    expect(clear.x).toBeGreaterThanOrEqual(window.x - 1);
+    expect(clear.x + clear.width).toBeLessThanOrEqual(window.x + window.width + 1);
+    expect(clear.width).toBeGreaterThan(80);
+    await app.screenshot(`library-filter-empty-${slug}`);
+    await screen.getByTestId('libraryFilters.clear').tap();
+    await expect(screen.getByText('No Matching Books')).toBeHidden();
+
+    // Search: the sheet is a system sheet and keeps the real width, so only its rows are measured.
+    await screen.getByTestId('librarySearchButton').tap();
+    await expect(screen.getByTestId('librarySearch.scope.books')).toBeVisible();
+    await fillSearchWhenSettled(screen, 'Search books', 'chronicles');
+    const row = await box(screen, 'librarySearch.row.E2E Harbour One');
+    expect(row.x).toBeGreaterThanOrEqual(0);
+    expect(row.x + row.width).toBeLessThanOrEqual(screenWidth);
+    expect(row.width).toBeGreaterThan(200);
+    // The title is not squeezed to a letter per line beside the cover and the Play button.
+    await expectReadable(screen, 'E2E Harbour One');
+    const play = await box(screen, 'librarySearch.play.E2E Harbour One');
+    expect(play.x + play.width).toBeLessThanOrEqual(screenWidth);
+    expect(play.width).toBeGreaterThan(24);
+    await app.screenshot(`library-search-rows-${slug}`);
+  });
+}

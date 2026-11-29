@@ -145,9 +145,9 @@ test('editing title and author, marking finished, and resetting progress preserv
   await screen.getByTestId('book.card.E2E-Listening-Book').tap();
   await screen.getByTestId('book.actions').tap();
   await screen.getByRole('button', 'Edit Details').tap();
-  await screen.getByPlaceholder('Book title').fill('E2E Edited Title');
-  await screen.getByPlaceholder('Author').fill('E2E Edited Author');
-  await tapVisibleCenter(screen.getByRole('button', 'Save').last());
+  await screen.getByTestId('editDetails.title').fill('E2E Edited Title');
+  await screen.getByTestId('editDetails.author').fill('E2E Edited Author');
+  await tapVisibleCenter(screen.getByTestId('editDetails.save'));
   await expect(screen.getByText('E2E Edited Title').first()).toBeVisible();
   await expect(screen.getByText('E2E Edited Author').first()).toBeVisible();
 
