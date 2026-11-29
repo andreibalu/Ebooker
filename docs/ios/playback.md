@@ -143,7 +143,7 @@ Code: `Services/EqualizerTap.swift` for the C callbacks and `EqualizerDSP` for t
 
 - Boost and Leveling's makeup gain share one ceiling (`EqualizerConfiguration.effectiveBoostDB`, makeup `levelerMakeupDB`), so the soft clipper isn't driven by their sum. With Leveling on, the boost the listener sees may therefore act smaller than its readout at the top of the range. The sheet's distortion warning counts the post-gain (boost plus makeup), not the slider alone.
 - The leveler's constants are named in the DSP file and tuned by listening, not derived. Change them only with a listening pass on real speech. Its gate holds the gain below a floor instead of raising it, so a pause or a breath isn't pumped up, and a new tap seeds its gain from the last tap's, so a file boundary in a multi-file book doesn't restart at full makeup.
-- The tap is `PreEffects`: it processes the source before time-stretching, so at 2× the leveler's time constants follow the content, not the wall clock. That is acceptable for speech and is why the constants aren't scaled by speed.
+- The tap is `PreEffects`: it sees source time, before the time-pitch stage (measured with the DEBUG `-dsp-log-rate` launch argument: about 1× the sample rate in frames per wall-clock second at 1×, about 2× at 2×). So at 2× the leveler's attack and release take half as long in wall-clock time. That is acceptable for speech, and the constants are deliberately not scaled by speed.
 
 ### The sheet
 
