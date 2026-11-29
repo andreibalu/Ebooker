@@ -518,6 +518,13 @@ for (const [label, rootWidth, large] of [
     const play = await box(screen, 'librarySearch.play.E2E Harbour One');
     expect(play.x + play.width).toBeLessThanOrEqual(screenWidth);
     expect(play.width).toBeGreaterThan(24);
+    if (large) {
+      // At accessibility sizes the title takes nearly the whole row, and Play sits below it.
+      const titleBox = await screen.getByText('E2E Harbour One').first().boundingBox();
+      if (!titleBox) throw new Error('The search row title has no bounds');
+      expect(titleBox.width, 'the title is cut to a stub').toBeGreaterThan(row.width * 0.8);
+      expect(play.y, 'Play should sit below the text').toBeGreaterThanOrEqual(titleBox.y + titleBox.height - 2);
+    }
     await app.screenshot(`library-search-rows-${slug}`);
   });
 }

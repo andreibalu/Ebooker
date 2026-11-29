@@ -440,3 +440,56 @@ test('a detail page opened under a Status filter stays open after Play moves the
   await revealInGrid(screen, card(screen, folder.another));
   await expect(card(screen, folder.another)).toBeVisible();
 });
+
+test('a Play that finishes loading after the search sheet closed opens the player once, and leaves nothing behind for the next dismissal', async ({ device, screen }) => {
+  // The hook holds playback start for twelve seconds, so the sheet can close before it finishes.
+  await device.openApp(bundle, { relaunch: true, launchArguments: [...reset, '-e2e-search-play-delay', '12'] });
+  await openLibrarySearch(screen, 'books');
+  await fillSearchWhenSettled(screen, searchField, 'another');
+  await tapVisibleCenter(screen.getByTestId('librarySearch.play.E2E Another Book'));
+  // An active search bar replaces Done with its Close button: end the search, then close the sheet.
+  await tapVisibleCenter(screen.getByRole('button', 'Close'));
+  await tapVisibleCenter(screen.getByTestId('momentSearch.done'));
+  await expect(screen.getByPlaceholder(searchField)).toBeHidden();
+  await expect(screen.getByTestId('player.title')).toBeHidden();
+
+  // The user asked to play, so the late request opens the player directly.
+  await expect(screen.getByTestId('player.title')).toHaveText('E2E Another Book', { timeout: 30_000 });
+  await screen.getByTestId('player.playPause').tap();
+  await screen.getByRole('button', 'Close player').tap();
+  await expect(screen.getByTestId('librarySearchButton')).toBeVisible();
+
+  // Opening and closing search again must not raise the player: no request is waiting.
+  await openLibrarySearch(screen, 'books');
+  // An active search bar replaces Done with its Close button: end the search, then close the sheet.
+  await tapVisibleCenter(screen.getByRole('button', 'Close'));
+  await tapVisibleCenter(screen.getByTestId('momentSearch.done'));
+  await expect(screen.getByPlaceholder(searchField)).toBeHidden();
+  await expect(screen.getByTestId('librarySearchButton')).toBeVisible();
+  await expect(screen.getByTestId('player.title')).toBeHidden();
+});
+
+test('a List filter follows its list through a rename, and a blank name can\'t be saved', async ({ device, screen }) => {
+  await device.openApp(bundle, { relaunch: true, launchArguments: reset });
+  await openLibrary(screen);
+  await choose(screen, 'list', 'Road Trip');
+  await expectGrid(screen, [folder.inProgress, folder.harbourOne]);
+
+  await longPressCard(screen, folder.inProgress);
+  await screen.getByRole('button', 'Lists…').tap();
+  await screen.getByTestId('listPicker.menu.Road Trip').tap();
+  await screen.getByRole('button', 'Rename…').tap();
+  // Clearing the field leaves nothing to save.
+  const alertField = screen.getByRole('textbox', 'Road Trip');
+  await tapVisibleCenter(alertField);
+  await alertField.clear();
+  await expect(screen.getByTestId('listPicker.renameSave')).toBeDisabled();
+  await typeInto(screen.getByRole('textbox').last(), 'Holiday');
+  await tapVisibleCenter(screen.getByTestId('listPicker.renameSave'));
+  await expect(screen.getByTestId('listPicker.row.Holiday')).toBeVisible();
+  await tapVisibleCenter(screen.getByTestId('listPicker.done'));
+
+  // No new choice: the chip and the grid moved to the new name.
+  await expect(screen.getByTestId('libraryFilters.list')).toHaveValue('Holiday');
+  await expectGrid(screen, [folder.inProgress, folder.harbourOne]);
+});
