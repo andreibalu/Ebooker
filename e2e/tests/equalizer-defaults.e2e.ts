@@ -42,7 +42,7 @@ const toggle = (screen: Screen, id: string) => screen.getByTestId(id).getByRole(
 
 /** Drags the Volume Boost thumb right from 0 dB, then returns the value it landed on. */
 async function dragBoostUp(screen: Screen): Promise<string> {
-  const slider = screen.getByLabel('Volume Boost').last();
+  const slider = screen.getByTestId('equalizer.boost');
   await screen.scrollUntilVisible(slider);
   const box = await slider.boundingBox();
   if (!box) throw new Error('Volume Boost slider has no bounds');
@@ -56,8 +56,7 @@ async function dragBoostUp(screen: Screen): Promise<string> {
     durationMs: 400,
   });
   await expect(slider).toHaveValue(/^\+[1-9]\d? dB$/);
-  const value = (await slider.getAttribute('value')) ?? '';
-  return value;
+  return slider.inputValue();
 }
 
 test('Volume Boost works with the equalizer off, persists, and lights the player EQ button', async ({ device, screen }) => {
@@ -78,7 +77,7 @@ test('Volume Boost works with the equalizer off, persists, and lights the player
   await expect(screen.getByTestId('player.equalizer')).toHaveValue('On');
   await openEqualizer(screen);
   await expect(toggle(screen, 'equalizer.enabled')).not.toBeChecked();
-  await expect(screen.getByLabel('Volume Boost').last()).toHaveValue(boost);
+  await expect(screen.getByTestId('equalizer.boost')).toHaveValue(boost);
 });
 
 test('Mono Audio and Loudness Leveling persist across relaunch with the equalizer off', async ({ device, screen }) => {
@@ -122,7 +121,7 @@ test('Reset to Flat works with the equalizer off and leaves the Mono, Leveling a
   await screen.scrollUntilVisible(resetButton);
   await expect(resetButton).toBeEnabled();
   await resetButton.tap();
-  await expect(screen.getByLabel('Volume Boost').last()).toHaveValue('+0 dB');
+  await expect(screen.getByTestId('equalizer.boost')).toHaveValue('+0 dB');
   await expect(toggle(screen, 'equalizer.enabled')).not.toBeChecked();
   await screen.scrollUntilVisible(toggle(screen, 'equalizer.mono'));
   await expect(toggle(screen, 'equalizer.mono')).toBeChecked();
@@ -143,7 +142,8 @@ test('Set as Default seeds a newly imported book with the speed and the audio se
   await screen.getByTestId('player.speed.custom').tap();
   await delay(500);
   await press(screen.getByTestId('speed.setDefault'));
-  await expect(screen.getByText(/Default speed set|New books start at/).first()).toBeVisible();
+  // The row confirms inline: it turns into "Default for New Books" and disables itself.
+  await expect(screen.getByTestId('speed.setDefault')).toHaveValue('Default');
   await press(screen.getByRole('button', 'Done'));
 
   // Audio: Volume Boost and Mono, set as the default (EQ switch stays off).
@@ -154,7 +154,7 @@ test('Set as Default seeds a newly imported book with the speed and the audio se
   const setDefault = screen.getByTestId('equalizer.setDefault');
   await screen.scrollUntilVisible(setDefault);
   await tapVisibleCenter(setDefault);
-  await expect(screen.getByText(/Default audio set|New books start with/).first()).toBeVisible();
+  await expect(setDefault).toHaveValue('Default');
   await tapVisibleCenter(screen.getByRole('button', 'Done'));
   await screen.getByRole('button', 'Close player').tap();
   await screen.getByTestId('BackButton').first().tap();
@@ -175,7 +175,7 @@ test('Set as Default seeds a newly imported book with the speed and the audio se
   await openEqualizer(screen);
   await expect(toggle(screen, 'equalizer.mono')).toBeChecked();
   await expect(toggle(screen, 'equalizer.enabled')).not.toBeChecked();
-  await expect(screen.getByLabel('Volume Boost').last()).toHaveValue(/^\+[1-9]\d? dB$/);
+  await expect(screen.getByTestId('equalizer.boost')).toHaveValue(/^\+[1-9]\d? dB$/);
   await tapVisibleCenter(screen.getByRole('button', 'Done'));
 
   // Fixture books are never seeded: the one the owner didn't touch keeps its own settings.
@@ -199,9 +199,10 @@ test('Apply to All Books changes another book\'s speed and audio settings', asyn
   await delay(500);
   await press(screen.getByTestId('speed.preset.150'));
   await press(screen.getByTestId('speed.applyAll'));
-  // Cancel leaves everything; Apply writes. The alert names the value and the count.
-  await expect(screen.getByText(/Apply .* to all/i).first()).toBeVisible();
+  // The alert names the value and the count of books in the library.
+  await expect(screen.getByText(/^Play All Books at 1[.,]5×\?$/).first()).toBeVisible();
   await screen.getByRole('button', 'Apply').last().tap();
+  await expect(screen.getByText(/Applied to \d+ books?/).first()).toBeVisible();
   await press(screen.getByRole('button', 'Done'));
 
   await openEqualizer(screen);
@@ -210,7 +211,9 @@ test('Apply to All Books changes another book\'s speed and audio settings', asyn
   const applyAll = screen.getByTestId('equalizer.applyAll');
   await screen.scrollUntilVisible(applyAll);
   await tapVisibleCenter(applyAll);
+  await expect(screen.getByText(/^Apply to All Books\?$/).first()).toBeVisible();
   await screen.getByRole('button', 'Apply').last().tap();
+  await expect(screen.getByText(/Applied to \d+ books?|Every book already matches/).first()).toBeVisible();
   await tapVisibleCenter(screen.getByRole('button', 'Done'));
   await screen.getByRole('button', 'Close player').tap();
   await screen.getByTestId('BackButton').first().tap();
