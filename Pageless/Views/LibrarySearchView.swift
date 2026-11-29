@@ -138,25 +138,37 @@ private struct BookSearchRow: View {
     let onOpenPlayer: () -> Void
 
     @EnvironmentObject private var player: AudioPlayerManager
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+
+    /// At accessibility sizes the row gives the text the whole width: no cover, Play below. Beside
+    /// them the title shrinks to a few letters.
+    private var stacksVertically: Bool { dynamicTypeSize.isAccessibilitySize }
 
     var body: some View {
-        HStack(spacing: 12) {
+        let layout = stacksVertically
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 8))
+            : AnyLayout(HStackLayout(spacing: 12))
+        layout {
             NavigationLink(value: LibraryBookRoute(book: book)) {
                 HStack(spacing: 12) {
-                    SearchBookCover(book: book)
-                        .frame(width: 48, height: 48)
-                        .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+                    if !stacksVertically {
+                        SearchBookCover(book: book)
+                            .frame(width: 48, height: 48)
+                            .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+                    }
                     VStack(alignment: .leading, spacing: 3) {
                         Text(MomentSearch.highlighted(book.title, query: query))
                             .font(.subheadline.weight(.semibold))
-                            .lineLimit(2)
+                            .lineLimit(stacksVertically ? nil : 2)
                         if !book.author.isEmpty {
                             Text(MomentSearch.highlighted(book.author, query: query))
-                                .font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                                .font(.caption).foregroundStyle(.secondary)
+                                .lineLimit(stacksVertically ? nil : 1)
                         }
                         if let series = BookSeriesLabel.text(for: book) {
                             Text(MomentSearch.highlighted(series, query: query))
-                                .font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                                .font(.caption).foregroundStyle(.secondary)
+                                .lineLimit(stacksVertically ? nil : 1)
                         }
                         HStack(spacing: 6) {
                             statusPill
@@ -199,6 +211,13 @@ private struct BookSearchRow: View {
     private func play() {
         if book.isStreamingOnly { onOpenPlayer() }
         Task {
+            #if DEBUG
+            // `-e2e-search-play-delay <seconds>` holds playback start, so a test can close the
+            // sheet before it finishes, as a slow load does.
+            if let delay = E2EFixtures.argument("-e2e-search-play-delay").flatMap(Double.init) {
+                try? await Task.sleep(for: .seconds(delay))
+            }
+            #endif
             await player.startPlayback(for: book)
             if !book.isStreamingOnly { onOpenPlayer() }
         }
