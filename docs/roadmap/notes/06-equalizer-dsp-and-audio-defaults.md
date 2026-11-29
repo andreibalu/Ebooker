@@ -241,3 +241,41 @@ Decisions for gaps:
 - The soft limiter clamps its knee term so it can never exceed ±1.0 in Float rounding.
 - The DEBUG rate log calls `Logger` from the audio thread, which isn't realtime-safe. It is
   DEBUG-only and off unless `-dsp-log-rate` is passed.
+
+### UI layer
+
+- `EqualizerSheet`: card order Volume Boost, Clarity (Mono Audio, Loudness Leveling), Equalizer
+  switch, Presets, Manual EQ, Reset to Flat, defaults actions. Boost is never dimmed or disabled.
+  The EQ subtitle is "Shape the tone with presets and bands". The distortion warning uses
+  `currentConfiguration().effectiveBoostDB` plus `levelerMakeupDB` with Leveling on (> 9 dB).
+- Both EQ sliders take `onChange` (drag tick, `persist: false`), `onAccessibilityChange`
+  (VoiceOver step, `persist: true`) and `onCommit` (`equalizer.persist()`), fired when the drag
+  ends, is cancelled (the `@GestureState` reset) or the slider disappears mid-drag.
+- `AudioDefaultsActions` (in `EqualizerSheet.swift`, used by both sheets): "Set as Default"
+  turns into a disabled "Default for New Books" row with a checkmark while the current value
+  equals the stored default. That is the inline confirmation, and it reverts when the value
+  changes. "Apply to All Books" opens an alert (Cancel / Apply). Its count is the view's
+  `isInActiveLibrary` count. After applying, the row's caption reports the rows written
+  ("Updated 1 book", "Every book already matches") or "Couldn't apply. Try again." on a throw.
+  Hidden when `player.currentAudiobook == nil`. Capped at `accessibility2`.
+- `PlaybackSpeedSheet`: `ViewThatFits` replaced by one `ScrollView` with
+  `.scrollBounceBehavior(.basedOnSize)`. `ViewThatFits` picked the non-scrolling layout at the
+  medium detent and clipped the new card. `PlaybackSpeedSheet.presets` is now `static`, and
+  Settings → Default Speed offers the same list plus the stored default when it is another
+  speed (Set as Default takes any slider value).
+- `SettingsView` → Playback: "Default Speed" (`SettingsInlinePicker`, which gained an optional
+  `identifier:`), then "Reset Audio Defaults" while `AudioDefaults.isCustomized`. The view
+  watches both keys with `@AppStorage` so the row appears and disappears live. Reset runs
+  without confirmation: it changes only what new books get, never an existing book.
+- Player EQ button: `filled: equalizer.isProcessing`, `accessibilityValue` "On"/"Off".
+- AX-size fixes: the Volume Boost caption spans the card under the title and readout row.
+  The Manual EQ card is capped at `accessibility1`, and its labels are `lineLimit(1)`
+  (before this, "230" broke into "23 / 0" at AX5).
+- Accessibility identifiers: `equalizer.boost`, `equalizer.mono`, `equalizer.leveling`
+  (on the `Toggle`; the switch is its child), `equalizer.reset`, `equalizer.setDefault`,
+  `equalizer.applyAll`, `equalizer.applyAll.confirm` (the alert button; may not reach the AX
+  tree, so tap "Apply" by label), `speed.setDefault`, `speed.applyAll`,
+  `speed.applyAll.confirm`, `settings.defaultSpeed`, `settings.resetAudioDefaults`.
+  `setDefault` carries `accessibilityValue` "Default" once it matches.
+- Settings rows use fixed point sizes, the same as the rows already there, so they don't
+  grow with Dynamic Type.
