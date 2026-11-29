@@ -279,3 +279,35 @@ Decisions for gaps:
   `setDefault` carries `accessibilityValue` "Default" once it matches.
 - Settings rows use fixed point sizes, the same as the rows already there, so they don't
   grow with Dynamic Type.
+
+### E2E and docs layer
+
+- `Pageless/App/E2EFixtures.swift`: `-e2e-reset-fixture` removes `defaultPlaybackRate` and
+  `defaultEqualizerConfigurationJSON` (plain string keys, so the file built before the model layer
+  landed; they match `PlaybackSettingKey`). No new hook: a new book that should be seeded comes
+  from a production creation site. `-e2e-import` with the Import button goes through
+  `LibraryImportService`, so no fixture seeding path touches the defaults.
+- `e2e/tests/equalizer-defaults.e2e.ts` (7 cases, see `e2e/COVERAGE.md`), two new cases in
+  `accessibility-layout.e2e.ts` plus a Settings case, and the old EQ tests follow the new sheet
+  order (Volume Boost and Clarity first, so presets can sit below the fold). `native-actions.ts`
+  gained `dragUntilVisible` (a short raw drag; `scrollUntilVisible` skipped Settings rows and
+  overshoots tall accessibility-size rows) and its iOS 18 reachability check now looks for
+  `equalizer.boost` and `equalizer.mono`, which lead the sheet.
+- Test fixes that were real layout consequences, not flakes: the band-slider test's off-thumb
+  swipe started in the home-indicator zone because the longer sheet leaves the band slider flush
+  against the bottom edge, so it now scrolls the slider clear first. The accessibility checks for
+  the new cards use "not squeezed" (wide enough, not a letter per line), not the iCloud check's
+  "wider than tall", because card titles legitimately wrap to two or three lines at XXXL.
+- Apply to All's result caption reads "Updated N books" (UI layer), and the speed alert is
+  "Play All Books at N×?", so the tests match those strings.
+- `docs/ios/playback.md`: Equalizer rewritten (activation predicate, tap rules, gain budget, sheet,
+  compatibility), new Global audio defaults section, Playback speed and Sleep timer → Fade
+  corrected. The measured tap speed behavior (source time at 2×) comes from the DSP layer's note.
+- `support.md`: two FAQs (Volume Boost, Mono Audio and Loudness Leveling; defaults and Apply to
+  All). Audiobookshelf claim: every playable track is a plain file URL (`contentUrl` through
+  `AVURLAsset`), never HLS, and `makeAudioMix` runs for every item in `load()`, so the tap reaches
+  Audiobookshelf streams. Only the fake Audiobookshelf server was run, never a real one.
+- Decision for a gap: the audio defaults are described as device-local in `support.md`, and the
+  FAQ says restored and existing books keep their own settings, because D7 says so.
+- Not run: a real listening pass for the leveler constants, two-device Apply to All, a physical
+  device.
