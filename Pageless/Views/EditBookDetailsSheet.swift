@@ -32,7 +32,7 @@ struct EditBookDetailsSheet: View {
     var body: some View {
         NavigationStack {
             Form {
-                Section {
+                Section("Title and Author") {
                     TextField("Book title", text: $title)
                         .accessibilityIdentifier("editDetails.title")
                     TextField("Author", text: $author)
@@ -44,7 +44,7 @@ struct EditBookDetailsSheet: View {
                     TextField("Book #", text: $number)
                         .accessibilityIdentifier("editDetails.number")
                 } header: {
-                    Text("Series")
+                    Text("Series and Book Number")
                 } footer: {
                     Text("Books in a series sort by number under their author, like 1, 2, 2.5.")
                 }

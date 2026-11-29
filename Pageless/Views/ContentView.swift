@@ -1236,6 +1236,8 @@ struct ContentView: View {
             .buttonStyle(.bordered)
             .accessibilityIdentifier("libraryFilters.clear")
         }
+        // `.contain` keeps the Clear Filters button's own identifier.
+        .accessibilityElement(children: .contain)
         .accessibilityIdentifier("libraryFilters.empty")
     }
 

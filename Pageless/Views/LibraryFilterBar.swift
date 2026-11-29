@@ -5,8 +5,8 @@
 
 import SwiftUI
 
-/// The Library page's chip row: Status (with Hide Finished), Availability, Source (only when the
-/// visible books come from more than one), List, Sort, and Clear while anything narrows the grid.
+/// The Library page's chip row: Clear while anything narrows the grid, then Status (with Hide
+/// Finished), Availability, Source (only when the visible books come from more than one), List, Sort.
 /// It scrolls sideways to the screen edges, and caps Dynamic Type like the tab picker above it.
 struct LibraryFilterBar: View {
     @Binding var filter: LibraryFilter
@@ -25,16 +25,13 @@ struct LibraryFilterBar: View {
     var body: some View {
         ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: 8) {
-                statusChip
-                availabilityChip
-                if showsSource { sourceChip }
-                listChip
-                sortChip
+                // Leads the row so it is on screen whatever chip narrowed the grid.
                 if filter.isActive {
                     Button {
                         filter = LibraryFilter()
                     } label: {
-                        Text("Clear")
+                        Label("Clear", systemImage: "xmark")
+                            .labelStyle(.titleAndIcon)
                             .font(.footnote.weight(.semibold))
                             .foregroundStyle(Color.amber)
                             .padding(.horizontal, 10)
@@ -45,6 +42,11 @@ struct LibraryFilterBar: View {
                     .accessibilityLabel("Clear filters")
                     .accessibilityIdentifier("libraryFilters.clearAll")
                 }
+                statusChip
+                availabilityChip
+                if showsSource { sourceChip }
+                listChip
+                sortChip
             }
             .padding(.vertical, 10)
         }

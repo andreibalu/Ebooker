@@ -447,7 +447,11 @@ struct AudiobookDetailView: View {
 
     /// Which of the user's lists hold this book; opens the list picker.
     private var listsRow: some View {
-        let names = audiobook.listNames
+        // Up Next first, then A to Z, as the list picker orders them.
+        let stored = audiobook.listNames
+        let names = stored.filter(LibraryLists.isUpNext)
+            + stored.filter { !LibraryLists.isUpNext($0) }
+                .sorted { $0.localizedCaseInsensitiveCompare($1) == .orderedAscending }
         return Button {
             showListPicker = true
         } label: {
