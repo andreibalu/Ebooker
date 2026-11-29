@@ -18,6 +18,8 @@ test('EQ preset enabled state persists and reset returns flat', async ({ device,
   await expandEqualizerSheet();
   await tapVisibleCenter(screen.getByTestId('equalizer.enabled').getByRole('switch').last());
   await expect(screen.getByTestId('equalizer.enabled').getByRole('switch').last()).toBeChecked();
+  // Volume Boost and the Clarity switches now lead the sheet, so the presets may sit below the fold.
+  await screen.scrollUntilVisible(screen.getByRole('button', 'Voice Boost'));
   await screen.getByRole('button', 'Voice Boost').tap();
   await expect(screen.getByTestId('equalizer.preset.voiceBoost')).toBeSelected();
   await device.openApp(bundle, { relaunch: true, launchArguments: args });

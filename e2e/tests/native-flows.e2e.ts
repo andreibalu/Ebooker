@@ -72,7 +72,12 @@ test('equalizer is reachable from actual local playback', async ({ device, scree
   await screen.getByTestId('player.equalizer').tap();
   await expandEqualizerSheet({ allowVisibleControls: true });
   await expect(screen.getByText('Equalizer').first()).toBeVisible();
+  // Volume Boost and the Clarity switches lead the sheet and work with the EQ off.
+  await expect(screen.getByTestId('equalizer.boost')).toBeVisible();
+  await expect(screen.getByTestId('equalizer.mono')).toBeVisible();
+  await screen.scrollUntilVisible(screen.getByTestId('equalizer.enabled'));
   await expect(screen.getByTestId('equalizer.enabled')).toBeVisible();
+  await screen.scrollUntilVisible(screen.getByRole('button', 'Voice Boost'));
   await expect(screen.getByRole('button', 'Voice Boost')).toBeVisible();
 });
 

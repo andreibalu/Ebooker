@@ -40,8 +40,9 @@ export async function expandEqualizerSheet(options: { allowVisibleControls?: boo
   if (grabber.value == null && options.allowVisibleControls) {
     const root = (snapshot.nodes.find((node) => node.type === 'Application') ?? snapshot.nodes[0])?.rect;
     const required = [
-      snapshot.nodes.find((node) => node.identifier === 'equalizer.enabled'),
-      snapshot.nodes.find((node) => node.identifier === 'equalizer.preset.voiceBoost'),
+      // The sheet opens with Volume Boost and the Clarity switches; the switch and presets sit below.
+      snapshot.nodes.find((node) => node.identifier === 'equalizer.boost'),
+      snapshot.nodes.find((node) => node.identifier === 'equalizer.mono'),
     ];
     if (root && required.every((node) => node?.rect && node.rect.width > 0 && node.rect.height > 0 &&
       node.rect.x >= root.x && node.rect.y >= root.y &&
