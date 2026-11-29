@@ -77,14 +77,12 @@ struct EditBookDetailsSheet: View {
 
     private func save() {
         let edit = BookDetailsEdit(title: title, author: author, seriesName: series, seriesSequence: number)
-        let snapshot = edit.apply(to: audiobook)
         do {
-            try modelContext.save()
+            try edit.applyAndSave(to: audiobook, in: modelContext)
             player.refreshMetadataIfCurrent(audiobook)
             ContinueListeningSnapshotWriter.shared.refresh(context: modelContext)
             dismiss()
         } catch {
-            snapshot.restore(to: audiobook)
             errorMessage = error.localizedDescription
         }
     }

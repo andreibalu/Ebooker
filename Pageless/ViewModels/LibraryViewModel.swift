@@ -28,11 +28,6 @@ final class LibraryViewModel {
     // MARK: - Delete / rename / progress
 
     var deleteCandidate: Audiobook?
-    var renameCandidate: Audiobook?
-    var renameTitleInput: String = ""
-    var renameAuthorInput: String = ""
-    var renameSeriesNameInput: String = ""
-    var renameSeriesSequenceInput: String = ""
     var resetProgressCandidate: Audiobook?
 
     // MARK: - Alert state
@@ -201,38 +196,7 @@ final class LibraryViewModel {
         }
     }
 
-    // MARK: - Rename & Progress
-
-    func beginRename(_ audiobook: Audiobook) {
-        let current = BookDetailsEdit(snapshotOf: audiobook)
-        renameTitleInput = current.title
-        renameAuthorInput = current.author
-        renameSeriesNameInput = current.seriesName
-        renameSeriesSequenceInput = current.seriesSequence
-        renameCandidate = audiobook
-    }
-
-    /// Writes the four edit fields to the candidate. With a context it also saves, and a failed
-    /// save puts all four fields back and shows an alert.
-    func commitRename(modelContext: ModelContext? = nil) {
-        guard let book = renameCandidate else { return }
-        renameCandidate = nil
-        let edit = BookDetailsEdit(
-            title: renameTitleInput,
-            author: renameAuthorInput,
-            seriesName: renameSeriesNameInput,
-            seriesSequence: renameSeriesSequenceInput
-        )
-        guard let modelContext else {
-            edit.apply(to: book)
-            return
-        }
-        do {
-            try edit.applyAndSave(to: book, in: modelContext)
-        } catch {
-            presentAlert(message: error.localizedDescription)
-        }
-    }
+    // MARK: - Progress
 
     static func markFinished(
         _ audiobook: Audiobook,
