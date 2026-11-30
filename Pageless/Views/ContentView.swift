@@ -253,12 +253,22 @@ struct ContentView: View {
         ) { result in
             viewModel.handleImportSelection(result, modelContext: modelContext)
         }
-        // Dismissal (Cancel, a finished import, a route reset) goes through the view model's cancel:
-        // it stops any running copy, waits for it, rolls back, and only then releases file access.
-        .sheet(item: $viewModel.pendingImport, onDismiss: {
-            Task { await viewModel.cancelImport() }
-        }) { pending in
-            ImportAudiobookSheet(pending: pending, phase: viewModel.importPhase) { tracks, title, author, coverArtData in
+        // A dismissal the listener makes (Cancel, a swipe) goes through the view model's cancel: it stops any
+        // running copy, waits for it, rolls back, and only then releases file access. The binding's setter
+        // runs while the sheet still shows its own flow, so a late callback can't cancel the next one.
+        .sheet(item: Binding(
+            get: { viewModel.pendingImport },
+            set: { newValue in
+                if newValue == nil { viewModel.importSheetDismissed() } else { viewModel.pendingImport = newValue }
+            }
+        )) { pending in
+            let sessionID = viewModel.activeSessionID
+            ImportAudiobookSheet(
+                pending: pending,
+                phase: viewModel.importPhase,
+                notice: $viewModel.sheetNotice,
+                onCancel: { Task { await viewModel.cancelImport(sessionID: sessionID) } }
+            ) { tracks, title, author, coverArtData in
                 try await viewModel.importAudiobook(
                     pending,
                     tracks: tracks,
@@ -269,12 +279,18 @@ struct ContentView: View {
                 )
             }
         }
-        .sheet(item: $viewModel.restoreMatch) { candidate in
+        .sheet(item: Binding(
+            get: { viewModel.restoreMatch },
+            set: { newValue in
+                if newValue == nil { viewModel.restoreSheetDismissed() } else { viewModel.restoreMatch = newValue }
+            }
+        )) { candidate in
             RestoreMatchSheet(
                 candidate: candidate,
                 onRestore: {
                     viewModel.adoptRestoreMatch(modelContext: modelContext)
                 },
+                notice: $viewModel.sheetNotice,
                 onAddAsNew: {
                     viewModel.dismissRestoreMatchAndAddAsNew()
                 },

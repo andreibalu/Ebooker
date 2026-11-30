@@ -87,8 +87,7 @@ struct LibraryViewModelImportFlowTests {
 
         viewModel.handleImportSelection(.success([second]), modelContext: context)
 
-        #expect(viewModel.alertTitle == "Import in Progress")
-        #expect(viewModel.isShowingAlert)
+        #expect(viewModel.sheetNotice?.title == "Import in Progress")
         #expect(viewModel.pendingImport?.suggestedTitle == "First")
         #expect(viewModel.urlsHoldingSecurityAccess == held)
         await viewModel.cancelImport()
@@ -154,7 +153,9 @@ struct LibraryViewModelImportFlowTests {
         )
 
         #expect(!FileManager.default.fileExists(atPath: inboxFile.path))
-        #expect(viewModel.alertMessage == "Finish the current import first.")
+        // The sheet is up, so the refusal shows inside it rather than on the root alert.
+        #expect(viewModel.sheetNotice?.message == "Finish the current import first.")
+        #expect(!viewModel.isShowingAlert)
         #expect(viewModel.pendingImport?.suggestedTitle == "Flow Book")
         #expect(viewModel.importPhase == .reviewing)
         await viewModel.cancelImport()

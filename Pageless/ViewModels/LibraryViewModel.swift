@@ -27,10 +27,20 @@ enum ImportPhase: Equatable {
 /// Everything one import flow holds until it ends: security-scoped access, our own Inbox copies, and
 /// the running task. Created when a selection starts, emptied only by `LibraryViewModel.finishSession()`.
 private struct ImportSession {
+    let id = UUID()
     var accessedURLs: [URL] = []
     var inboxURLs: [URL] = []
     var prepareTask: Task<Void, Never>?
     var copyTask: Task<Void, Error>?
+    /// The one cancel in flight. Later cancels of the same session wait on it instead of starting another.
+    var cancelTask: Task<Void, Never>?
+}
+
+/// A message an import sheet shows from inside itself, because the root alert can't present under a sheet.
+struct ImportNotice: Identifiable, Equatable {
+    let id = UUID()
+    var title: String
+    var message: String
 }
 
 @MainActor
@@ -45,6 +55,23 @@ final class LibraryViewModel {
     var isImportFlowActive: Bool { importPhase != .idle }
 
     @ObservationIgnored private var session = ImportSession()
+
+    /// Identifies the running flow. A dismissal or cancel that belongs to an earlier flow passes its id
+    /// to `cancelImport(sessionID:)` and is ignored once that flow has ended.
+    var activeSessionID: UUID { session.id }
+
+    /// A message for whichever import sheet is showing (a refused Open In, a failed restore).
+    var sheetNotice: ImportNotice?
+
+    /// How many times a cancel actually did work. Tests read it to prove repeated taps share one.
+    @ObservationIgnored private(set) var cancellationsStarted = 0
+
+    /// Security-scoped access seams. Tests count calls; the app keeps the system calls.
+    @ObservationIgnored var startAccess: (URL) -> Bool = { $0.startAccessingSecurityScopedResource() }
+    @ObservationIgnored var stopAccess: (URL) -> Void = { $0.stopAccessingSecurityScopedResource() }
+
+    /// Replaces `LibraryImportService.prepareImport` in tests, so a prepare can be held open.
+    @ObservationIgnored var importPrepareSeam: (([URL], @escaping @MainActor (Int, Int) -> Void) async throws -> PendingImportSelection)?
 
     /// Where staged imports go, and an optional replacement for the file copy. Tests set these so a
     /// run never writes to the real library or needs a large file; the app keeps the defaults.
@@ -84,10 +111,10 @@ final class LibraryViewModel {
                 return
             }
             guard importPhase == .idle else {
-                presentAlert(title: "Import in Progress", message: "Finish the current import first.")
+                presentImportRefusal()
                 return
             }
-            let accessed = urls.filter { $0.startAccessingSecurityScopedResource() }
+            let accessed = urls.filter(startAccess)
             beginPreparing(urls: urls, accessedURLs: accessed, inboxURLs: urls.filter(AppInbox.isAppOwned), modelContext: modelContext)
         case .failure(let error):
             presentAlert(message: error.localizedDescription)
@@ -99,11 +126,11 @@ final class LibraryViewModel {
     func receiveHandoff(_ handoff: ImportHandoff, modelContext: ModelContext) {
         guard importPhase == .idle, !handoff.isEmpty else {
             for url in handoff.accessedURLs {
-                url.stopAccessingSecurityScopedResource()
+                stopAccess(url)
             }
             AppInbox.delete(handoff.inboxURLs)
             if importPhase != .idle {
-                presentAlert(title: "Import in Progress", message: "Finish the current import first.")
+                presentImportRefusal()
             }
             return
         }
@@ -117,11 +144,19 @@ final class LibraryViewModel {
 
     private func beginPreparing(urls: [URL], accessedURLs: [URL], inboxURLs: [URL], modelContext: ModelContext) {
         session = ImportSession(accessedURLs: accessedURLs, inboxURLs: inboxURLs)
+        // The launch sweep must not take a file this flow is still using, however old it looks.
+        AppInbox.protect(inboxURLs)
         importPhase = .preparing(completed: 0, total: 0)
         session.prepareTask = Task {
             do {
-                let pending = try await LibraryImportService.prepareImport(from: urls) { completed, total in
+                let progress: @MainActor (Int, Int) -> Void = { [self] completed, total in
                     applyPrepareProgress(completed: completed, total: total)
+                }
+                let pending: PendingImportSelection
+                if let seam = importPrepareSeam {
+                    pending = try await seam(urls, progress)
+                } else {
+                    pending = try await LibraryImportService.prepareImport(from: urls, progress: progress)
                 }
                 try Task.checkCancellation()
                 session.prepareTask = nil
@@ -144,20 +179,55 @@ final class LibraryViewModel {
     /// Cancel from the preparing banner.
     func cancelPreparation() {
         guard case .preparing = importPhase else { return }
-        Task { await cancelImport() }
+        let id = session.id
+        Task { await cancelImport(sessionID: id) }
     }
 
     /// Ends the flow from any phase: cancels the running prepare or copy, waits for it to finish
     /// (the copy rolls its transaction back before it returns), then releases access and deletes our
     /// Inbox copies. Safe to call when nothing is running.
     func cancelImport() async {
+        await cancelImport(sessionID: session.id)
+    }
+
+    /// Cancels the flow `sessionID` names and does nothing once that flow has ended, so a dismissal
+    /// that lands late can't cancel the next flow. Repeated calls for one flow share one cancellation.
+    func cancelImport(sessionID: UUID) async {
+        guard session.id == sessionID else { return }
+        if let inFlight = session.cancelTask {
+            await inFlight.value
+            return
+        }
+        cancellationsStarted += 1
         let prepareTask = session.prepareTask
         let copyTask = session.copyTask
-        prepareTask?.cancel()
-        copyTask?.cancel()
-        await prepareTask?.value
-        _ = await copyTask?.result
-        finishSession()
+        let task = Task { @MainActor [self] in
+            prepareTask?.cancel()
+            copyTask?.cancel()
+            await prepareTask?.value
+            _ = await copyTask?.result
+            if session.id == sessionID { finishSession() }
+        }
+        session.cancelTask = task
+        await task.value
+    }
+
+    /// The listener closed the review sheet (a swipe, or the dismissal that follows its Cancel button).
+    /// Reading the open sheet here, not a later callback, ties the cancel to the flow the sheet shows.
+    func importSheetDismissed() {
+        guard pendingImport != nil else { return }
+        let id = session.id
+        pendingImport = nil
+        Task { await cancelImport(sessionID: id) }
+    }
+
+    /// The listener swiped the restore sheet away. "Add as new book" clears `restoreMatch` itself before
+    /// the sheet closes, so this only acts while the sheet is still the open question.
+    func restoreSheetDismissed() {
+        guard restoreMatch != nil else { return }
+        let id = session.id
+        restoreMatch = nil
+        Task { await cancelImport(sessionID: id) }
     }
 
     /// Routes a prepared own-book import through active duplicate detection before the specialized
@@ -219,20 +289,25 @@ final class LibraryViewModel {
             CloudAudioStore.shared.bookAdded(book)
         }
         session.copyTask = task
+        let sessionID = session.id
 
         do {
             try await task.value
+            guard session.id == sessionID else { return }
             session.copyTask = nil
             finishSession()
         } catch LibraryImportError.alreadyInLibrary {
+            guard session.id == sessionID else { return }
             session.copyTask = nil
             handleAlreadyInLibrary()
         } catch is CancellationError {
             // `cancelImport()` cancelled the copy and finishes the flow after this task has ended.
-            session.copyTask = nil
+            if session.id == sessionID { session.copyTask = nil }
         } catch {
-            session.copyTask = nil
-            importPhase = .reviewing
+            if session.id == sessionID {
+                session.copyTask = nil
+                importPhase = .reviewing
+            }
             throw error
         }
     }
@@ -247,18 +322,23 @@ final class LibraryViewModel {
     }
 
     /// User accepted the auto-match: write files into the orphan's folder and adopt its metadata.
-    func adoptRestoreMatch(modelContext: ModelContext) {
-        guard let candidate = restoreMatch else { return }
+    @discardableResult
+    func adoptRestoreMatch(modelContext: ModelContext) -> Bool {
+        guard let candidate = restoreMatch else { return false }
         do {
             let book = try OrphanRestoreService.adopt(
                 orphan: candidate.orphan,
                 pending: candidate.pending,
-                modelContext: modelContext
+                modelContext: modelContext,
+                mutationEnvironment: importMutationEnvironment
             )
             CloudAudioStore.shared.bookAudioReplaced(book)
             finishSession()
+            return true
         } catch {
-            presentAlert(message: error.localizedDescription)
+            // The sheet stays up (the listener can retry or cancel), so the message shows inside it.
+            sheetNotice = ImportNotice(title: "Could Not Restore", message: error.localizedDescription)
+            return false
         }
     }
 
@@ -278,7 +358,7 @@ final class LibraryViewModel {
     /// from `finishSession()`, after any running task has ended.
     func releaseSecurityScopedAccess() {
         for url in session.accessedURLs {
-            url.stopAccessingSecurityScopedResource()
+            stopAccess(url)
         }
         session.accessedURLs = []
         AppInbox.delete(session.inboxURLs)
@@ -292,6 +372,7 @@ final class LibraryViewModel {
         session = ImportSession()
         pendingImport = nil
         restoreMatch = nil
+        sheetNotice = nil
         importPhase = .idle
     }
 
@@ -494,6 +575,18 @@ final class LibraryViewModel {
         alertTitle = title
         alertMessage = message
         isShowingAlert = true
+    }
+
+    /// A second import was asked for while one is open. With a sheet up the root alert can't present
+    /// (and would pop up stale later), so the sheet shows it; otherwise (the preparing banner) it is the root alert.
+    private func presentImportRefusal() {
+        let title = "Import in Progress"
+        let message = "Finish the current import first."
+        if pendingImport != nil || restoreMatch != nil {
+            sheetNotice = ImportNotice(title: title, message: message)
+        } else {
+            presentAlert(title: title, message: message)
+        }
     }
 
     private func handleAlreadyInLibrary() {

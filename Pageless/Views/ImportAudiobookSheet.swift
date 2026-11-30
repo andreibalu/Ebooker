@@ -9,12 +9,17 @@ import SwiftUI
 
 /// Reviews a prepared import before it is copied in: title, author, cover, and the track list,
 /// which the listener can reorder and trim. Save copies off the main actor with progress; the
-/// sheet stays up until the copy commits, and its `onDismiss` (in `ContentView`) cancels and
-/// rolls back anything still running.
+/// sheet stays up until the copy commits. Cancel and a swipe-down both end the flow through the view
+/// model (`ContentView` wires them), which stops and rolls back anything still running.
 struct ImportAudiobookSheet: View {
     let pending: PendingImportSelection
     /// The view model's phase, passed in so progress redraws as the copy advances.
     let phase: ImportPhase
+    /// A message the root alert can't show under this sheet, such as a refused Open In.
+    @Binding var notice: ImportNotice?
+    /// Starts the view model's cancel right away. Waiting for the dismissal animation to end would let
+    /// a copy that finishes in that window commit a book the listener cancelled.
+    let onCancel: () -> Void
     let onImport: (_ tracks: [TrackImportPreview], _ title: String, _ author: String, _ coverArtData: Data?) async throws -> Void
 
     @Environment(\.dismiss) private var dismiss
@@ -37,10 +42,14 @@ struct ImportAudiobookSheet: View {
     init(
         pending: PendingImportSelection,
         phase: ImportPhase,
+        notice: Binding<ImportNotice?>,
+        onCancel: @escaping () -> Void,
         onImport: @escaping (_ tracks: [TrackImportPreview], _ title: String, _ author: String, _ coverArtData: Data?) async throws -> Void
     ) {
         self.pending = pending
         self.phase = phase
+        _notice = notice
+        self.onCancel = onCancel
         self.onImport = onImport
         _title = State(initialValue: pending.suggestedTitle)
         _author = State(initialValue: pending.suggestedAuthor)
@@ -96,10 +105,11 @@ struct ImportAudiobookSheet: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    // Cancel stays live while copying: dismissing runs the view model's cancel,
-                    // which stops the copy and rolls back. Only the final commit can't be stopped.
+                    // Cancel stays live while copying: it runs the view model's cancel at once, which
+                    // stops the copy and rolls back. Only the final commit can't be stopped.
                     Button("Cancel") {
                         didRequestCancel = true
+                        onCancel()
                         dismiss()
                     }
                     .disabled(phase == .committing)
@@ -139,6 +149,7 @@ struct ImportAudiobookSheet: View {
                 Task { await loadSelectedCover(item) }
             }
         }
+        .importNoticeAlert($notice)
         // A swipe would cancel mid-copy without the listener meaning to; Cancel is the way out.
         .interactiveDismissDisabled(isBusy || isSaving)
     }
