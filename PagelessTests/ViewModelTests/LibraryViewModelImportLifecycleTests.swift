@@ -19,6 +19,13 @@ private final class Gate: @unchecked Sendable {
     func set() { lock.withLock { flag = true } }
 }
 
+private final class CopyCounter: @unchecked Sendable {
+    private let lock = NSLock()
+    private var value = 0
+    var count: Int { lock.withLock { value } }
+    @discardableResult func increment() -> Int { lock.withLock { value += 1; return value } }
+}
+
 /// Counts the view model's start/stop calls per URL.
 @MainActor
 private final class AccessLog {
@@ -295,6 +302,110 @@ struct LibraryViewModelImportLifecycleTests {
         #expect(log.stopCount(for: folder) == 1)
     }
 
+    // MARK: - Save from a flow that has ended
+
+    /// Fails when a Save that reaches the view model after Cancel starts a copy on a session whose access
+    /// is already released: the book lands after Cancel, or the error path strands the flow in `.reviewing`.
+    @Test func saveAfterCancelImportIsANoOpAndStaysIdle() async throws {
+        let root = try TestAudio.makeTempDirectory("lifecycle")
+        defer { try? FileManager.default.removeItem(at: root) }
+        let folder = try makeFolder(in: root)
+        let (_, context) = try makeContext()
+        let viewModel = LibraryViewModel()
+        let copies = CopyCounter()
+        viewModel.importMutationEnvironment = .live(rootURL: root.appendingPathComponent("Library", isDirectory: true))
+        viewModel.importCopySeam = { job, _ in
+            copies.increment()
+            try Data("x".utf8).write(to: job.destination)
+        }
+        viewModel.handleImportSelection(.success([folder]), modelContext: context)
+        await waitForPreparation(viewModel)
+        let pending = try #require(viewModel.pendingImport)
+        let endedSession = viewModel.activeSessionID
+        await viewModel.cancelImport()
+        #expect(viewModel.importPhase == .idle)
+
+        try await viewModel.importAudiobook(
+            pending, tracks: pending.tracks, title: "Book", author: "", coverArtData: nil,
+            sessionID: endedSession, modelContext: context
+        )
+
+        #expect(viewModel.importPhase == .idle)
+        #expect(copies.count == 0)
+        #expect(try context.fetch(FetchDescriptor<Audiobook>()).isEmpty)
+    }
+
+    /// Fails when a Save carrying an ended flow's id is accepted by a newer flow that is `.reviewing`:
+    /// it would copy the old selection under the new flow's session.
+    @Test func saveFromAnEndedSessionIsIgnoredByANewerReviewingFlow() async throws {
+        let root = try TestAudio.makeTempDirectory("lifecycle")
+        defer { try? FileManager.default.removeItem(at: root) }
+        let first = try makeFolder(named: "First", in: root)
+        let second = try makeFolder(named: "Second", in: root)
+        let (_, context) = try makeContext()
+        let viewModel = LibraryViewModel()
+        let copies = CopyCounter()
+        viewModel.importMutationEnvironment = .live(rootURL: root.appendingPathComponent("Library", isDirectory: true))
+        viewModel.importCopySeam = { job, _ in
+            copies.increment()
+            try Data("x".utf8).write(to: job.destination)
+        }
+        viewModel.handleImportSelection(.success([first]), modelContext: context)
+        await waitForPreparation(viewModel)
+        let stalePending = try #require(viewModel.pendingImport)
+        let staleSession = viewModel.activeSessionID
+        await viewModel.cancelImport()
+        viewModel.handleImportSelection(.success([second]), modelContext: context)
+        await waitForPreparation(viewModel)
+        #expect(viewModel.importPhase == .reviewing)
+        #expect(viewModel.activeSessionID != staleSession)
+
+        try await viewModel.importAudiobook(
+            stalePending, tracks: stalePending.tracks, title: "Stale", author: "", coverArtData: nil,
+            sessionID: staleSession, modelContext: context
+        )
+
+        #expect(viewModel.importPhase == .reviewing)
+        #expect(copies.count == 0)
+        await viewModel.cancelImport()
+    }
+
+    /// Fails when a Save is accepted while a cancel is still finishing the flow: the new copy starts
+    /// after the cancel took its snapshot of the running tasks, so Cancel misses it and the book can land.
+    @Test func saveWhileACancelIsInFlightIsIgnored() async throws {
+        let root = try TestAudio.makeTempDirectory("lifecycle")
+        defer { try? FileManager.default.removeItem(at: root) }
+        let folder = try makeFolder(in: root)
+        let (_, context) = try makeContext()
+        let viewModel = LibraryViewModel()
+        let copies = CopyCounter()
+        viewModel.importMutationEnvironment = .live(rootURL: root.appendingPathComponent("Library", isDirectory: true))
+        viewModel.importCopySeam = { job, _ in
+            copies.increment()
+            try Data("x".utf8).write(to: job.destination)
+        }
+        viewModel.handleImportSelection(.success([folder]), modelContext: context)
+        await waitForPreparation(viewModel)
+        let pending = try #require(viewModel.pendingImport)
+        let sessionID = viewModel.activeSessionID
+
+        // One yield lets the cancel register its task; the task that finishes the flow has not run yet.
+        let cancelling = Task { @MainActor in await viewModel.cancelImport() }
+        await Task.yield()
+        #expect(viewModel.cancellationsStarted == 1)
+        #expect(viewModel.importPhase == .reviewing)
+
+        try await viewModel.importAudiobook(
+            pending, tracks: pending.tracks, title: "Book", author: "", coverArtData: nil,
+            sessionID: sessionID, modelContext: context
+        )
+        await cancelling.value
+
+        #expect(copies.count == 0)
+        #expect(viewModel.importPhase == .idle)
+        #expect(try context.fetch(FetchDescriptor<Audiobook>()).isEmpty)
+    }
+
     // MARK: - Refusals
 
     /// Fails when the refusal goes to the root alert while an import sheet is up: that alert can't
@@ -394,7 +505,7 @@ struct LibraryViewModelImportLifecycleTests {
         let pending = try #require(viewModel.pendingImport)
 
         try await viewModel.importAudiobook(
-            pending, tracks: pending.tracks, title: "Book", author: "", coverArtData: nil, modelContext: context
+            pending, tracks: pending.tracks, title: "Book", author: "", coverArtData: nil, sessionID: viewModel.activeSessionID, modelContext: context
         )
 
         #expect(log.started == [folder, file])
@@ -446,7 +557,7 @@ struct LibraryViewModelImportLifecycleTests {
         let pending = try #require(viewModel.pendingImport)
         let importing = Task { @MainActor in
             try await viewModel.importAudiobook(
-                pending, tracks: pending.tracks, title: "Book", author: "", coverArtData: nil, modelContext: context
+                pending, tracks: pending.tracks, title: "Book", author: "", coverArtData: nil, sessionID: viewModel.activeSessionID, modelContext: context
             )
         }
         while !copying.isSet { await Task.yield() }

@@ -255,19 +255,22 @@ final class LibraryViewModel {
 
     /// Saves the reviewed (possibly reordered or trimmed) track list. On a duplicate it alerts and ends
     /// the flow. Other errors, including an interrupted copy, leave the sheet open and are thrown.
-    /// A cancel through `cancelImport()` returns normally; that call finishes the flow.
+    /// A cancel through `cancelImport()` returns normally; that call finishes the flow. `sessionID` is the
+    /// flow the sheet was created for; a Save for any other flow, or outside `.reviewing`, does nothing.
     func importAudiobook(
         _ pending: PendingImportSelection,
         tracks: [TrackImportPreview],
         title: String,
         author: String,
         coverArtData: Data?,
+        sessionID: UUID,
         modelContext: ModelContext
     ) async throws {
-        switch importPhase {
-        case .copying, .committing: return
-        default: break
-        }
+        // A Save only starts a copy for the flow the sheet was opened for, while that flow is waiting
+        // for it. A Save that arrives after the flow ended, or while a cancel is finishing it, would copy
+        // on a session whose access is released and that the cancel's snapshot no longer covers. The sheet
+        // sees a normal return, as after its own Cancel, and closes.
+        guard session.id == sessionID, importPhase == .reviewing, session.cancelTask == nil else { return }
 
         importPhase = .copying(fraction: 0, completedTracks: 0, totalTracks: tracks.count)
         let environment = importMutationEnvironment

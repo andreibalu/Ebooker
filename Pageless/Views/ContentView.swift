@@ -275,6 +275,7 @@ struct ContentView: View {
                     title: title,
                     author: author,
                     coverArtData: coverArtData,
+                    sessionID: sessionID,
                     modelContext: modelContext
                 )
             }

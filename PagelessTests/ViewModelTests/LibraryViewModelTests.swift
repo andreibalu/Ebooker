@@ -42,8 +42,15 @@ struct LibraryViewModelTests {
         let pending = makePending(fingerprints: ["same"])
         context.insert(makeBook(fingerprints: ["same"], isDownloaded: true))
         try context.save()
-        vm.pendingImport = pending
+        // The pending import reaches the review sheet the way the app does it, so the flow is `.reviewing`.
+        context.delete(try #require(try context.fetch(FetchDescriptor<Audiobook>()).first))
+        try context.save()
+        vm.routePreparedImport(pending, modelContext: context)
+        #expect(vm.importPhase == .reviewing)
         vm.urlsHoldingSecurityAccess = pending.sourceURLs
+        // The duplicate appears after the sheet opened (a CloudKit merge), before Save.
+        context.insert(makeBook(fingerprints: ["same"], isDownloaded: true))
+        try context.save()
 
         try await vm.importAudiobook(
             pending,
@@ -51,6 +58,7 @@ struct LibraryViewModelTests {
             title: "Copy",
             author: "",
             coverArtData: nil,
+            sessionID: vm.activeSessionID,
             modelContext: context
         )
 

@@ -199,6 +199,7 @@ struct LibraryViewModelImportFlowTests {
             title: pending.suggestedTitle,
             author: "",
             coverArtData: nil,
+            sessionID: viewModel.activeSessionID,
             modelContext: context
         )
 
@@ -225,7 +226,7 @@ struct LibraryViewModelImportFlowTests {
 
         do {
             try await viewModel.importAudiobook(
-                pending, tracks: pending.tracks, title: "Book", author: "", coverArtData: nil, modelContext: context
+                pending, tracks: pending.tracks, title: "Book", author: "", coverArtData: nil, sessionID: viewModel.activeSessionID, modelContext: context
             )
             Issue.record("Expected the copy error")
         } catch let error as CocoaError {
@@ -266,7 +267,7 @@ struct LibraryViewModelImportFlowTests {
 
         let importing = Task { @MainActor in
             try await viewModel.importAudiobook(
-                pending, tracks: pending.tracks, title: "Book", author: "", coverArtData: nil, modelContext: context
+                pending, tracks: pending.tracks, title: "Book", author: "", coverArtData: nil, sessionID: viewModel.activeSessionID, modelContext: context
             )
         }
         while !copying.isSet { await Task.yield() }
