@@ -194,6 +194,11 @@ final class AppDelegate: NSObject, UIApplicationDelegate {
             } catch { fatalError("Could not seed E2E fixtures: \(error)") }
         }
         #endif
+        // Before any import can start: remove folders an interrupted import left behind. The Inbox
+        // sweep runs from the root view (`UnpagedRouter.sweepLeftoverInboxFiles`) and keeps entries
+        // younger than ten minutes, because a file opened in Unpaged on a cold launch is already in
+        // the Inbox here.
+        LibraryMutationTransaction.sweepInterruptedTransactions(rootURL: LibraryMutationTransaction.defaultAudiobooksRoot())
         ABSDownloadManager.shared.configure(context: modelContainer.mainContext)
         FingerprintBackfillService.runIfNeeded(modelContainer: modelContainer)
         OrphanDetectionService.runIfNeeded(modelContainer: modelContainer)

@@ -10,7 +10,9 @@ import SwiftUI
 /// EQ, recap, favorites) onto the new files, or to add the file as a brand-new book.
 struct RestoreMatchSheet: View {
     let candidate: RestoreMatchCandidate
-    let onRestore: () -> Void
+    /// Returns whether the restore worked. On failure the sheet stays up and shows `notice`.
+    let onRestore: () -> Bool
+    @Binding var notice: ImportNotice?
     let onAddAsNew: () -> Void
     let onCancel: () -> Void
 
@@ -69,8 +71,7 @@ struct RestoreMatchSheet: View {
 
                     VStack(spacing: 10) {
                         Button {
-                            onRestore()
-                            dismiss()
+                            if onRestore() { dismiss() }
                         } label: {
                             Text("Restore from iCloud")
                                 .font(.headline)
@@ -96,6 +97,7 @@ struct RestoreMatchSheet: View {
                 .padding(.horizontal)
                 .padding(.bottom, 24)
             }
+            .importNoticeAlert($notice)
             .navigationTitle("iCloud match")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {

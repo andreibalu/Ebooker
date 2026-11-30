@@ -8,7 +8,7 @@ Unpaged ("the app") is an audiobook player developed by Andrei Baluta. This poli
 
 Everything you create or import in Unpaged stays on your device unless you explicitly enable optional iCloud Sync. Local data includes:
 
-- Audiobook files you import from Files or iCloud Drive
+- Audiobook files you import from Files, iCloud Drive or a folder there, or send to Unpaged from the share sheet or AirDrop
 - Your library, favorites, playback progress, and finished/unfinished status
 - Bookmarks ("moments"), notes, transcripts, AI-generated names and recaps
 - Playback preferences (sort order, skip intervals, sleep timer, equalizer settings), including the welcome-back card and recap settings and device-local dismissal date for each book

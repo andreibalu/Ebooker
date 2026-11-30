@@ -81,7 +81,7 @@ struct LibraryImportFingerprintTests {
         #expect(try LibraryImportService.findActiveDuplicate(for: pending, modelContext: context) == nil)
     }
 
-    @Test func importRejectsDuplicateBeforeInsertionOrFileCopy() throws {
+    @Test func importRejectsDuplicateBeforeInsertionOrFileCopy() async throws {
         let container = try makeContainer()
         let context = container.mainContext
         let pending = makePending(fingerprints: ["same"])
@@ -90,7 +90,7 @@ struct LibraryImportFingerprintTests {
         try context.save()
 
         do {
-            _ = try LibraryImportService.importAudiobook(
+            _ = try await LibraryImportService.importAudiobook(
                 from: pending,
                 title: "Renamed Copy",
                 author: "",

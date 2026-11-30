@@ -618,6 +618,9 @@ enum E2EFixtures {
     /// otherwise a generated 123-second WAV.
     static func importSource() throws -> URL {
         let arguments = ProcessInfo.processInfo.arguments
+        if let name = argument("-e2e-import-folder") {
+            return try importFolder(named: name)
+        }
         if let index = arguments.firstIndex(of: "-e2e-import-file"), arguments.indices.contains(index + 1) {
             let name = (arguments[index + 1] as NSString).lastPathComponent
             return try storeDirectoryWithoutReset().appendingPathComponent(name)
@@ -625,6 +628,110 @@ enum E2EFixtures {
         let url = try storeDirectoryWithoutReset().appendingPathComponent("E2E Import.wav")
         try silenceWAV(seconds: 123).write(to: url)
         return url
+    }
+
+    /// `-e2e-import-folder <name>` makes the import button hand the pipeline a folder named
+    /// `<name>` in the fixture directory. A folder the test copied in is used as it is; otherwise
+    /// the app builds one, so the test needs no files of its own:
+    ///
+    /// - default: a two-disc book plus the junk a real folder holds. `Disc 1/Chapter 1.wav` (1 min),
+    ///   `Disc 1/Chapter 2.wav` (2 min), `Disc 1/Chapter 10.wav` (4 min), `Disc 2/Chapter 1.wav`
+    ///   (5 min), `.DS_Store`, `notes.txt`, `__MACOSX/._x.wav`, and `broken.mp3`
+    ///   (text that is not audio, the one file the sheet reports as skipped). The lengths are whole
+    ///   minutes because the sheet's total length has minute resolution. Natural order puts
+    ///   Chapter 10 after Chapter 2.
+    /// - `-e2e-import-folder-files <n>`: instead `n` flat two-second WAVs (`Track 001.wav`…), enough
+    ///   that preparing takes visible time, for cancelling from the banner.
+    /// - `-e2e-import-folder-megabytes <n>` (under 4096, a WAV header counts to 4 GiB): instead three `n` MB WAVs (`Part 1.wav`…), sparse on
+    ///   disk, so the copy runs long enough to see its progress and to cancel it.
+    private static func importFolder(named name: String) throws -> URL {
+        let folderName = (name as NSString).lastPathComponent
+        let fileManager = FileManager.default
+        let folder = try storeDirectoryWithoutReset().appendingPathComponent(folderName, isDirectory: true)
+        let isGenerated = argument("-e2e-import-folder-files") != nil || argument("-e2e-import-folder-megabytes") != nil
+            || !fileManager.fileExists(atPath: folder.path)
+        guard isGenerated else { return folder }
+        try? fileManager.removeItem(at: folder)
+        try fileManager.createDirectory(at: folder, withIntermediateDirectories: true)
+        if let count = argument("-e2e-import-folder-files").flatMap(Int.init) {
+            for number in 1...max(count, 1) {
+                try silenceWAV(seconds: 2).write(to: folder.appendingPathComponent(String(format: "Track %03d.wav", number)))
+            }
+            return folder
+        }
+        if let megabytes = argument("-e2e-import-folder-megabytes").flatMap(Int.init) {
+            for number in 1...3 {
+                try writeSparseWAV(megabytes: megabytes, to: folder.appendingPathComponent("Part \(number).wav"))
+            }
+            return folder
+        }
+        let parts: [(path: String, seconds: Int)] = [
+            ("Disc 1/Chapter 1.wav", 60), ("Disc 1/Chapter 2.wav", 120),
+            ("Disc 1/Chapter 10.wav", 240), ("Disc 2/Chapter 1.wav", 300),
+        ]
+        for part in parts {
+            let url = folder.appendingPathComponent(part.path)
+            try fileManager.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try silenceWAV(seconds: part.seconds).write(to: url)
+        }
+        try Data("junk".utf8).write(to: folder.appendingPathComponent(".DS_Store"))
+        try Data("liner notes".utf8).write(to: folder.appendingPathComponent("notes.txt"))
+        try Data("not audio at all, only text".utf8).write(to: folder.appendingPathComponent("broken.mp3"))
+        let resourceFork = folder.appendingPathComponent("__MACOSX", isDirectory: true)
+        try fileManager.createDirectory(at: resourceFork, withIntermediateDirectories: true)
+        try silenceWAV(seconds: 2).write(to: resourceFork.appendingPathComponent("._x.wav"))
+        return folder
+    }
+
+    /// A valid WAV header declaring `megabytes` MB of 8 kHz audio, followed by a hole: creating it is
+    /// instant, and the import's copy still reads and writes every byte.
+    private static func writeSparseWAV(megabytes: Int, to url: URL) throws {
+        let byteCount = megabytes * 1_048_576
+        var header = silenceWAV(seconds: 0)
+        func patch(_ offset: Int, _ value: UInt32) {
+            var little = value.littleEndian
+            withUnsafeBytes(of: &little) { header.replaceSubrange(offset..<offset + 4, with: $0) }
+        }
+        patch(4, UInt32(byteCount + 36))
+        patch(40, UInt32(byteCount))
+        try header.write(to: url)
+        let handle = try FileHandle(forWritingTo: url)
+        defer { try? handle.close() }
+        try handle.truncate(atOffset: UInt64(header.count + byteCount))
+    }
+
+    private static var openInDelivered = false
+    private static var lateOpenInDelivered = false
+
+    /// `-e2e-open-in <name>[,<name>…]` simulates Open In on a cold launch: each name is a file in the
+    /// fixture directory, handed to `UnpagedRouter.receiveFile` once. A name with no file there gets a
+    /// generated WAV (3 s, 4 s, 5 s… in order), so a test needs no files of its own.
+    static func openInFiles() -> [URL] {
+        guard !openInDelivered, let names = argument("-e2e-open-in") else { return [] }
+        openInDelivered = true
+        return openInURLs(names: names)
+    }
+
+    /// `-e2e-open-in-late <name>[,<name>…]` is the same hand-over after `-e2e-open-in-late-after <seconds>`
+    /// (default 8), so a second Open In reaches the app while its import sheet is already up.
+    static func lateOpenInFiles() async -> [URL] {
+        guard !lateOpenInDelivered, let names = argument("-e2e-open-in-late") else { return [] }
+        lateOpenInDelivered = true
+        let delay = argument("-e2e-open-in-late-after").flatMap(Double.init) ?? 8
+        try? await Task.sleep(for: .seconds(delay))
+        return openInURLs(names: names)
+    }
+
+    private static func openInURLs(names: String) -> [URL] {
+        guard let directory = try? storeDirectoryWithoutReset() else { return [] }
+        try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        return names.split(separator: ",").enumerated().map { index, name in
+            let url = directory.appendingPathComponent((String(name) as NSString).lastPathComponent)
+            if !FileManager.default.fileExists(atPath: url.path) {
+                try? silenceWAV(seconds: 3 + index).write(to: url)
+            }
+            return url
+        }
     }
 
     private static func sessionDate(daysAgo: Int, calendar: Calendar = .current) -> Date {

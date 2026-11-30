@@ -214,6 +214,16 @@ struct ContentView: View {
                 }
                 .id(navigationStackID)
 
+                VStack(spacing: 0) {
+                    if case let .preparing(completed, total) = viewModel.importPhase {
+                        ImportPreparingBanner(completed: completed, total: total) {
+                            viewModel.cancelPreparation()
+                        }
+                        .transition(.move(edge: .bottom).combined(with: .opacity))
+                    }
+                }
+                .animation(.easeInOut(duration: 0.2), value: isPreparingImport)
+
                 if player.currentAudiobook != nil {
                     MiniPlayerBar(
                         openPlayer: openPlayer,
@@ -238,25 +248,40 @@ struct ContentView: View {
         }
         .fileImporter(
             isPresented: $isImporterPresented,
-            allowedContentTypes: [.audio],
+            allowedContentTypes: [.audio, .folder],
             allowsMultipleSelection: true
         ) { result in
             viewModel.handleImportSelection(result, modelContext: modelContext)
         }
-        .sheet(item: $viewModel.pendingImport, onDismiss: {
-            viewModel.releaseSecurityScopedAccess()
-            viewModel.pendingImport = nil
-        }) { pending in
-            ImportAudiobookSheet(pending: pending) { title, author in
-                try viewModel.importAudiobook(pending, title: title, author: author, modelContext: modelContext)
+        // A dismissal the listener makes (Cancel, a swipe) goes through the view model's cancel: it stops any
+        // running copy, waits for it, rolls back, and only then releases file access. The binding's setter
+        // runs while the sheet still shows its own flow, so a late callback can't cancel the next one.
+        .sheet(item: importSheetItem) { pending in
+            let sessionID = viewModel.activeSessionID
+            ImportAudiobookSheet(
+                pending: pending,
+                phase: viewModel.importPhase,
+                notice: $viewModel.sheetNotice,
+                onCancel: { Task { await viewModel.cancelImport(sessionID: sessionID) } }
+            ) { tracks, title, author, coverArtData in
+                try await viewModel.importAudiobook(
+                    pending,
+                    tracks: tracks,
+                    title: title,
+                    author: author,
+                    coverArtData: coverArtData,
+                    sessionID: sessionID,
+                    modelContext: modelContext
+                )
             }
         }
-        .sheet(item: $viewModel.restoreMatch) { candidate in
+        .sheet(item: restoreSheetItem) { candidate in
             RestoreMatchSheet(
                 candidate: candidate,
                 onRestore: {
                     viewModel.adoptRestoreMatch(modelContext: modelContext)
                 },
+                notice: $viewModel.sheetNotice,
                 onAddAsNew: {
                     viewModel.dismissRestoreMatchAndAddAsNew()
                 },
@@ -514,29 +539,89 @@ struct ContentView: View {
             viewModel.presentAlert(message: newValue)
             player.playerErrorMessage = nil
         }
+        // Open In / share-sheet files. Drained only once onboarding is done; the onboarding change
+        // fires after its home-tab assignment, so the Library selection below wins.
+        .onChange(of: router.pendingImportHandoff != nil, initial: true) { _, _ in
+            drainImportHandoff()
+        }
+        .onChange(of: onboarding.isComplete) { _, _ in
+            drainImportHandoff()
+        }
         .onChange(of: router.pendingRoute) { _, route in
             guard route == .downloads || route == .library else { return }
-            playerTeardownTask?.cancel()
-            playerTeardownTask = nil
-            playerDismissGeneration &+= 1
-            isPlayerVisible = false
-            isSettingsPresented = false
-            isPlusHubPresented = false
-            isLibrarySearchPresented = false
-            openPlayerAfterSearch = false
-            searchPlayRequestToken &+= 1
-            editDetailsBook = nil
-            listPickerBook = nil
-            // The download Live Activity opens this link, often while the book's detail screen
-            // that started the download is still pushed on top of the library.
-            selectedLibraryDownloadBook = nil
-            // The stats screen is a boolean destination: leave it set and the rebuilt stack pushes it again.
-            isReadingStatsPresented = false
-            navigationStackID &+= 1
-            selectedTab = .allBooks
+            resetToLibraryRoot()
             isDownloadScrollPending = route == .downloads
             if let route { router.consume(route) }
         }
+    }
+
+    // MARK: - Routing
+
+    /// Closes the player and every root sheet, pops the stack and shows the Library tab.
+    private func resetToLibraryRoot() {
+        playerTeardownTask?.cancel()
+        playerTeardownTask = nil
+        playerDismissGeneration &+= 1
+        isPlayerVisible = false
+        isSettingsPresented = false
+        isPlusHubPresented = false
+        isLibrarySearchPresented = false
+        openPlayerAfterSearch = false
+        searchPlayRequestToken &+= 1
+        editDetailsBook = nil
+        listPickerBook = nil
+        // The download Live Activity opens this link, often while the book's detail screen
+        // that started the download is still pushed on top of the library.
+        selectedLibraryDownloadBook = nil
+        // The stats screen is a boolean destination: leave it set and the rebuilt stack pushes it again.
+        isReadingStatsPresented = false
+        navigationStackID &+= 1
+        selectedTab = .allBooks
+    }
+
+    /// The review sheet's binding. A dismissal the listener makes ends the flow this binding was built
+    /// for: the id is read when the body builds it, so the view model ignores it once that flow has ended.
+    private var importSheetItem: Binding<PendingImportSelection?> {
+        let sessionID = viewModel.activeSessionID
+        return Binding(
+            get: { viewModel.pendingImport },
+            set: { newValue in
+                if newValue == nil {
+                    viewModel.importSheetDismissed(sessionID: sessionID)
+                } else {
+                    viewModel.pendingImport = newValue
+                }
+            }
+        )
+    }
+
+    /// The restore-match sheet's binding; same session rule as `importSheetItem`.
+    private var restoreSheetItem: Binding<RestoreMatchCandidate?> {
+        let sessionID = viewModel.activeSessionID
+        return Binding(
+            get: { viewModel.restoreMatch },
+            set: { newValue in
+                if newValue == nil {
+                    viewModel.restoreSheetDismissed(sessionID: sessionID)
+                } else {
+                    viewModel.restoreMatch = newValue
+                }
+            }
+        )
+    }
+
+    /// Hands files opened from another app to the import pipeline (decision 3 of slice 08).
+    /// With an import already running the view model refuses the handoff and says why, so the
+    /// screen is left as it is.
+    private func drainImportHandoff() {
+        guard onboarding.isComplete, router.pendingImportHandoff != nil else { return }
+        if !viewModel.isImportFlowActive {
+            resetToLibraryRoot()
+            isABSConnectPresented = false
+            isImporterPresented = false
+        }
+        guard let handoff = router.takeImportHandoff() else { return }
+        viewModel.receiveHandoff(handoff, modelContext: modelContext)
     }
 
     // MARK: - Header
@@ -615,7 +700,7 @@ struct ContentView: View {
                 Button {
                     #if DEBUG
                     if E2EFixtures.enabled,
-                       ProcessInfo.processInfo.arguments.contains("-e2e-import") {
+                       !Set(ProcessInfo.processInfo.arguments).isDisjoint(with: ["-e2e-import", "-e2e-import-folder"]) {
                         do {
                             viewModel.handleImportSelection(.success([try E2EFixtures.importSource()]),
                                                             modelContext: modelContext)
@@ -632,6 +717,7 @@ struct ContentView: View {
                     toolbarIconButton(systemName: "plus")
                 }
                 .buttonStyle(.plain)
+                .disabled(viewModel.isImportFlowActive)
                 .accessibilityLabel("Import audiobook")
                 .accessibilityIdentifier("importButton")
             }
@@ -1028,6 +1114,11 @@ struct ContentView: View {
 
     // MARK: - Player Presentation
 
+    private var isPreparingImport: Bool {
+        if case .preparing = viewModel.importPhase { return true }
+        return false
+    }
+
     /// A sheet other than the search sheet is up, so a late open-player request would slide the
     /// player up beneath it.
     private var isAnotherRootSheetPresented: Bool {
@@ -1294,6 +1385,7 @@ struct ContentView: View {
                 Button("Import Audiobook") {
                     isImporterPresented = true
                 }
+                .disabled(viewModel.isImportFlowActive)
                 .buttonStyle(.borderedProminent)
                 .foregroundStyle(Color(UIColor.systemBackground))
 
