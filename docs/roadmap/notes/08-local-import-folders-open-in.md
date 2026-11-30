@@ -240,3 +240,14 @@ Driven with `e2e/node_modules/.bin/agent-device` (T3 device tools were off), fix
   `.transactions` empty. An earlier attempt with the Cancel tap landing after the copy finished imported normally, as expected.
 - Not run: the background-time interruption notice (needs the app backgrounded past its task budget), real Files-app
   folder picking (system picker UI), and the E2E suite (`accessibility-layout.e2e.ts` should be rerun with the UI changes).
+
+## E2E & Docs layer (Sonnet 5.5 implementer)
+
+Files: `Pageless/App/E2EFixtures.swift` (hooks), one line in `ContentView.swift` (the import button also honours `-e2e-import-folder`), `e2e/tests/local-import.e2e.ts`, `e2e/README.md`, `e2e/COVERAGE.md`, `docs/ios/library.md` (new `Import` section), `support.md`, `privacy-policy.md`.
+
+- **Hooks.** `-e2e-import-folder <name>` (implies the import button hook; builds the two-disc fixture with junk and a `broken.mp3`, or `-e2e-import-folder-files <n>` flat files, or `-e2e-import-folder-megabytes <n>` three sparse WAVs, n under 4096), and `-e2e-open-in` now generates WAVs for names it doesn't find. Documented in `e2e/README.md`.
+- **Docs.** `library.md` Import section holds the invariants. `support.md`: the iOS import answer is rewritten (folders, natural order, reorder/remove, cover, Open In, share sheet, AirDrop, originals untouched, keep Unpaged open), and the iOS troubleshooting answer no longer lists only MP3/M4B/AAC and says Ogg/Opus can't be picked; the Android answer (OGG/Opus) is untouched. `privacy-policy.md`: import sources gain the share sheet and AirDrop. Gists not touched: the orchestrator mirrors them after merge.
+- **Results.** 5 files, 50 of 50 in one serial run at `a6d826e` (`e2e/COVERAGE.md` → slice 08 has the commands, per-file counts and the timing notes). Evidence in `/tmp/unpaged-s08-e2e/`.
+- **App findings (no defect).** With skipped files and zero tracks the sheet's footer keeps the skipped-files text instead of "Add at least one file to import." (Save is disabled either way). Loose files without an album tag take their parent folder's name as title (existing rule).
+- **Not run:** the system Files folder picker, iCloud (File Provider) downloads, share sheet and AirDrop, the background-time interruption notice, and a real `onOpenURL` Inbox copy (Swift tests only).
+
