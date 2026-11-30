@@ -124,7 +124,7 @@ private struct PagelessRootView: View {
             .onChange(of: scenePhase) { _, phase in
                 if phase == .active { downloadManager.applicationDidBecomeActive() }
             }
-            .task { await router.sweepLeftoverInboxFiles() }
+            .task { router.sweepLeftoverInboxFiles() }
             #if DEBUG
             .task { E2EFixtures.openInFiles().forEach(router.receiveFile) }
             #endif

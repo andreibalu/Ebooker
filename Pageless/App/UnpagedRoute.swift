@@ -42,9 +42,6 @@ final class UnpagedRouter {
     @ObservationIgnored private let importDebounce: Duration
     @ObservationIgnored private let startAccess: (URL) -> Bool
     @ObservationIgnored private let isAppOwnedInboxFile: (URL) -> Bool
-    /// Whether this launch has delivered a file. The leftover-Inbox sweep skips such a launch,
-    /// because a cold-launch file already sits in the Inbox when the app starts.
-    @ObservationIgnored private(set) var hasReceivedFile = false
 
     init(
         importDebounce: Duration = .milliseconds(400),
@@ -73,13 +70,16 @@ final class UnpagedRouter {
     /// A trailing debounce, restarted per file, closes the batch: a share sheet delivers several
     /// files as separate calls.
     func receiveFile(_ url: URL) {
-        hasReceivedFile = true
         let alreadyHeld = buildingHandoff.urls.contains(url)
             || pendingImportHandoff?.urls.contains(url) == true
         guard !alreadyHeld else { return }
         buildingHandoff.urls.append(url)
         if startAccess(url) { buildingHandoff.accessedURLs.append(url) }
-        if isAppOwnedInboxFile(url) { buildingHandoff.inboxURLs.append(url) }
+        if isAppOwnedInboxFile(url) {
+            buildingHandoff.inboxURLs.append(url)
+            // Held from now until an import flow ends, so a sweep never takes it, however old it looks.
+            AppInbox.protect([url])
+        }
 
         debounceTask?.cancel()
         debounceTask = Task { [weak self, importDebounce] in
@@ -109,11 +109,10 @@ final class UnpagedRouter {
         }
     }
 
-    /// Sweeps Inbox leftovers once per launch, after the system has had time to deliver a
-    /// cold-launch file. Skipped when this launch received one, so a file in flight survives.
-    func sweepLeftoverInboxFiles(afterGrace grace: Duration = .seconds(2)) async {
-        try? await Task.sleep(for: grace)
-        guard !hasReceivedFile, !Task.isCancelled else { return }
+    /// Sweeps old Inbox leftovers once per launch. It deletes only entries more than ten minutes old
+    /// and never a file a flow holds (`AppInbox.sweep`), so it needs no wait for a cold-launch file to
+    /// arrive: that file is fresh.
+    func sweepLeftoverInboxFiles() {
         AppInbox.sweep()
     }
 }

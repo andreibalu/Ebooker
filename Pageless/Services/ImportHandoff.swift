@@ -4,6 +4,7 @@
 //
 
 import Foundation
+import os
 
 /// Files delivered by "Open in Unpaged", the share sheet or AirDrop, waiting to start an import.
 ///
@@ -47,27 +48,88 @@ nonisolated enum AppInbox {
         return false
     }
 
-    /// Empties both Inbox folders. Call at launch, when no import can be open.
+    /// Entries younger than this survive a sweep: a file iOS copied in moments ago may be about to be
+    /// delivered (a late `onOpenURL`), and a clock that jumps on resume from suspension must not age it.
+    static let sweepAge: TimeInterval = 10 * 60
+
+    /// Removes leftover Inbox entries older than `sweepAge`, except any a flow or the router holds.
     static func sweep() {
         sweep(documentsURL: documentsURL, temporaryURL: FileManager.default.temporaryDirectory)
     }
 
-    static func sweep(documentsURL: URL, temporaryURL: URL) {
+    static func sweep(
+        documentsURL: URL,
+        temporaryURL: URL,
+        olderThan age: TimeInterval = sweepAge,
+        now: Date = .now,
+        addedDate: (URL) -> Date? = addedToDirectoryDate
+    ) {
         let fileManager = FileManager.default
-        empty(documentsURL.appendingPathComponent(inboxName, isDirectory: true), fileManager: fileManager)
+        let cutoff = now.addingTimeInterval(-age)
+        func sweepDirectory(_ directory: URL) {
+            let children = (try? fileManager.contentsOfDirectory(
+                at: directory,
+                includingPropertiesForKeys: nil,
+                options: []
+            )) ?? []
+            for child in children where !isProtected(child) && !holdsProtectedEntry(child) {
+                // No readable date means unknown age, so the entry stays.
+                guard let added = addedDate(child), added < cutoff else { continue }
+                try? fileManager.removeItem(at: child)
+            }
+        }
 
+        sweepDirectory(documentsURL.appendingPathComponent(inboxName, isDirectory: true))
         let entries = (try? fileManager.contentsOfDirectory(
             at: temporaryURL,
             includingPropertiesForKeys: nil,
             options: []
         )) ?? []
         for entry in entries where entry.lastPathComponent.hasSuffix(temporaryInboxSuffix) {
-            empty(entry, fileManager: fileManager)
+            sweepDirectory(entry)
         }
+    }
+
+    /// When the entry reached its Inbox folder, falling back to its creation date.
+    static func addedToDirectoryDate(_ url: URL) -> Date? {
+        let values = try? url.resourceValues(forKeys: [.addedToDirectoryDateKey, .creationDateKey])
+        return values?.addedToDirectoryDate ?? values?.creationDate
+    }
+
+    // MARK: - Protection
+
+    private static let protectedPaths = OSAllocatedUnfairLock<Set<String>>(initialState: [])
+
+    /// Marks URLs a flow or the router holds, so no sweep deletes them however old they are.
+    /// `delete` and `unprotect` lift the mark.
+    static func protect(_ urls: [URL]) {
+        let keys = urls.map(pathKey)
+        protectedPaths.withLock { $0.formUnion(keys) }
+    }
+
+    static func unprotect(_ urls: [URL]) {
+        let keys = urls.map(pathKey)
+        protectedPaths.withLock { $0.subtract(keys) }
+    }
+
+    static func isProtected(_ url: URL) -> Bool {
+        let key = pathKey(url)
+        return protectedPaths.withLock { $0.contains(key) }
+    }
+
+    /// A folder is held when any file inside it is, so a held `Disc 1/01.mp3` keeps `Disc 1`.
+    private static func holdsProtectedEntry(_ url: URL) -> Bool {
+        let prefix = pathKey(url) + "/"
+        return protectedPaths.withLock { $0.contains { $0.hasPrefix(prefix) } }
+    }
+
+    private static func pathKey(_ url: URL) -> String {
+        canonicalComponents(url).joined(separator: "/")
     }
 
     /// Deletes only URLs that are inside an Inbox. Anything else is left alone.
     static func delete(_ urls: [URL]) {
+        unprotect(urls)
         for url in urls where isAppOwned(url) {
             try? FileManager.default.removeItem(at: url)
         }
@@ -76,17 +138,6 @@ nonisolated enum AppInbox {
     private static var documentsURL: URL {
         FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first
             ?? FileManager.default.temporaryDirectory
-    }
-
-    private static func empty(_ directory: URL, fileManager: FileManager) {
-        let children = (try? fileManager.contentsOfDirectory(
-            at: directory,
-            includingPropertiesForKeys: nil,
-            options: []
-        )) ?? []
-        for child in children {
-            try? fileManager.removeItem(at: child)
-        }
     }
 
     /// `/private/var/…` and `/var/…` name the same file, and a URL that doesn't exist yet may use either

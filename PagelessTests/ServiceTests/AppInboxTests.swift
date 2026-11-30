@@ -59,7 +59,7 @@ struct AppInboxTests {
             try Data("x".utf8).write(to: url)
         }
 
-        AppInbox.sweep(documentsURL: docs, temporaryURL: tmp)
+        AppInbox.sweep(documentsURL: docs, temporaryURL: tmp, now: .now.addingTimeInterval(3_600))
 
         #expect(!fm.fileExists(atPath: inboxFile.path))
         #expect(!fm.fileExists(atPath: nestedInboxFile.path))
@@ -92,5 +92,89 @@ struct AppInboxTests {
         AppInbox.delete([file])
 
         #expect(!FileManager.default.fileExists(atPath: file.path))
+    }
+
+    // MARK: - Age-aware sweep
+
+    private func makeSandboxInbox() throws -> (sandbox: URL, documents: URL, temporary: URL, old: URL, fresh: URL, oldTmp: URL) {
+        let sandbox = try TestAudio.makeTempDirectory("inbox-age")
+        let docs = sandbox.appendingPathComponent("Documents", isDirectory: true)
+        let tmp = sandbox.appendingPathComponent("tmp", isDirectory: true)
+        let old = docs.appendingPathComponent("Inbox/Old.mp3")
+        let fresh = docs.appendingPathComponent("Inbox/Fresh.mp3")
+        let oldTmp = tmp.appendingPathComponent("andreibaludev.Pageless-Inbox/OldTmp.m4b")
+        for url in [old, fresh, oldTmp] {
+            try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try Data("x".utf8).write(to: url)
+        }
+        return (sandbox, docs, tmp, old, fresh, oldTmp)
+    }
+
+    /// Fails if a launch sweep empties the whole Inbox: a file that arrived moments ago (a late
+    /// `onOpenURL`, or a resume from suspension) would lose its only copy.
+    @Test func sweepRemovesOnlyEntriesOlderThanTheThreshold() throws {
+        let fixture = try makeSandboxInbox()
+        defer { try? FileManager.default.removeItem(at: fixture.sandbox) }
+        let now = Date()
+
+        AppInbox.sweep(
+            documentsURL: fixture.documents,
+            temporaryURL: fixture.temporary,
+            olderThan: 600,
+            now: now,
+            addedDate: { url in
+                url.lastPathComponent == "Fresh.mp3" ? now.addingTimeInterval(-30) : now.addingTimeInterval(-3_600)
+            }
+        )
+
+        #expect(!FileManager.default.fileExists(atPath: fixture.old.path))
+        #expect(!FileManager.default.fileExists(atPath: fixture.oldTmp.path))
+        #expect(FileManager.default.fileExists(atPath: fixture.fresh.path))
+    }
+
+    /// Fails if a file an import flow (or the router) still holds is swept because it is old.
+    @Test func sweepNeverRemovesAProtectedFileEvenWhenOld() throws {
+        let fixture = try makeSandboxInbox()
+        defer { try? FileManager.default.removeItem(at: fixture.sandbox) }
+        let now = Date()
+        AppInbox.protect([fixture.old])
+        defer { AppInbox.unprotect([fixture.old]) }
+
+        AppInbox.sweep(
+            documentsURL: fixture.documents,
+            temporaryURL: fixture.temporary,
+            now: now,
+            addedDate: { _ in now.addingTimeInterval(-3_600) }
+        )
+
+        #expect(FileManager.default.fileExists(atPath: fixture.old.path))
+        #expect(!FileManager.default.fileExists(atPath: fixture.oldTmp.path))
+    }
+
+    /// Fails if the real date lookup reads a just-written file as old, which would make the sweep
+    /// delete every Inbox file regardless of age.
+    @Test func justWrittenFileIsFreshByTheRealDateLookup() throws {
+        let fixture = try makeSandboxInbox()
+        defer { try? FileManager.default.removeItem(at: fixture.sandbox) }
+
+        AppInbox.sweep(documentsURL: fixture.documents, temporaryURL: fixture.temporary)
+
+        #expect(FileManager.default.fileExists(atPath: fixture.fresh.path))
+        #expect(FileManager.default.fileExists(atPath: fixture.old.path))
+    }
+
+    @Test func deleteReleasesTheProtectionOfWhatItRemoves() throws {
+        let inbox = FileManager.default.temporaryDirectory
+            .appendingPathComponent("unit-test-\(UUID().uuidString)-Inbox", isDirectory: true)
+        try FileManager.default.createDirectory(at: inbox, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: inbox) }
+        let file = inbox.appendingPathComponent("Book.mp3")
+        try Data("x".utf8).write(to: file)
+        AppInbox.protect([file])
+        #expect(AppInbox.isProtected(file))
+
+        AppInbox.delete([file])
+
+        #expect(!AppInbox.isProtected(file))
     }
 }

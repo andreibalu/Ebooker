@@ -89,4 +89,24 @@ struct UnpagedRouterImportTests {
         #expect(await waitForHandoff(router))
         #expect(router.takeImportHandoff()?.urls == [a])
     }
+
+    /// Fails if a file the router has received (a cold-launch Inbox copy, say) can be swept for
+    /// being old before an import takes it over, as after a long suspension.
+    @Test func inboxFileHeldByTheRouterSurvivesASweep() async throws {
+        let sandbox = try TestAudio.makeTempDirectory("router-inbox")
+        defer { try? FileManager.default.removeItem(at: sandbox) }
+        let tmp = sandbox.appendingPathComponent("tmp", isDirectory: true)
+        let file = try TestAudio.writeWAV(to: tmp.appendingPathComponent("andreibaludev.Pageless-Inbox/Late.wav"))
+        let router = makeRouter(inbox: [file])
+        router.receiveFile(file)
+
+        AppInbox.sweep(
+            documentsURL: sandbox.appendingPathComponent("Documents", isDirectory: true),
+            temporaryURL: tmp,
+            now: .now.addingTimeInterval(3_600)
+        )
+
+        #expect(FileManager.default.fileExists(atPath: file.path))
+        AppInbox.unprotect([file])
+    }
 }
