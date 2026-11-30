@@ -14,7 +14,8 @@ Temporary. Fold durable rules into `docs/ios/library.md` (import section) before
    only signal is the path: a URL whose symlink-resolved path is inside the app's `Documents/Inbox` or
    `tmp/*-Inbox` is app-owned (`AppInbox.isAppOwned`). App-owned files are copied (not moved, so a retry after a failed
    copy still works) and deleted when the flow ends for any reason (committed, failed, cancelled, refused, tracks removed
-   in the sheet). At launch, with no import open, `AppInbox.sweep()` deletes leftovers. Non-owned URLs are never written.
+   in the sheet). At launch `AppInbox.sweep()` deletes leftovers older than ten minutes (added-to-directory date, creation
+   date as fallback), never one the router or an import holds (`AppInbox.protect`; review round 1). Non-owned URLs are never written.
 3. **Open In routing.** Security-scoped URLs stay out of the `Equatable` route enum. `UnpagedRouter.receiveFile(_:)`
    starts access immediately and appends to a pending `ImportHandoff`; a trailing debounce (~0.4 s, restarted per URL)
    closes the batch and publishes `router.pendingImportHandoff`. `ContentView` drains it with `router.takeImportHandoff()`
@@ -103,18 +104,17 @@ bookkeeping, a second burst appending before drain, the same file twice kept onc
   `UnpagedRouter.init(importDebounce: Duration = .milliseconds(400), startAccess:, isAppOwnedInboxFile:)` (the closures
   default to `startAccessingSecurityScopedResource` and `AppInbox.isAppOwned`; tests pass fakes),
   `receiveFile(_:)`, `private(set) var pendingImportHandoff: ImportHandoff?`, `takeImportHandoff() -> ImportHandoff?`,
-  `hasReceivedFile`, `sweepLeftoverInboxFiles(afterGrace:) async`.
+  `sweepLeftoverInboxFiles()` (was `hasReceivedFile` and `sweepLeftoverInboxFiles(afterGrace:) async` before round 1).
   Access is recorded in `accessedURLs` only when `startAccess` returned true; Inbox URLs go to `inboxURLs`. A URL already
   held (building or pending) is ignored, so one file is never accessed or imported twice. A later burst before a drain
   appends to the pending handoff.
 - **Launch sweeps.** `LibraryMutationTransaction.sweepInterruptedTransactions(rootURL: defaultAudiobooksRoot())` runs in
   `AppDelegate.init`, after the container and before any UI. **`AppInbox.sweep()` can't run there**: on a cold launch
   through Open In, iOS has already copied the file into `Documents/Inbox`, and `onOpenURL` delivers it after
-  `AppDelegate.init`, so an early sweep would delete the file about to be imported. Choice: `PagelessRootView` runs
-  `router.sweepLeftoverInboxFiles()` from `.task`, which waits 2 s, and skips the sweep if the router received any file
-  this launch (`hasReceivedFile`). Leftovers then wait for the next file-free launch. Residual race: a file delivered
-  later than 2 s after the root view appears would find its Inbox copy swept; the import then fails with the normal
-  unreadable-file message. Core's `AppInbox.sweep()` takes no exemption list, so the router is the guard.
+  `AppDelegate.init`. Original choice: `PagelessRootView` waited 2 s and skipped the sweep when the router had received a
+  file. Review round 1 replaced that: the sweep runs at once from `.task` and deletes only entries more than ten minutes
+  old that no flow or router holds, so a late delivery (or a resume from suspension) can't lose its copy; see "Review
+  round 1 fixes".
 - **DEBUG hook.** `-e2e-open-in a.m4b,b.m4b` (names resolve in the `E2EFixtures` folder, last path component only) calls
   `receiveFile` once per launch from a root-view `.task`, only when `-e2e-fixture` is set. Fixture files are not in an
   app Inbox, so they model the open-in-place case.
@@ -250,4 +250,23 @@ Files: `Pageless/App/E2EFixtures.swift` (hooks), one line in `ContentView.swift`
 - **Results.** 5 files, 50 of 50 in one serial run at `a6d826e` (`e2e/COVERAGE.md` → slice 08 has the commands, per-file counts and the timing notes). Evidence in `/tmp/unpaged-s08-e2e/`.
 - **App findings (no defect).** With skipped files and zero tracks the sheet's footer keeps the skipped-files text instead of "Add at least one file to import." (Save is disabled either way). Loose files without an album tag take their parent folder's name as title (existing rule).
 - **Not run:** the system Files folder picker, iCloud (File Provider) downloads, share sheet and AirDrop, the background-time interruption notice, and a real `onOpenURL` Inbox copy (Swift tests only).
+
+## Review round 1 fixes
+
+Two reviewers on PR #116. Evidence outside Git: `/tmp/unpaged-fix-r1-*.log`, `/tmp/unpaged-s08-e2e/`.
+
+| # | Finding | Fix | Commit |
+| --- | --- | --- | --- |
+| 1 | Restore sheet can strand the flow in `.reviewing` | Sheet binding setter calls `restoreSheetDismissed()` (acts only while `restoreMatch` is still set, so Add as new is untouched). A failed adopt keeps the sheet up (`onRestore` returns Bool) and shows the error inside it through `sheetNotice`; a later dismissal ends the flow. Chose "dismiss only on success" over "finish and alert": the listener can retry, and no alert has to present under a closing sheet. | `824909d` |
+| 2 | Cancel during prepare hangs on a File Provider download | `ImportFileAccess.makeReadable` cancels its coordinator from `withTaskCancellationHandler` and maps the error to `CancellationError`. Coordinator sits behind `ImportFileCoordinating` for tests. Residual: a cancel that lands in the instant before `coordinate` starts is caught by the `checkCancellation` right before it, not by the coordinator. | `3223070` |
+| 3 | Cancel during copy only after the dismiss animation | Sheet `onCancel` starts `cancelImport(sessionID:)` at once, then dismisses. | `824909d` |
+| 4 | Stale dismissal cancels a newer flow | `ImportSession.id`, `cancelImport(sessionID:)` no-ops for an ended flow; the sheet `item` binding's setter (not `onDismiss`) acts while the sheet still shows its own flow. | `824909d` |
+| 5 | Repeated Cancel taps spawn several cancels | One `cancelTask` per session, later calls await it. | `824909d` |
+| 6 | Open In refusal alert invisible | `sheetNotice` shown by `importNoticeAlert` inside both sheets; root alert only while preparing. On the unfixed app the root alert did show but the sheet was gone afterwards. E2E: `-e2e-open-in-late`. | `824909d`, `14c0449` |
+| 7 | Inbox sweep timing | Age (10 min, added-to-directory date, creation fallback) plus `AppInbox.protect` for router- and flow-held URLs; 2 s grace and `hasReceivedFile` removed. | `8f43fc0` |
+| 8 | Test gaps | Counting `startAccess`/`stopAccess` seams (picker, handoff, refused handoff, cancel mid-copy, commit), prepare seam and cancel-mid-prepare test. | `824909d` |
+
+Tests that failed on the unfixed code (stubs with the old behaviour, same test files): `AppInboxTests` (3: age, protected, fresh-by-real-date), `ImportFileAccessTests.cancelStopsABlockedCoordinatedReadPromptly` (blocked 5 s, then `couldNotReadFile`), `UnpagedRouterImportTests.inboxFileHeldByTheRouterSurvivesASweep`, and in `LibraryViewModelImportLifecycleTests`: adopt failure, swipe-dismiss of the restore sheet, stale cancel, repeated cancel, refusal inside the sheet, inbox files held by a flow. E2E: the refusal case failed on the unfixed app. Gap tests that passed before and after (they pin behaviour, not a fix): adopt success, Add as new, restore Cancel, cancel mid-prepare, refusal while preparing, the access-balance tests, and the swipe-down E2E case.
+
+Results: touched suites 43 of 43; whole `PagelessStoreKitSetup` + `PagelessTests` 622 tests in 92 suites with 1 failure, `StoreKitTransactionTests.coffeeTipSucceedsRepeatsAndFinishesEachTransaction`, which also fails alone and on the unfixed baseline `740caf6`. E2E `local-import.e2e.ts` 12 of 12.
 
