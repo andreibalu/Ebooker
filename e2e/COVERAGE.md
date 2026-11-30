@@ -10,6 +10,8 @@ This matrix covers every iOS feature except Apple Intelligence and CloudKit itse
 
 ## Validation, slice 07 (library search, filters, series and lists)
 
+Final gate before merge (2026-11-30): `Unpaged e2e` (iPhone 18 Pro, iOS 27.0) at `34eb553`, build installed from that revision, the four files in one serial run: 4 files, 47 of 47 passed in about 31 minutes (`npm --prefix e2e test -- tests/library-search-filters.e2e.ts tests/moment-search.e2e.ts tests/library.e2e.ts tests/accessibility-layout.e2e.ts`). Swift: `xcodebuild … test -parallel-testing-enabled NO` on iPhone 18 Pro (iOS 27.2), 543 tests in 83 suites plus 8 UI tests, `TEST SUCCEEDED`.
+
 `Unpaged e2e` (iPhone 18 Pro, iOS 27.0), branch `feat/07-library-search-filters-and-series` at `2a16c3d`, run serially (`E2E_BUILD_DIR=/tmp/unpaged-e2e-build`, build installed from that revision). Evidence is outside Git.
 
 - `library-search-filters.e2e.ts` (new): 12 of 12 passed. `moment-search.e2e.ts` (now opens the search sheet's Moments scope): 12 of 12. `library.e2e.ts` (Edit Details through the new form's ids): 8 of 8. Rerun: `npm --prefix e2e test -- tests/library-search-filters.e2e.ts tests/moment-search.e2e.ts tests/library.e2e.ts` (32 of 32, about 20 minutes).
