@@ -242,6 +242,38 @@ test('Open In on a cold launch lands on the Library with one sheet holding both 
   expect(existsSync(join(appDataPath(), 'Library', 'Application Support', 'E2EFixtures', 'Open In One.wav'))).toBe(true);
 });
 
+test('an Open In that arrives while the sheet is up is refused inside the sheet and leaves the import alone', async ({ device, screen }) => {
+  // The second file is delivered 6 s after launch, while the first file's sheet is open. The refusal must show
+  // inside the sheet: the root alert can't present under it and would pop up stale after the sheet closes.
+  await device.openApp(bundle, {
+    relaunch: true,
+    launchArguments: [...reset, '-e2e-open-in', 'Open In First.wav', '-e2e-open-in-late', 'Open In Late.wav', '-e2e-open-in-late-after', '6'],
+  });
+  await expect(screen.getByText('Import Audiobook').first()).toBeVisible({ timeout: 30_000 });
+  await expect(screen.getByText('Finish the current import first.').first()).toBeVisible({ timeout: 45_000 });
+  evidence('09-open-in-refused-in-sheet');
+  await tapVisibleCenter(screen.getByRole('button', 'OK'));
+  await expect(screen.getByText('Finish the current import first.')).toBeHidden();
+  // The first import is untouched: still one file, and the late file never replaced it.
+  await expectDetail(screen, 'Files', '1');
+  await tapVisibleCenter(screen.getByTestId('importSheetCancel'));
+  await expect(screen.getByText('Import Audiobook').first()).toBeHidden();
+  // Nothing stale shows up after the sheet closes.
+  await delay(2_000);
+  await expect(screen.getByText('Finish the current import first.')).toBeHidden();
+  await expect(screen.getByTestId('importButton')).toBeEnabled();
+});
+
+test('swiping the import sheet down cancels the import and re-enables the import button', async ({ device, screen }) => {
+  await device.openApp(bundle, { relaunch: true, launchArguments: folderLaunch });
+  await openImportSheet(screen);
+  await screen.swipe({ from: { x: 200, y: 120 }, to: { x: 200, y: 820 } });
+  await expect(screen.getByText('Import Audiobook').first()).toBeHidden({ timeout: 15_000 });
+  await expect(screen.getByTestId('importButton')).toBeEnabled();
+  await screen.getByTestId('libraryTab').tap();
+  await expect(screen.getByText(folderName)).toBeHidden();
+});
+
 test('the single-file import button still imports one file into one book', async ({ device, screen }) => {
   await device.openApp(bundle, { relaunch: true, launchArguments: [...reset, '-e2e-import'] });
   await openImportSheet(screen);

@@ -127,6 +127,7 @@ private struct PagelessRootView: View {
             .task { router.sweepLeftoverInboxFiles() }
             #if DEBUG
             .task { E2EFixtures.openInFiles().forEach(router.receiveFile) }
+            .task { await E2EFixtures.lateOpenInFiles().forEach(router.receiveFile) }
             #endif
     }
 }

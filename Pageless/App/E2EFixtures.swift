@@ -701,14 +701,29 @@ enum E2EFixtures {
     }
 
     private static var openInDelivered = false
+    private static var lateOpenInDelivered = false
 
     /// `-e2e-open-in <name>[,<name>…]` simulates Open In on a cold launch: each name is a file in the
     /// fixture directory, handed to `UnpagedRouter.receiveFile` once. A name with no file there gets a
     /// generated WAV (3 s, 4 s, 5 s… in order), so a test needs no files of its own.
     static func openInFiles() -> [URL] {
-        guard !openInDelivered, enabled, let names = argument("-e2e-open-in"),
-              let directory = try? storeDirectoryWithoutReset() else { return [] }
+        guard !openInDelivered, let names = argument("-e2e-open-in") else { return [] }
         openInDelivered = true
+        return openInURLs(names: names)
+    }
+
+    /// `-e2e-open-in-late <name>[,<name>…]` is the same hand-over after `-e2e-open-in-late-after <seconds>`
+    /// (default 8), so a second Open In reaches the app while its import sheet is already up.
+    static func lateOpenInFiles() async -> [URL] {
+        guard !lateOpenInDelivered, let names = argument("-e2e-open-in-late") else { return [] }
+        lateOpenInDelivered = true
+        let delay = argument("-e2e-open-in-late-after").flatMap(Double.init) ?? 8
+        try? await Task.sleep(for: .seconds(delay))
+        return openInURLs(names: names)
+    }
+
+    private static func openInURLs(names: String) -> [URL] {
+        guard let directory = try? storeDirectoryWithoutReset() else { return [] }
         try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         return names.split(separator: ",").enumerated().map { index, name in
             let url = directory.appendingPathComponent((String(name) as NSString).lastPathComponent)
