@@ -64,5 +64,6 @@ Temporary. Fold durable rules into `docs/ios/library.md` (import section) before
 ## Provider notes
 
 - Antigravity (Gemini Neon) hit its individual quota during the decision review (resets in about 70 hours).
-  Its side-by-side review ran instead on a second Opus 5.5 `high` (other Claude account), and Antigravity
+  Its side-by-side review ran instead on a second Opus 5.5 `high`. The Gmail Claude account then hit its weekly
+  limit (resets 23:00 Bucharest), so that review and the rest of the slice run on the Yahoo account. Antigravity
   roles in this slice go to Claude until the quota resets.
