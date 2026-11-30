@@ -627,6 +627,19 @@ enum E2EFixtures {
         return url
     }
 
+    private static var openInDelivered = false
+
+    /// `-e2e-open-in <name>[,<name>…]` simulates Open In on a cold launch: each name is a file the
+    /// test copied into the fixture directory, handed to `UnpagedRouter.receiveFile` once.
+    static func openInFiles() -> [URL] {
+        guard !openInDelivered, enabled, let names = argument("-e2e-open-in"),
+              let directory = try? storeDirectoryWithoutReset() else { return [] }
+        openInDelivered = true
+        return names.split(separator: ",").map {
+            directory.appendingPathComponent((String($0) as NSString).lastPathComponent)
+        }
+    }
+
     private static func sessionDate(daysAgo: Int, calendar: Calendar = .current) -> Date {
         let today = calendar.startOfDay(for: .now)
         return calendar.date(byAdding: .day, value: -daysAgo, to: today) ?? today

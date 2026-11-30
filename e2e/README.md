@@ -95,6 +95,7 @@ DEBUG-only launch hooks:
 | `-guide-clean-library` | On initial seeding, adds only the LibriVox catalog rows and no audiobooks, so the library starts empty. Used for marketing-site screen recordings. |
 | `-e2e-import` | Makes the import button hand a file to the import pipeline instead of opening the Files picker. |
 | `-e2e-import-file <name>` | Picks `<name>` from the fixture folder for `-e2e-import`. Without it, the app generates a 123-second WAV. |
+| `-e2e-open-in <name>[,<name>…]` | Hands each named file in the fixture folder to the router once at launch, as Open In does on a cold launch. Names resolve like `-e2e-import-file`. Files outside an app Inbox count as opened in place and are never written. |
 | `-e2e-icloud-account` | Reports a signed-in iCloud account to `IcloudSyncGate`, so the free sync toggle, its relaunch rule and every sync-on surface run. The store stays local: fixture launches never use CloudKit. Without it the fixture reads as signed out. |
 | `-e2e-icloud-drive` | Swaps the iCloud Drive container for `E2EFixtures/FakeICloudDrive/Audiobooks/` (`E2ECloudAudioBackend`). Copied-in files upload on a clock and evicted or seeded files download on a clock. Without it iCloud Drive reads as off. |
 | `-e2e-icloud-upload-seconds <n>` / `-e2e-icloud-download-seconds <n>` | Sets how long one fake upload or download takes (defaults 1.5 and 2). |

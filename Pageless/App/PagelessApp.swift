@@ -109,6 +109,10 @@ private struct PagelessRootView: View {
             .environment(downloadManager)
             .environment(router)
             .onOpenURL { url in
+                if url.isFileURL {
+                    router.receiveFile(url)
+                    return
+                }
                 // The innermost onOpenURL receives the URL, so `.resume` hands off to PagelessApp here.
                 if UnpagedRoute(url: url) == .resume {
                     UserDefaults.standard.set(true, forKey: "intent.playLatestBook")
@@ -120,5 +124,9 @@ private struct PagelessRootView: View {
             .onChange(of: scenePhase) { _, phase in
                 if phase == .active { downloadManager.applicationDidBecomeActive() }
             }
+            .task { await router.sweepLeftoverInboxFiles() }
+            #if DEBUG
+            .task { E2EFixtures.openInFiles().forEach(router.receiveFile) }
+            #endif
     }
 }
