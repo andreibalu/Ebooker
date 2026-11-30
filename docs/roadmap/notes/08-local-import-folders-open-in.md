@@ -165,3 +165,33 @@ View model:
 20. Phases: `.idle` to `.preparing` to `.reviewing` for a picked folder of real WAVs; a second selection while not idle is refused without touching held access.
 21. `receiveHandoff` while busy releases the handoff's access, deletes its Inbox copies and alerts; while idle it prepares like the picker.
 22. `cancelImport` during a copy cancels, awaits, rolls back and releases access once; app-owned Inbox files are deleted at the end of every flow, files outside it never.
+
+### Files (Core)
+
+- New: `Services/ImportSelectionExpander.swift` (expansion, order, title disambiguation, coordinated read `ImportFileAccess`), `Services/ImportCopyWorker.swift`, `Services/ImportHandoff.swift` (`ImportHandoff`, `AppInbox`).
+- Changed: `Services/LibraryImportService.swift` (async import, folder-aware `prepareImport`, new errors), `Services/LibraryMutationTransaction.swift` (`stagingDestination(named:)`, `sweepInterruptedTransactions`), `ViewModels/LibraryViewModel.swift`.
+- Tests: `ImportSelectionExpanderTests`, `AppInboxTests`, `InterruptedTransactionSweepTests`, `ImportCopyAndCommitTests`, `LibraryImportPrepareTests`, `LibraryViewModelImportFlowTests`, plus `ImportTestSupport` (WAV generator, un-edited import shorthand). `LibraryImportMutationTests`, `LibraryImportFingerprintTests` and `LibraryViewModelTests` moved to the async API.
+
+### Public API as committed
+
+- `LibraryImportService.prepareImport(from:progress:) async throws -> PendingImportSelection` (`progress: @MainActor (completed, total) -> Void`, defaulted; `CloudLibraryView`'s `prepareImport(from:)` still compiles and now accepts folders).
+- `LibraryImportService.importAudiobook(from:tracks:title:author:coverArtData:modelContext:mutationEnvironment:progress:backgroundTask:copy:) async throws -> Audiobook`. `progress` is `@Sendable (fraction, completedTracks, totalTracks)`; `backgroundTask` and `copy` are test seams.
+- `LibraryImportError` gains `unsupportedFormat(URL)`, `tooManyFiles(limit:)`, `interrupted` (its text is "Import was interrupted. Tap Save to try again."). The sync `importAudiobook(from:title:author:modelContext:…)` is gone; no production caller used it.
+- `PendingImportSelection.skippedFileCount`, `.folderName` (both defaulted in the memberwise init).
+- `ImportPhase` (as in Cross-layer API); `LibraryViewModel.importPhase` (`private(set)`), `isImportFlowActive`, `handleImportSelection(_:modelContext:)`, `receiveHandoff(_:modelContext:)`, `cancelPreparation()`, `cancelImport() async`, `importAudiobook(_:tracks:title:author:coverArtData:modelContext:) async throws`, plus the unchanged `routePreparedImport`, `adoptRestoreMatch`, `dismissRestoreMatchAndAddAsNew`, `cancelRestoreMatch`, `releaseSecurityScopedAccess`, `urlsHoldingSecurityAccess`.
+- `ImportHandoff(urls:accessedURLs:inboxURLs:)`, `AppInbox.isAppOwned(_:)`, `AppInbox.sweep()`, `AppInbox.delete(_:)`, `LibraryMutationTransaction.sweepInterruptedTransactions(rootURL:)` (`rootURL` defaults to the library root).
+
+### Core decisions made while building
+
+- `.copying(completedTracks:)` counts finished files; the UI may show `completedTracks + 1` as the file in flight. The phase turns `.committing` when the last file reports done.
+- `LibraryViewModel.importAudiobook` returns normally when `cancelImport()` cancelled it (that call ends the flow) and throws everything else. A duplicate found at Save or after the copy alerts "Already in Library" and ends the flow instead of throwing.
+- Duplicate titles: when any two titles in the selection match, every track that sits in a subfolder gets the "Folder · " prefix (root-level tracks keep theirs), so the list reads the same style throughout.
+- AVFoundation load failures now map to `unsupportedFormat` (was the raw AV error). Picked files are not filtered by extension; folder files are (`UTType` conforms to `.audio`).
+- Failure after the insert (promote or save) still goes through `rollbackAndRethrow`, which calls `modelContext.rollback()`; only the copy window is transaction-only.
+- `LibraryViewModel.importMutationEnvironment` and `importCopySeam` exist for tests; the app leaves the defaults.
+
+### Test results (iPhone 16 Pro, 213BB5C1…, serial, `-derivedDataPath /tmp/unpaged-core-dd`)
+
+- New and touched suites plus `OrphanRestoreServiceTests` and `CloudLibraryRestoreTests`: 92 tests in 11 suites, passed three runs in a row.
+- Whole `PagelessTests` target: 600 tests in 90 suites passed.
+- Not run: E2E (`e2e/`), anything on a physical device (File Provider downloads of real iCloud files, AirDrop, background-task expiry by iOS). The off-main copy is asserted with `Thread.isMainThread` inside the copy seam; expiry is simulated through the seam.
