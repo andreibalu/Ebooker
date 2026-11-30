@@ -128,7 +128,9 @@ final class LibraryViewModel {
             for url in handoff.accessedURLs {
                 stopAccess(url)
             }
-            AppInbox.delete(handoff.inboxURLs)
+            // A repeat delivery of a file the running flow holds must not delete that flow's copy.
+            // Its access was started again for this handoff, so the stop above stays balanced.
+            AppInbox.delete(handoff.inboxURLs.filter { !session.inboxURLs.contains($0) })
             if importPhase != .idle {
                 presentImportRefusal()
             }

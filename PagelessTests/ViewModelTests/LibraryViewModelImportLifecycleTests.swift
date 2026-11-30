@@ -327,6 +327,31 @@ struct LibraryViewModelImportLifecycleTests {
         #expect(log.stopCount(for: other) == 1)
     }
 
+    /// Fails when refusing a repeat delivery of a file the running flow holds deletes that flow's
+    /// Inbox copy: the open sheet's Save would then fail to read its own track.
+    @Test func refusedRepeatOfAHeldInboxFileKeepsTheRunningFlowsCopy() async throws {
+        let documents = try #require(FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first)
+        let inbox = documents.appendingPathComponent("Inbox", isDirectory: true)
+        try FileManager.default.createDirectory(at: inbox, withIntermediateDirectories: true)
+        let file = try TestAudio.writeWAV(to: inbox.appendingPathComponent("Held-\(UUID().uuidString).wav"))
+        defer { try? FileManager.default.removeItem(at: file) }
+        #expect(AppInbox.isAppOwned(file))
+        let (_, context) = try makeContext()
+        let viewModel = LibraryViewModel()
+        let log = AccessLog()
+        log.attach(to: viewModel)
+        viewModel.receiveHandoff(ImportHandoff(urls: [file], accessedURLs: [], inboxURLs: [file]), modelContext: context)
+        await waitForPreparation(viewModel)
+        #expect(viewModel.pendingImport != nil)
+
+        viewModel.receiveHandoff(ImportHandoff(urls: [file], accessedURLs: [file], inboxURLs: [file]), modelContext: context)
+
+        #expect(FileManager.default.fileExists(atPath: file.path(percentEncoded: false)))
+        #expect(log.stopCount(for: file) == 1)
+        await viewModel.cancelImport()
+        #expect(!FileManager.default.fileExists(atPath: file.path(percentEncoded: false)))
+    }
+
     /// While the preparing banner is the only UI there is no sheet, so the root alert is right.
     @Test func refusedHandoffWhilePreparingUsesTheRootAlert() async throws {
         let root = try TestAudio.makeTempDirectory("lifecycle")
