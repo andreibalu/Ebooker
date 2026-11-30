@@ -219,6 +219,40 @@ nonisolated final class SystemImportFileCoordinator: ImportFileCoordinating, @un
     func cancel() { coordinator.cancel() }
 }
 
+/// Cancels a coordinator until its blocking call has returned. One `cancel()` can land before the
+/// system call has started, where it is lost, so after the first one it repeats every 50 ms.
+private nonisolated final class CancelPump: @unchecked Sendable {
+    private let coordinator: any ImportFileCoordinating
+    private let lock = NSLock()
+    private var started = false
+    private var finished = false
+
+    init(_ coordinator: any ImportFileCoordinating) { self.coordinator = coordinator }
+
+    /// Called from the cancellation handler, possibly more than once and possibly after `finish()`.
+    func start() {
+        let shouldRun = lock.withLock {
+            guard !started, !finished else { return false }
+            started = true
+            return true
+        }
+        guard shouldRun else { return }
+        coordinator.cancel()
+        Task.detached { [self] in
+            while !isFinished {
+                try? await Task.sleep(for: .milliseconds(50))
+                if isFinished { return }
+                coordinator.cancel()
+            }
+        }
+    }
+
+    /// The coordinated read has returned: nothing is left to cancel.
+    func finish() { lock.withLock { finished = true } }
+
+    private var isFinished: Bool { lock.withLock { finished } }
+}
+
 /// Makes a picked file readable before it is probed or copied.
 nonisolated enum ImportFileAccess {
     /// A coordinated read makes a File Provider (iCloud Drive and others) download the file first,
@@ -235,7 +269,10 @@ nonisolated enum ImportFileAccess {
         var readError: Error?
         var coordinationFailed = false
         // A File Provider download can block the coordinated read for minutes, and the coordinator
-        // only stops when told, so cancelling the task cancels it.
+        // only stops when told, so cancelling the task cancels it. `NSFileCoordinator.cancel()` does
+        // nothing before `coordinate` has begun, so the pump repeats it until the read has returned.
+        let pump = CancelPump(coordinator)
+        defer { pump.finish() }
         await withTaskCancellationHandler {
             do {
                 try Task.checkCancellation()
@@ -250,8 +287,9 @@ nonisolated enum ImportFileAccess {
             } catch {
                 coordinationFailed = true
             }
+            pump.finish()
         } onCancel: {
-            coordinator.cancel()
+            pump.start()
         }
         // A cancelled coordination reports an error; for the caller it is a cancel, not an unreadable file.
         try Task.checkCancellation()
