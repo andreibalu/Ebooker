@@ -54,7 +54,13 @@ Screenshot display types in the API lag device names: the 6.9" set (1320×2868) 
 
 Standing request (owner, 2026-11-29): every feature merged to `main` goes to internal TestFlight so the owner can try it.
 
-1. **CloudKit schema first.** When the feature adds or changes a synced SwiftData field or model, TestFlight builds sync against the Production CloudKit environment, and records carrying fields Production doesn't have fail to sync. Stop after the merge and ask the owner to deploy the Development schema to Production (CloudKit Console → Deploy Schema Changes); start the build only once the owner confirms (owner, 2026-11-30). A feature with no synced-schema change skips this step.
+1. **CloudKit schema first.** When the feature adds or changes a synced SwiftData field or model, deploy the schema to the Production CloudKit environment before building. TestFlight and App Store builds sync against Production, and records carrying fields Production doesn't have fail to sync. Development learns a field only when a Debug build with sync on saves a record carrying it, so it can lag the code: on 2026-11-30 it was missing twelve `Audiobook` fields and Production had no record types at all. In CloudKit Console (container `iCloud.andreibaludev.Pageless`):
+   - Compare each Development record type with the synced models. A property becomes `CD_<name>`; `Bool` and `Int` are `INT64`, `Date` is `TIMESTAMP`.
+   - Add missing fields by exporting the Development schema, adding them in the style of their neighbours, and importing the file back (Import Schema replaces Development with the file).
+   - Deploy Schema Changes, read the diff, then check Production's field counts. Production fields can never be removed, so nothing unintended may be in the diff.
+   - The agent signs in itself (owner, 2026-11-30). The owner's Apple Account password is in the Keychain under `real-account-simulators`, for the owner's row in `~/.config/real-account-simulators/devices.tsv`. T3's preview browser drops a pasted password, so drive a local Playwright Chromium that reads the Keychain itself, and ask the owner only for the two-factor code through `request_secret`. Delete the browser profile afterwards.
+
+   A feature with no synced-schema change skips this step.
 2. Point `dev` at the merged commit: `git push origin <main sha>:refs/heads/dev` (add `--force` when `dev` holds other commits).
 3. `scripts/xcode-cloud-build.sh Internal`.
 4. Find the new build under `/v1/builds` (`filter%5Bapp%5D=<app id>`, newest first) and wait for `processingState` `VALID`. If the upload fails with ITMS-90186 or ITMS-90062, the marketing version is already approved: bump `VERSION` and the pbxproj (Steps → 1), merge, and start again.
