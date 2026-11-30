@@ -198,31 +198,64 @@ nonisolated enum ImportSelectionExpander {
     }
 }
 
+/// A coordinated read that can be stopped from another thread. The system one wraps
+/// `NSFileCoordinator`; tests stand in a blocking fake.
+nonisolated protocol ImportFileCoordinating: Sendable {
+    /// Blocks until the file is coordinated (a File Provider may download it first), runs `accessor`
+    /// with the readable URL, and throws when coordination fails or is cancelled.
+    func coordinateRead(at url: URL, accessor: (URL) -> Void) throws
+    func cancel()
+}
+
+nonisolated final class SystemImportFileCoordinator: ImportFileCoordinating, @unchecked Sendable {
+    private let coordinator = NSFileCoordinator(filePresenter: nil)
+
+    func coordinateRead(at url: URL, accessor: (URL) -> Void) throws {
+        var coordinationError: NSError?
+        coordinator.coordinate(readingItemAt: url, options: [], error: &coordinationError, byAccessor: accessor)
+        if let coordinationError { throw coordinationError }
+    }
+
+    func cancel() { coordinator.cancel() }
+}
+
 /// Makes a picked file readable before it is probed or copied.
 nonisolated enum ImportFileAccess {
     /// A coordinated read makes a File Provider (iCloud Drive and others) download the file first,
     /// and fails with the file's name when it can't be read. Blocks, so it runs off the main actor.
     @concurrent
-    static func makeReadable(_ url: URL) async throws {
+    static func makeReadable(
+        _ url: URL,
+        coordinator: any ImportFileCoordinating = SystemImportFileCoordinator()
+    ) async throws {
         try Task.checkCancellation()
         let accessed = url.startAccessingSecurityScopedResource()
         defer { if accessed { url.stopAccessingSecurityScopedResource() } }
 
-        var coordinationError: NSError?
         var readError: Error?
-        NSFileCoordinator(filePresenter: nil).coordinate(
-            readingItemAt: url,
-            options: [],
-            error: &coordinationError
-        ) { readableURL in
+        var coordinationFailed = false
+        // A File Provider download can block the coordinated read for minutes, and the coordinator
+        // only stops when told, so cancelling the task cancels it.
+        await withTaskCancellationHandler {
             do {
-                let handle = try FileHandle(forReadingFrom: readableURL)
-                try handle.close()
+                try Task.checkCancellation()
+                try coordinator.coordinateRead(at: url) { readableURL in
+                    do {
+                        let handle = try FileHandle(forReadingFrom: readableURL)
+                        try handle.close()
+                    } catch {
+                        readError = error
+                    }
+                }
             } catch {
-                readError = error
+                coordinationFailed = true
             }
+        } onCancel: {
+            coordinator.cancel()
         }
-        if coordinationError != nil || readError != nil {
+        // A cancelled coordination reports an error; for the caller it is a cancel, not an unreadable file.
+        try Task.checkCancellation()
+        if coordinationFailed || readError != nil {
             throw LibraryImportError.couldNotReadFile(url)
         }
     }
