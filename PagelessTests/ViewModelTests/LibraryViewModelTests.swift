@@ -35,7 +35,7 @@ struct LibraryViewModelTests {
         #expect(vm.isShowingAlert)
     }
 
-    @Test func importRaceUsesDuplicateAlertAndCleanupPath() throws {
+    @Test func importRaceUsesDuplicateAlertAndCleanupPath() async throws {
         let container = try makeContainer()
         let context = container.mainContext
         let vm = makeViewModel()
@@ -45,7 +45,14 @@ struct LibraryViewModelTests {
         vm.pendingImport = pending
         vm.urlsHoldingSecurityAccess = pending.sourceURLs
 
-        try vm.importAudiobook(pending, title: "Copy", author: "", modelContext: context)
+        try await vm.importAudiobook(
+            pending,
+            tracks: pending.tracks,
+            title: "Copy",
+            author: "",
+            coverArtData: nil,
+            modelContext: context
+        )
 
         #expect(vm.pendingImport == nil)
         #expect(vm.urlsHoldingSecurityAccess.isEmpty)

@@ -183,11 +183,19 @@ final class LibraryMutationTransaction {
         return file
     }
 
-    func stageCopy(from sourceURL: URL, named fileName: String) throws -> URL {
+    /// Where a staged file named `fileName` lands, checked to sit directly inside staging. The async
+    /// import copies there itself (off the main actor) instead of through `stageCopy`.
+    func stagingDestination(named fileName: String) throws -> URL {
         let destinationURL = stagingURL.appendingPathComponent(fileName, isDirectory: false).standardizedFileURL
-        guard destinationURL.deletingLastPathComponent() == stagingURL.standardizedFileURL else {
+        guard !fileName.isEmpty,
+              destinationURL.deletingLastPathComponent() == stagingURL.standardizedFileURL else {
             throw LibraryMutationError.pathOutsideAudiobooks(destinationURL)
         }
+        return destinationURL
+    }
+
+    func stageCopy(from sourceURL: URL, named fileName: String) throws -> URL {
+        let destinationURL = try stagingDestination(named: fileName)
 
         let accessed = sourceURL.startAccessingSecurityScopedResource()
         defer {
@@ -310,6 +318,37 @@ final class LibraryMutationTransaction {
             )
         }
         throw operationError
+    }
+
+    /// Run once at launch. Removes the leftovers of an import killed during its copy: an uncommitted
+    /// transaction that holds staging and no backup. A transaction with a `backup*` folder is a delete
+    /// or restore that may hold the only copy of a book's audio, and a committed one is already handled
+    /// by `retryCommittedCleanup`, so both are kept.
+    static func sweepInterruptedTransactions(
+        rootURL: URL? = nil,
+        fileManager: FileManager = .default
+    ) {
+        let root = (rootURL ?? defaultAudiobooksRoot(using: fileManager)).standardizedFileURL
+        let transactionsRoot = root.appendingPathComponent(".transactions", isDirectory: true)
+        guard let entries = try? fileManager.contentsOfDirectory(
+            at: transactionsRoot,
+            includingPropertiesForKeys: nil,
+            options: []
+        ) else { return }
+
+        for entry in entries {
+            func exists(_ name: String) -> Bool {
+                fileManager.fileExists(atPath: entry.appendingPathComponent(name).path(percentEncoded: false))
+            }
+            guard !exists("committed"), exists("staging") else { continue }
+            let children = (try? fileManager.contentsOfDirectory(atPath: entry.path(percentEncoded: false))) ?? []
+            guard !children.contains(where: { $0.hasPrefix("backup") }) else { continue }
+            do {
+                try fileManager.removeItem(at: entry)
+            } catch {
+                log.error("Interrupted library import cleanup failed")
+            }
+        }
     }
 
     private func validateTarget(_ url: URL) throws {

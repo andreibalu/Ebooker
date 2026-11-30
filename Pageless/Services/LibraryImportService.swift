@@ -7,6 +7,7 @@ import AVFoundation
 import CryptoKit
 import Foundation
 import SwiftData
+import UIKit
 
 struct PendingImportSelection: Identifiable {
     let id = UUID()
@@ -15,6 +16,10 @@ struct PendingImportSelection: Identifiable {
     let suggestedAuthor: String
     let coverArtData: Data?
     let tracks: [TrackImportPreview]
+    /// Folder-mode files that were unreadable or unplayable and left out. Picked files never skip.
+    var skippedFileCount: Int = 0
+    /// Display name of the picked folder, only when exactly one folder was picked.
+    var folderName: String?
 
     var totalDuration: Double {
         tracks.reduce(0) { $0 + $1.duration }
@@ -32,12 +37,15 @@ struct TrackImportPreview: Identifiable {
     let contentFingerprint: String?
 }
 
-enum LibraryImportError: LocalizedError {
+nonisolated enum LibraryImportError: LocalizedError {
     case noAudioFiles
     case couldNotReadFile(URL)
+    case unsupportedFormat(URL)
+    case tooManyFiles(limit: Int)
     case couldNotCreateStorage
     case invalidTitle
     case alreadyInLibrary
+    case interrupted
 
     var errorDescription: String? {
         switch self {
@@ -45,12 +53,18 @@ enum LibraryImportError: LocalizedError {
             "Choose at least one audio file to create an audiobook."
         case .couldNotReadFile(let url):
             "The file \(url.lastPathComponent) could not be accessed."
+        case .unsupportedFormat(let url):
+            "Unpaged can't play \(url.lastPathComponent). Its format isn't supported."
+        case .tooManyFiles(let limit):
+            "That's more than \(limit) audio files. Choose a smaller folder or fewer files."
         case .couldNotCreateStorage:
             "The app could not create local storage for this audiobook."
         case .invalidTitle:
             "Give the audiobook a title before importing it."
         case .alreadyInLibrary:
             "This audiobook is already in your library."
+        case .interrupted:
+            "Import was interrupted. Tap Save to try again."
         }
     }
 }
@@ -63,55 +77,87 @@ private struct ExtractedTrackMetadata {
 }
 
 enum LibraryImportService {
-    static func prepareImport(from urls: [URL]) async throws -> PendingImportSelection {
-        let audioURLs = urls
-            .filter { !$0.hasDirectoryPath }
-            .sorted { $0.lastPathComponent.localizedStandardCompare($1.lastPathComponent) == .orderedAscending }
-
-        guard !audioURLs.isEmpty else {
-            throw LibraryImportError.noAudioFiles
-        }
+    /// Expands folders, reads each file (downloading it from a File Provider if needed), and gathers
+    /// metadata and fingerprints. `progress` reports files finished out of the total, on the main actor.
+    /// Folder files that can't be read or played are skipped and counted; a file the user picked
+    /// directly fails the whole import.
+    static func prepareImport(
+        from urls: [URL],
+        progress: @MainActor (_ completed: Int, _ total: Int) -> Void = { _, _ in }
+    ) async throws -> PendingImportSelection {
+        let expansion = try await ImportSelectionExpander.expandOffMain(urls)
+        let candidates = expansion.candidates
 
         var previews: [TrackImportPreview] = []
+        var subfolders: [[String]] = []
         var metadatas: [ExtractedTrackMetadata] = []
+        var skippedFileCount = 0
 
-        for url in audioURLs {
-            let (duration, metadata) = try await loadDurationAndMetadata(for: url)
-            metadatas.append(metadata)
+        progress(0, candidates.count)
+        for (index, candidate) in candidates.enumerated() {
+            try Task.checkCancellation()
+            let url = candidate.url
+            do {
+                try await ImportFileAccess.makeReadable(url)
+                let (duration, metadata) = try await loadDurationAndMetadata(for: url)
+                let embeddedTitle = metadata.title?.trimmingCharacters(in: .whitespacesAndNewlines)
+                let trackTitle = (embeddedTitle?.isEmpty == false ? embeddedTitle! : url.deletingPathExtension().lastPathComponent)
+                let fingerprint = await fingerprint(url: url, durationSeconds: duration)
 
-            let embeddedTitle = metadata.title?.trimmingCharacters(in: .whitespacesAndNewlines)
-            let trackTitle = (embeddedTitle?.isEmpty == false ? embeddedTitle! : url.deletingPathExtension().lastPathComponent)
-            let fingerprint = await fingerprint(url: url, durationSeconds: duration)
-
-            previews.append(
-                TrackImportPreview(
-                    sourceURL: url,
-                    title: trackTitle,
-                    originalFileName: url.lastPathComponent,
-                    duration: duration,
-                    contentFingerprint: fingerprint
+                metadatas.append(metadata)
+                subfolders.append(candidate.subfolder)
+                previews.append(
+                    TrackImportPreview(
+                        sourceURL: url,
+                        title: trackTitle,
+                        originalFileName: url.lastPathComponent,
+                        duration: duration,
+                        contentFingerprint: fingerprint
+                    )
                 )
+            } catch {
+                if Task.isCancelled || error is CancellationError { throw CancellationError() }
+                guard candidate.fromFolder else { throw error }
+                skippedFileCount += 1
+            }
+            progress(index + 1, candidates.count)
+        }
+
+        guard !previews.isEmpty else { throw LibraryImportError.noAudioFiles }
+
+        let titles = ImportSelectionExpander.disambiguatedTitles(previews.map(\.title), subfolders: subfolders)
+        let tracks = zip(previews, titles).map { preview, title in
+            TrackImportPreview(
+                sourceURL: preview.sourceURL,
+                title: title,
+                originalFileName: preview.originalFileName,
+                duration: preview.duration,
+                contentFingerprint: preview.contentFingerprint
             )
         }
 
+        let audioURLs = tracks.map(\.sourceURL)
         let coverArtData = metadatas.compactMap(\.artworkData).first
         let suggestedAuthor = metadatas
             .compactMap { $0.artist?.trimmingCharacters(in: .whitespacesAndNewlines) }
             .first { !$0.isEmpty } ?? ""
-        let suggestedTitle = suggestedTitle(from: metadatas, audioURLs: audioURLs)
+        let suggestedTitle = suggestedTitle(from: metadatas, audioURLs: audioURLs, folderName: expansion.folderName)
 
         return PendingImportSelection(
             sourceURLs: audioURLs,
             suggestedTitle: suggestedTitle,
             suggestedAuthor: suggestedAuthor,
             coverArtData: coverArtData,
-            tracks: previews
+            tracks: tracks,
+            skippedFileCount: skippedFileCount,
+            folderName: expansion.folderName
         )
     }
 
     private static func suggestedTitle(
         from metadatas: [ExtractedTrackMetadata],
-        audioURLs: [URL]
+        audioURLs: [URL],
+        folderName: String?
     ) -> String {
         let albumNames = metadatas
             .compactMap { $0.albumName?.trimmingCharacters(in: .whitespacesAndNewlines) }
@@ -127,33 +173,112 @@ enum LibraryImportService {
             return single
         }
 
+        if let folderName, !folderName.isEmpty {
+            return folderName
+        }
+
         return titleSuggestion(for: audioURLs)
     }
 
+    typealias BackgroundTaskStarter =
+        @MainActor (_ onExpiration: @escaping @MainActor @Sendable () -> Void) -> @MainActor () -> Void
+
+    /// Asks iOS for extra time to finish the copy if the user leaves the app. Returns the call that
+    /// ends the task. The expiration handler runs when time is up, so the copy can stop and roll back.
+    static func beginUIKitBackgroundTask(
+        onExpiration: @escaping @MainActor @Sendable () -> Void
+    ) -> @MainActor () -> Void {
+        final class Box { var identifier = UIBackgroundTaskIdentifier.invalid }
+        let box = Box()
+        let end: @MainActor () -> Void = {
+            guard box.identifier != .invalid else { return }
+            UIApplication.shared.endBackgroundTask(box.identifier)
+            box.identifier = .invalid
+        }
+        box.identifier = UIApplication.shared.beginBackgroundTask(withName: "Unpaged import") {
+            onExpiration()
+            end()
+        }
+        return end
+    }
+
+    /// Main-actor bookkeeping shared by the copy, the expiration handler and the cancel handler.
+    private final class CopyState {
+        var didExpire = false
+    }
+
+    /// Copies the (edited) track list into a transaction's staging folder off the main actor, then
+    /// inserts the book and commits. After the copy there is no `await`: the duplicate re-check,
+    /// insert, promote, save and commit run as one main-actor step.
+    ///
+    /// A failure or cancel during the copy rolls back the transaction only. `modelContext.rollback()`
+    /// would also discard unrelated unsaved edits, so it is reserved for failures after the insert.
     @discardableResult
     static func importAudiobook(
         from pending: PendingImportSelection,
+        tracks: [TrackImportPreview],
         title: String,
         author: String,
+        coverArtData: Data?,
         modelContext: ModelContext,
-        mutationEnvironment: LibraryMutationEnvironment = .live()
-    ) throws -> Audiobook {
+        mutationEnvironment: LibraryMutationEnvironment = .live(),
+        progress: @escaping ImportCopyWorker.Progress = { _, _, _ in },
+        backgroundTask: BackgroundTaskStarter = LibraryImportService.beginUIKitBackgroundTask,
+        copy: ImportCopyWorker.CopySeam? = nil
+    ) async throws -> Audiobook {
         let trimmedTitle = title.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmedTitle.isEmpty else {
             throw LibraryImportError.invalidTitle
         }
+        guard !tracks.isEmpty else {
+            throw LibraryImportError.noAudioFiles
+        }
 
-        if try findActiveDuplicate(for: pending, modelContext: modelContext) != nil {
+        if try findActiveDuplicate(forTracks: tracks, modelContext: modelContext) != nil {
             throw LibraryImportError.alreadyInLibrary
         }
 
         let transaction = try LibraryMutationTransaction(environment: mutationEnvironment)
+        let storedFileNames = tracks.enumerated().map { index, track in
+            "\(String(format: "%03d", index + 1))-\(sanitizedFileName(from: track.originalFileName))"
+        }
+
+        // Copy off the main actor. The transaction object stays here; only values cross over.
+        let state = CopyState()
         do {
-            let storedFileNames = pending.tracks.enumerated().map { index, track in
-                "\(String(format: "%03d", index + 1))-\(sanitizedFileName(from: track.originalFileName))"
+            let jobs = try zip(tracks, storedFileNames).map { track, storedFileName in
+                StagedCopyJob(
+                    source: track.sourceURL,
+                    destination: try transaction.stagingDestination(named: storedFileName)
+                )
             }
-            for (track, storedFileName) in zip(pending.tracks, storedFileNames) {
-                _ = try transaction.stageCopy(from: track.sourceURL, named: storedFileName)
+            let copyTask = Task { try await ImportCopyWorker.copyAll(jobs, progress: progress, copy: copy) }
+            let endBackgroundTask = backgroundTask {
+                state.didExpire = true
+                copyTask.cancel()
+            }
+            defer { endBackgroundTask() }
+            try await withTaskCancellationHandler {
+                try await copyTask.value
+            } onCancel: {
+                copyTask.cancel()
+            }
+            try Task.checkCancellation()
+        } catch {
+            let operationError: Error = state.didExpire ? LibraryImportError.interrupted : error
+            do {
+                try transaction.rollback()
+            } catch {
+                throw LibraryMutationError.rollbackFailed(operationError: operationError, rollbackError: error)
+            }
+            throw operationError
+        }
+
+        // From here to the return there is no suspension point.
+        do {
+            // CloudKit may have synced a matching book while the copy ran.
+            if try findActiveDuplicate(forTracks: tracks, modelContext: modelContext) != nil {
+                throw LibraryImportError.alreadyInLibrary
             }
 
             let folderName = UUID().uuidString
@@ -165,13 +290,13 @@ enum LibraryImportService {
                 title: trimmedTitle,
                 author: author.trimmingCharacters(in: .whitespacesAndNewlines),
                 folderName: folderName,
-                coverArtData: pending.coverArtData,
-                totalDuration: pending.totalDuration
+                coverArtData: coverArtData,
+                totalDuration: tracks.reduce(0) { $0 + $1.duration }
             )
             AudioDefaults.apply(to: audiobook)
 
             modelContext.insert(audiobook)
-            for (index, track) in pending.tracks.enumerated() {
+            for (index, track) in tracks.enumerated() {
                 let savedTrack = AudioTrack(
                     title: track.title,
                     originalFileName: track.originalFileName,
@@ -198,6 +323,15 @@ enum LibraryImportService {
             if case LibraryMutationError.modelCommittedButTransactionMarkerFailed = error {
                 throw error
             }
+            if case LibraryImportError.alreadyInLibrary = error {
+                // Nothing was inserted yet, so the transaction alone undoes it.
+                do {
+                    try transaction.rollback()
+                } catch {
+                    throw LibraryMutationError.rollbackFailed(operationError: LibraryImportError.alreadyInLibrary, rollbackError: error)
+                }
+                throw error
+            }
             try LibraryMutationTransaction.rollbackAndRethrow(
                 error,
                 modelContext: modelContext,
@@ -212,11 +346,18 @@ enum LibraryImportService {
         _ pending: PendingImportSelection,
         matching audiobook: Audiobook
     ) -> Bool {
-        guard pending.tracks.count == audiobook.tracks.count else { return false }
+        hasExactFingerprintMultiset(pending.tracks, matching: audiobook)
+    }
 
-        let pendingFingerprints = pending.tracks.compactMap(\.contentFingerprint)
+    static func hasExactFingerprintMultiset(
+        _ tracks: [TrackImportPreview],
+        matching audiobook: Audiobook
+    ) -> Bool {
+        guard tracks.count == audiobook.tracks.count else { return false }
+
+        let pendingFingerprints = tracks.compactMap(\.contentFingerprint)
         let existingFingerprints = audiobook.tracks.compactMap(\.contentFingerprint)
-        guard pendingFingerprints.count == pending.tracks.count,
+        guard pendingFingerprints.count == tracks.count,
               existingFingerprints.count == audiobook.tracks.count else {
             return false
         }
@@ -236,11 +377,18 @@ enum LibraryImportService {
         for pending: PendingImportSelection,
         modelContext: ModelContext
     ) throws -> Audiobook? {
+        try findActiveDuplicate(forTracks: pending.tracks, modelContext: modelContext)
+    }
+
+    static func findActiveDuplicate(
+        forTracks tracks: [TrackImportPreview],
+        modelContext: ModelContext
+    ) throws -> Audiobook? {
         let books = try modelContext.fetch(FetchDescriptor<Audiobook>())
         return books.first { audiobook in
             audiobook.isDownloaded
                 && !audiobook.isFreeBook
-                && hasExactFingerprintMultiset(pending, matching: audiobook)
+                && hasExactFingerprintMultiset(tracks, matching: audiobook)
         }
     }
 
@@ -487,7 +635,17 @@ enum LibraryImportService {
     private static func loadDurationAndMetadata(for url: URL) async throws -> (Double, ExtractedTrackMetadata) {
         try await withSecurityScopedAccess(to: url) {
             let asset = AVURLAsset(url: url)
-            let duration = try await asset.load(.duration)
+            let duration: CMTime
+            do {
+                let (loadedDuration, isPlayable) = try await asset.load(.duration, .isPlayable)
+                guard isPlayable else { throw LibraryImportError.unsupportedFormat(url) }
+                duration = loadedDuration
+            } catch let error as LibraryImportError {
+                throw error
+            } catch {
+                if Task.isCancelled { throw CancellationError() }
+                throw LibraryImportError.unsupportedFormat(url)
+            }
             let metadata = await extractMetadata(from: asset)
             return (max(duration.seconds, 0), metadata)
         }

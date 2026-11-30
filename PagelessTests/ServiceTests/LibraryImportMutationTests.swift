@@ -10,21 +10,22 @@ import Testing
 
 @MainActor
 struct LibraryImportMutationTests {
-    @Test func importCopyFailureLeavesNoPartialBookOrStorage() throws {
+    @Test func importCopyFailureLeavesNoPartialBookOrStorage() async throws {
         let root = try makeTemporaryRoot()
         defer { try? FileManager.default.removeItem(at: root) }
         let source = try makeSourceFile(in: root, name: "chapter.m4a")
         let pending = makePending(source: source)
         let (container, context) = try makeContainerAndContext()
-        let environment = makeEnvironment(root: root, copyError: .copy)
+        let environment = makeEnvironment(root: root)
 
         do {
-            _ = try LibraryImportService.importAudiobook(
+            _ = try await LibraryImportService.importAudiobook(
                 from: pending,
                 title: "Book",
                 author: "Author",
                 modelContext: context,
-                mutationEnvironment: environment
+                mutationEnvironment: environment,
+                copy: { _, _ in throw MutationTestError.copy }
             )
             Issue.record("Expected copy failure")
         } catch MutationTestError.copy {
@@ -36,7 +37,7 @@ struct LibraryImportMutationTests {
         #expect(try transactionEntries(in: root).isEmpty)
     }
 
-    @Test func importSaveFailureLeavesNoRefetchableBookOrStorage() throws {
+    @Test func importSaveFailureLeavesNoRefetchableBookOrStorage() async throws {
         let root = try makeTemporaryRoot()
         defer { try? FileManager.default.removeItem(at: root) }
         let source = try makeSourceFile(in: root, name: "chapter.m4a")
@@ -45,7 +46,7 @@ struct LibraryImportMutationTests {
         let environment = makeEnvironment(root: root, saveError: .save)
 
         do {
-            _ = try LibraryImportService.importAudiobook(
+            _ = try await LibraryImportService.importAudiobook(
                 from: pending,
                 title: "Book",
                 author: "Author",
@@ -62,7 +63,7 @@ struct LibraryImportMutationTests {
         #expect(try transactionEntries(in: root).isEmpty)
     }
 
-    @Test func importPromoteFailureLeavesNoPartialBookOrStorage() throws {
+    @Test func importPromoteFailureLeavesNoPartialBookOrStorage() async throws {
         let root = try makeTemporaryRoot()
         defer { try? FileManager.default.removeItem(at: root) }
         let source = try makeSourceFile(in: root, name: "chapter.m4a")
@@ -71,7 +72,7 @@ struct LibraryImportMutationTests {
         let environment = makeEnvironment(root: root, moveError: .promote)
 
         do {
-            _ = try LibraryImportService.importAudiobook(
+            _ = try await LibraryImportService.importAudiobook(
                 from: pending,
                 title: "Book",
                 author: "Author",
@@ -218,14 +219,14 @@ struct LibraryImportMutationTests {
         #expect(try transactionEntries(in: root).isEmpty)
     }
 
-    @Test func committedModelSurvivesCleanupFailureAndFreshInitializationRetriesIt() throws {
+    @Test func committedModelSurvivesCleanupFailureAndFreshInitializationRetriesIt() async throws {
         let root = try makeTemporaryRoot()
         defer { try? FileManager.default.removeItem(at: root) }
         let source = try makeSourceFile(in: root, name: "chapter.m4a")
         let (container, context) = try makeContainerAndContext()
         let environment = makeEnvironment(root: root, removeOnceError: .cleanup)
 
-        let book = try LibraryImportService.importAudiobook(
+        let book = try await LibraryImportService.importAudiobook(
             from: makePending(source: source),
             title: "Book",
             author: "Author",
@@ -242,7 +243,7 @@ struct LibraryImportMutationTests {
         #expect(try transactionEntries(in: root).isEmpty)
     }
 
-    @Test func markerWriteFailureDoesNotSilentlyReportSuccessOrRollbackCommittedModel() throws {
+    @Test func markerWriteFailureDoesNotSilentlyReportSuccessOrRollbackCommittedModel() async throws {
         let root = try makeTemporaryRoot()
         defer { try? FileManager.default.removeItem(at: root) }
         let source = try makeSourceFile(in: root, name: "chapter.m4a")
@@ -254,7 +255,7 @@ struct LibraryImportMutationTests {
         )
 
         do {
-            _ = try LibraryImportService.importAudiobook(
+            _ = try await LibraryImportService.importAudiobook(
                 from: makePending(source: source),
                 title: "Book",
                 author: "Author",
@@ -284,7 +285,7 @@ struct LibraryImportMutationTests {
         #expect(try transactionEntries(in: root).isEmpty)
     }
 
-    @Test func rollbackFailurePreservesOperationAndRollbackErrors() throws {
+    @Test func rollbackFailurePreservesOperationAndRollbackErrors() async throws {
         let root = try makeTemporaryRoot()
         defer { try? FileManager.default.removeItem(at: root) }
         let source = try makeSourceFile(in: root, name: "chapter.m4a")
@@ -292,7 +293,7 @@ struct LibraryImportMutationTests {
         let environment = makeEnvironment(root: root, saveError: .save, removeError: .rollback)
 
         do {
-            _ = try LibraryImportService.importAudiobook(
+            _ = try await LibraryImportService.importAudiobook(
                 from: makePending(source: source),
                 title: "Book",
                 author: "Author",
@@ -463,7 +464,7 @@ struct LibraryImportMutationTests {
         #expect(String(data: try Data(contentsOf: folder.appendingPathComponent("001-chapter.m4a")), encoding: .utf8) == "old-audio")
     }
 
-    @Test func successfulImportLeavesNoTransactionDebris() throws {
+    @Test func successfulImportLeavesNoTransactionDebris() async throws {
         let root = try makeTemporaryRoot()
         defer { try? FileManager.default.removeItem(at: root) }
         let source = try makeSourceFile(in: root, name: "chapter.m4a")
@@ -471,7 +472,7 @@ struct LibraryImportMutationTests {
         defer { withExtendedLifetime(container) {} }
         let pending = makePending(source: source)
 
-        _ = try LibraryImportService.importAudiobook(
+        _ = try await LibraryImportService.importAudiobook(
             from: pending,
             title: "Book",
             author: "Author",

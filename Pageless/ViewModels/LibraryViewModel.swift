@@ -12,13 +12,50 @@ struct RestoreMatchCandidate: Identifiable {
     let orphan: Audiobook
 }
 
+enum ImportPhase: Equatable {
+    case idle
+    /// Expanding folders and reading files. `total` is 0 until the folder walk finishes.
+    case preparing(completed: Int, total: Int)
+    /// The import sheet or the restore prompt is open and waiting for the user.
+    case reviewing
+    /// `completedTracks` counts files fully copied; a label for the file in flight is `completedTracks + 1`.
+    case copying(fraction: Double, completedTracks: Int, totalTracks: Int)
+    /// All files are copied and the book is being saved. Not cancellable.
+    case committing
+}
+
+/// Everything one import flow holds until it ends: security-scoped access, our own Inbox copies, and
+/// the running task. Created when a selection starts, emptied only by `LibraryViewModel.finishSession()`.
+private struct ImportSession {
+    var accessedURLs: [URL] = []
+    var inboxURLs: [URL] = []
+    var prepareTask: Task<Void, Never>?
+    var copyTask: Task<Void, Error>?
+}
+
 @MainActor
 @Observable
 final class LibraryViewModel {
     // MARK: - Import workflow
 
     var pendingImport: PendingImportSelection?
-    var urlsHoldingSecurityAccess: [URL] = []
+    private(set) var importPhase: ImportPhase = .idle
+
+    /// Any import step is open or running: the picker, Open In and the folder button are blocked meanwhile.
+    var isImportFlowActive: Bool { importPhase != .idle }
+
+    @ObservationIgnored private var session = ImportSession()
+
+    /// Where staged imports go, and an optional replacement for the file copy. Tests set these so a
+    /// run never writes to the real library or needs a large file; the app keeps the defaults.
+    @ObservationIgnored var importMutationEnvironment: LibraryMutationEnvironment = .live()
+    @ObservationIgnored var importCopySeam: ImportCopyWorker.CopySeam?
+
+    /// URLs this flow started security-scoped access on. Stopped once, by `releaseSecurityScopedAccess()`.
+    var urlsHoldingSecurityAccess: [URL] {
+        get { session.accessedURLs }
+        set { session.accessedURLs = newValue }
+    }
 
     /// Set when `prepareImport` detects an orphan cloud-synced book whose tracks fingerprint-match
     /// the file the user just picked. The ImportAudiobookSheet branches on this and offers
@@ -38,30 +75,89 @@ final class LibraryViewModel {
 
     // MARK: - Import
 
+    /// The file picker's result: files, folders, or both.
     func handleImportSelection(_ result: Result<[URL], Error>, modelContext: ModelContext) {
         switch result {
         case .success(let urls):
-            let audioURLs = urls
-                .filter { !$0.hasDirectoryPath }
-                .sorted { $0.lastPathComponent.localizedStandardCompare($1.lastPathComponent) == .orderedAscending }
-            guard !audioURLs.isEmpty else {
+            guard !urls.isEmpty else {
                 presentAlert(message: "Choose at least one audio file.")
                 return
             }
-            let accessed: [URL] = audioURLs.filter { $0.startAccessingSecurityScopedResource() }
-            urlsHoldingSecurityAccess = accessed
-            Task {
-                do {
-                    let pending = try await LibraryImportService.prepareImport(from: audioURLs)
-                    routePreparedImport(pending, modelContext: modelContext)
-                } catch {
-                    releaseSecurityScopedAccess()
-                    presentAlert(message: error.localizedDescription)
-                }
+            guard importPhase == .idle else {
+                presentAlert(title: "Import in Progress", message: "Finish the current import first.")
+                return
             }
+            let accessed = urls.filter { $0.startAccessingSecurityScopedResource() }
+            beginPreparing(urls: urls, accessedURLs: accessed, inboxURLs: urls.filter(AppInbox.isAppOwned), modelContext: modelContext)
         case .failure(let error):
             presentAlert(message: error.localizedDescription)
         }
+    }
+
+    /// Files from "Open in Unpaged", the share sheet or AirDrop. The router already started access.
+    /// While another import is open the handoff is refused and everything it holds is released.
+    func receiveHandoff(_ handoff: ImportHandoff, modelContext: ModelContext) {
+        guard importPhase == .idle, !handoff.isEmpty else {
+            for url in handoff.accessedURLs {
+                url.stopAccessingSecurityScopedResource()
+            }
+            AppInbox.delete(handoff.inboxURLs)
+            if importPhase != .idle {
+                presentAlert(title: "Import in Progress", message: "Finish the current import first.")
+            }
+            return
+        }
+        beginPreparing(
+            urls: handoff.urls,
+            accessedURLs: handoff.accessedURLs,
+            inboxURLs: handoff.inboxURLs + handoff.urls.filter(AppInbox.isAppOwned),
+            modelContext: modelContext
+        )
+    }
+
+    private func beginPreparing(urls: [URL], accessedURLs: [URL], inboxURLs: [URL], modelContext: ModelContext) {
+        session = ImportSession(accessedURLs: accessedURLs, inboxURLs: inboxURLs)
+        importPhase = .preparing(completed: 0, total: 0)
+        session.prepareTask = Task {
+            do {
+                let pending = try await LibraryImportService.prepareImport(from: urls) { completed, total in
+                    applyPrepareProgress(completed: completed, total: total)
+                }
+                try Task.checkCancellation()
+                session.prepareTask = nil
+                routePreparedImport(pending, modelContext: modelContext)
+            } catch {
+                // A cancel is `cancelImport()`'s to finish: it awaits this task, then releases.
+                if Task.isCancelled { return }
+                session.prepareTask = nil
+                finishSession()
+                presentAlert(message: error.localizedDescription)
+            }
+        }
+    }
+
+    private func applyPrepareProgress(completed: Int, total: Int) {
+        guard case .preparing = importPhase else { return }
+        importPhase = .preparing(completed: completed, total: total)
+    }
+
+    /// Cancel from the preparing banner.
+    func cancelPreparation() {
+        guard case .preparing = importPhase else { return }
+        Task { await cancelImport() }
+    }
+
+    /// Ends the flow from any phase: cancels the running prepare or copy, waits for it to finish
+    /// (the copy rolls its transaction back before it returns), then releases access and deletes our
+    /// Inbox copies. Safe to call when nothing is running.
+    func cancelImport() async {
+        let prepareTask = session.prepareTask
+        let copyTask = session.copyTask
+        prepareTask?.cancel()
+        copyTask?.cancel()
+        await prepareTask?.value
+        _ = await copyTask?.result
+        finishSession()
     }
 
     /// Routes a prepared own-book import through active duplicate detection before the specialized
@@ -72,30 +168,81 @@ final class LibraryViewModel {
                 handleAlreadyInLibrary()
             } else if let orphan = OrphanRestoreService.findMatch(for: pending, modelContext: modelContext) {
                 restoreMatch = RestoreMatchCandidate(pending: pending, orphan: orphan)
+                importPhase = .reviewing
             } else {
                 pendingImport = pending
+                importPhase = .reviewing
             }
         } catch {
-            releaseSecurityScopedAccess()
+            finishSession()
             presentAlert(message: error.localizedDescription)
         }
     }
 
-    func importAudiobook(_ pending: PendingImportSelection, title: String, author: String, modelContext: ModelContext) throws {
-        do {
-            let book = try LibraryImportService.importAudiobook(
+    /// Saves the reviewed (possibly reordered or trimmed) track list. On a duplicate it alerts and ends
+    /// the flow. Other errors, including an interrupted copy, leave the sheet open and are thrown.
+    /// A cancel through `cancelImport()` returns normally; that call finishes the flow.
+    func importAudiobook(
+        _ pending: PendingImportSelection,
+        tracks: [TrackImportPreview],
+        title: String,
+        author: String,
+        coverArtData: Data?,
+        modelContext: ModelContext
+    ) async throws {
+        switch importPhase {
+        case .copying, .committing: return
+        default: break
+        }
+
+        importPhase = .copying(fraction: 0, completedTracks: 0, totalTracks: tracks.count)
+        let environment = importMutationEnvironment
+        let copySeam = importCopySeam
+        let reportProgress: ImportCopyWorker.Progress = { [weak self] fraction, completed, total in
+            let viewModel = self
+            Task { @MainActor in
+                viewModel?.applyCopyProgress(fraction: fraction, completedTracks: completed, totalTracks: total)
+            }
+        }
+        let task = Task {
+            let book = try await LibraryImportService.importAudiobook(
                 from: pending,
+                tracks: tracks,
                 title: title,
                 author: author,
-                modelContext: modelContext
+                coverArtData: coverArtData,
+                modelContext: modelContext,
+                mutationEnvironment: environment,
+                progress: reportProgress,
+                copy: copySeam
             )
             CloudAudioStore.shared.bookAdded(book)
-            pendingImport = nil
-            releaseSecurityScopedAccess()
+        }
+        session.copyTask = task
+
+        do {
+            try await task.value
+            session.copyTask = nil
+            finishSession()
         } catch LibraryImportError.alreadyInLibrary {
+            session.copyTask = nil
             handleAlreadyInLibrary()
+        } catch is CancellationError {
+            // `cancelImport()` cancelled the copy and finishes the flow after this task has ended.
+            session.copyTask = nil
         } catch {
+            session.copyTask = nil
+            importPhase = .reviewing
             throw error
+        }
+    }
+
+    private func applyCopyProgress(fraction: Double, completedTracks: Int, totalTracks: Int) {
+        guard case .copying = importPhase else { return }
+        if completedTracks >= totalTracks, totalTracks > 0 {
+            importPhase = .committing
+        } else {
+            importPhase = .copying(fraction: fraction, completedTracks: completedTracks, totalTracks: totalTracks)
         }
     }
 
@@ -109,8 +256,7 @@ final class LibraryViewModel {
                 modelContext: modelContext
             )
             CloudAudioStore.shared.bookAudioReplaced(book)
-            restoreMatch = nil
-            releaseSecurityScopedAccess()
+            finishSession()
         } catch {
             presentAlert(message: error.localizedDescription)
         }
@@ -125,15 +271,28 @@ final class LibraryViewModel {
 
     /// User cancelled both flows; release security scopes.
     func cancelRestoreMatch() {
-        restoreMatch = nil
-        releaseSecurityScopedAccess()
+        finishSession()
     }
 
+    /// Stops the held security-scoped access once and deletes our own Inbox copies. Called only
+    /// from `finishSession()`, after any running task has ended.
     func releaseSecurityScopedAccess() {
-        for url in urlsHoldingSecurityAccess {
+        for url in session.accessedURLs {
             url.stopAccessingSecurityScopedResource()
         }
-        urlsHoldingSecurityAccess = []
+        session.accessedURLs = []
+        AppInbox.delete(session.inboxURLs)
+        session.inboxURLs = []
+    }
+
+    /// The one place a flow ends: release, clear the session and the sheet state, go idle.
+    /// Callers have already cancelled and awaited any task of the flow.
+    private func finishSession() {
+        releaseSecurityScopedAccess()
+        session = ImportSession()
+        pendingImport = nil
+        restoreMatch = nil
+        importPhase = .idle
     }
 
     // MARK: - Delete
@@ -338,9 +497,7 @@ final class LibraryViewModel {
     }
 
     private func handleAlreadyInLibrary() {
-        pendingImport = nil
-        restoreMatch = nil
-        releaseSecurityScopedAccess()
+        finishSession()
         presentAlert(
             title: "Already in Library",
             message: LibraryImportError.alreadyInLibrary.localizedDescription
