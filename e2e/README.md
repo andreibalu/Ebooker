@@ -44,7 +44,7 @@ Run one flow from this directory:
 E2E_TELEMETRY_DISABLED=1 npx e2e run tests/native-flows.e2e.ts --grep 'playback'
 ```
 
-During preparation, the upstream mobile runner warms its XCTest driver and may open the app without launch arguments. The dedicated simulator keeps this warm-up separate from existing user libraries. Unless you set `AGENT_DEVICE_STATE_DIR`, the driver keeps runtime metadata/cache in `~/.agent-device`. These are local test-driver files, not app dependencies.
+During preparation, the upstream mobile runner warms its XCTest driver and may open the app without launch arguments. The dedicated simulator keeps this warm-up separate from existing user libraries. Unless you set `AGENT_DEVICE_STATE_DIR`, the driver keeps runtime metadata/cache in `~/.agent-device`. These are local test-driver files, not app dependencies. That shared state includes a long-lived daemon that keeps the `TMPDIR` of whichever session started it. Once that folder is deleted, every test fails with `snapshot failed: xcodebuild build-for-testing failed`, and the runner log (`~/.agent-device/sessions/*/runner.log`) shows `couldNotFindTmpDir`. Set `AGENT_DEVICE_STATE_DIR` to a folder in your scratch directory to get a fresh daemon. The first run in it prepares the driver again, which takes about a minute.
 
 Reports go to `e2e/.e2e/report.json`, `junit.xml`, and `summary.md`. Failures retain screenshots. Git ignores generated evidence, dependencies, and `.env*`. Keep useful run evidence outside Git. Record actual counts and limitations in the coverage matrix. Do not claim device-only flows passed.
 
