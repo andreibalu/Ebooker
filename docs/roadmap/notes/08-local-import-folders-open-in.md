@@ -195,3 +195,48 @@ View model:
 - New and touched suites plus `OrphanRestoreServiceTests` and `CloudLibraryRestoreTests`: 92 tests in 11 suites, passed three runs in a row.
 - Whole `PagelessTests` target: 600 tests in 90 suites passed.
 - Not run: E2E (`e2e/`), anything on a physical device (File Provider downloads of real iCloud files, AirDrop, background-task expiry by iOS). The off-main copy is asserted with `Thread.isMainThread` inside the copy seam; expiry is simulated through the seam.
+
+## UI layer (Opus 5.5 implementer)
+
+Files: `Pageless/Views/ImportAudiobookSheet.swift`, `Pageless/Views/ContentView.swift`, new `Pageless/Views/ImportPreparingBanner.swift`.
+
+- **Sheet API.** `ImportAudiobookSheet(pending:phase:onImport:)`; `phase` is `viewModel.importPhase` passed in so progress redraws;
+  `onImport(tracks, title, author, coverArtData) async throws`. Title and author are trimmed; `coverArtData` is picked ?? embedded
+  (never the generated cover).
+- **Ending the flow.** Success: the view model's `finishSession()` clears `pendingImport`, which closes the sheet. Cancel: the
+  button dismisses (allowed while copying, disabled while `.committing`), and the sheet's `onDismiss` in `ContentView` runs
+  `Task { await viewModel.cancelImport() }`; `importAudiobook` then returns normally, so the sheet doesn't dismiss twice.
+  `LibraryImportError.interrupted` keeps the sheet up with an inline "Import was interrupted. Tap Save to try again." row
+  (`importInterrupted`); other errors show the existing "Could Not Import" alert. `.interactiveDismissDisabled` while copying,
+  committing or between the Save tap and the first phase change.
+- **Editing.** Local `@State` copy of the tracks with `onMove`/`onDelete`, `EditButton` in the "Imported Files" header
+  (`importTracksEdit`), editing locked while busy. Save disabled at zero tracks or a blank title. Row ids
+  `importTrackRow-<index>` follow the current order. At accessibility sizes a track row stacks its duration under the names.
+- **Cover.** `PhotosPicker` (`importCoverButton`) → `CoverCropView` → JPEG 0.85, the same as `AudiobookDetailView`; the
+  detail screen is unchanged (its picker code isn't shared: extracting it would have meant editing the detail screen, outside
+  this layer). "Use Original Cover" (`importUseOriginalCover`) shows only when a photo was picked.
+- **Preparing banner.** `ImportPreparingBanner` sits between the navigation stack and the mini player while `.preparing`
+  ("Preparing 85 of 400…", "Preparing…" while the total is 0), with Cancel → `cancelPreparation()`. Its row stacks at
+  accessibility sizes. Both Import buttons (header `+`, empty-state) are disabled while `isImportFlowActive`.
+- **Open In draining.** `onChange(of: router.pendingImportHandoff != nil, initial: true)` and `onChange(of: onboarding.isComplete)`
+  call `drainImportHandoff()`. With no flow active it reuses the `pendingRoute` reset (now `resetToLibraryRoot()`: player,
+  Settings, Plus, search, edit/list sheets, stats, stack pop, `.allBooks`) plus ABS connect and the system picker, then
+  `receiveHandoff`. With a flow active it leaves the screen alone and lets `receiveHandoff` refuse with its alert.
+
+### UI verification (2026-11-30, `Unpaged e2e` iOS 27, E6A83627…, `-derivedDataPath /tmp/unpaged-ui-dd`)
+
+Driven with `e2e/node_modules/.bin/agent-device` (T3 device tools were off), fixtures as WAVs copied into the app's
+`E2EFixtures/` folder and handed over with `-e2e-open-in`. Screenshots in `/tmp/unpaged-s08-ui-shots/` (outside Git):
+
+- `stub-01…06`: built before Core landed, against local stubs of Core's API in a scratch copy (same view code). Default sheet
+  from a 5-file Open In (natural order, generated cover, Files 5 / 7m, "3 files skipped" footer from the stub), edit mode after
+  deleting a row and dragging Chapter 10 above Chapter 03 (Files 4 / 6m), picked + cropped photo cover with "Use Original
+  Cover" (tapping it restored the generated cover), dark (`-appAppearance dark`), and accessibility-extra-extra-large top and
+  track rows.
+- On the real Core build: `01-preparing-banner-light.png` (400-file handoff, "Preparing 85 of 400…", `+` disabled, Library
+  tab selected by the drain), `02-copy-progress-light.png` (3 × 480 MB, "Importing 3 of 3…" with a determinate bar, Save
+  reads "Importing…", fields and Edit disabled), `03-after-import-light.png` (sheet closed, book added).
+  Cancel during a 3.6 GB copy (Save, then Cancel ~1.6 s later): sheet closed, no book added, no `Audiobooks/<uuid>` folder,
+  `.transactions` empty. An earlier attempt with the Cancel tap landing after the copy finished imported normally, as expected.
+- Not run: the background-time interruption notice (needs the app backgrounded past its task budget), real Files-app
+  folder picking (system picker UI), and the E2E suite (`accessibility-layout.e2e.ts` should be rerun with the UI changes).
