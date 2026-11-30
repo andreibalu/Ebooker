@@ -662,7 +662,7 @@ struct ContentView: View {
                 Button {
                     #if DEBUG
                     if E2EFixtures.enabled,
-                       ProcessInfo.processInfo.arguments.contains("-e2e-import") {
+                       !Set(ProcessInfo.processInfo.arguments).isDisjoint(with: ["-e2e-import", "-e2e-import-folder"]) {
                         do {
                             viewModel.handleImportSelection(.success([try E2EFixtures.importSource()]),
                                                             modelContext: modelContext)
