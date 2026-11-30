@@ -60,3 +60,9 @@ Temporary. Fold durable rules into `docs/ios/library.md` (import section) before
 10. **Public docs.** `support.md` (iOS import FAQ) gains folder import, Open In / share sheet, reorder/remove, cover.
     `privacy-policy.md` and `EULA.md` are unchanged: no new data, network, permission or purchase terms.
     The Gist mirror of `support.md` is updated after merge.
+
+## Provider notes
+
+- Antigravity (Gemini Neon) hit its individual quota during the decision review (resets in about 70 hours).
+  Its side-by-side review ran instead on a second Opus 5.5 `high` (other Claude account), and Antigravity
+  roles in this slice go to Claude until the quota resets.
