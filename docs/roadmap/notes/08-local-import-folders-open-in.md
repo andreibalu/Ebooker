@@ -87,9 +87,81 @@ DEBUG `-e2e-open-in <name>[,<name>…]` feeds fixture-directory files into `rout
 
 UI (`ImportAudiobookSheet.swift`, `ContentView.swift`): picker types, handoff draining (3), sheet per 6–8.
 
+## System layer (Info.plist, router, launch)
+
+Committed on `feat/08-local-import-folders-open-in`: `Info.plist`, `UnpagedRouter`, `PagelessRootView.onOpenURL`,
+`AppDelegate`, the DEBUG `-e2e-open-in` hook (`E2EFixtures.openInFiles()`), `e2e/README.md`, and
+`PagelessTests/UnpagedRouterImportTests.swift` (4 tests: one handoff per burst with a restarted debounce, access/Inbox
+bookkeeping, a second burst appending before drain, the same file twice kept once).
+
+- **Type check (iOS 27.2 Simulator, `UTType(filenameExtension:)`).** `m4b` is `com.apple.protected-mpeg-4-audio-b`, conforms
+  to `.audio`. Also conform: `m4a`, `mp3`, `aac`, `flac`, `wav`, and `aax` (`com.audible.aax-audiobook`, so it is offered
+  and fails with the unsupported-format message). `opus` and `ogg` are dynamic types that do **not** conform, so Files
+  won't offer them and a folder scan drops them. The built app's Info.plist carries `CFBundleDocumentTypes` and
+  `LSSupportsOpeningDocumentsInPlace = true`.
+- **API as committed.**
+  `UnpagedRouter.init(importDebounce: Duration = .milliseconds(400), startAccess:, isAppOwnedInboxFile:)` (the closures
+  default to `startAccessingSecurityScopedResource` and `AppInbox.isAppOwned`; tests pass fakes),
+  `receiveFile(_:)`, `private(set) var pendingImportHandoff: ImportHandoff?`, `takeImportHandoff() -> ImportHandoff?`,
+  `hasReceivedFile`, `sweepLeftoverInboxFiles(afterGrace:) async`.
+  Access is recorded in `accessedURLs` only when `startAccess` returned true; Inbox URLs go to `inboxURLs`. A URL already
+  held (building or pending) is ignored, so one file is never accessed or imported twice. A later burst before a drain
+  appends to the pending handoff.
+- **Launch sweeps.** `LibraryMutationTransaction.sweepInterruptedTransactions(rootURL: defaultAudiobooksRoot())` runs in
+  `AppDelegate.init`, after the container and before any UI. **`AppInbox.sweep()` can't run there**: on a cold launch
+  through Open In, iOS has already copied the file into `Documents/Inbox`, and `onOpenURL` delivers it after
+  `AppDelegate.init`, so an early sweep would delete the file about to be imported. Choice: `PagelessRootView` runs
+  `router.sweepLeftoverInboxFiles()` from `.task`, which waits 2 s, and skips the sweep if the router received any file
+  this launch (`hasReceivedFile`). Leftovers then wait for the next file-free launch. Residual race: a file delivered
+  later than 2 s after the root view appears would find its Inbox copy swept; the import then fails with the normal
+  unreadable-file message. Core's `AppInbox.sweep()` takes no exemption list, so the router is the guard.
+- **DEBUG hook.** `-e2e-open-in a.m4b,b.m4b` (names resolve in the `E2EFixtures` folder, last path component only) calls
+  `receiveFile` once per launch from a root-view `.task`, only when `-e2e-fixture` is set. Fixture files are not in an
+  app Inbox, so they model the open-in-place case.
+- **Verified here.** Built with `generic/platform=iOS Simulator` against a throwaway worktree that stubbed Core's
+  `ImportHandoff`, `AppInbox` and `sweepInterruptedTransactions` (Core hadn't committed them); the build and the 4 router
+  tests passed on `iPhone 16` (iOS 27.2). **Not run:** a build against Core's real types, the cold-launch Open In E2E,
+  and a physical Open In from Files, the share sheet or AirDrop.
+
 ## Provider notes
 
 - Antigravity (Gemini Neon) hit its individual quota during the decision review (resets in about 70 hours).
   Its side-by-side review ran instead on a second Opus 5.5 `high`. The Gmail Claude account then hit its weekly
   limit (resets 23:00 Bucharest), so that review and the rest of the slice run on the Yahoo account. Antigravity
   roles in this slice go to Claude until the quota resets.
+
+## Core layer (Sonnet 5.5 implementer)
+
+### Failure list (written before the tests and the code)
+
+Selection expansion (`ImportSelectionExpander`, pure, tested with temp directories):
+1. Nested discs come out in per-component natural order: `Disc 1/01`, `Disc 2/01`, `Disc 2/10`, not string order.
+2. `Chapter 2` sorts before `Chapter 10`, at file and at folder level.
+3. `.DS_Store`, other hidden files and folders, `__MACOSX/`, packages and non-audio files (`.txt`) never appear.
+4. An iCloud stub `.Chapter 3.mp3.icloud` maps to `Chapter 3.mp3` (the real URL, not the stub); a hidden stub does not appear.
+5. Several picked items (folder plus loose files) concatenate in natural order of their top-level names.
+6. 500 audio files pass, 501 throw `tooManyFiles`; junk-only or empty folders throw `noAudioFiles`.
+7. Title fallback: exactly one picked folder gives `folderName`; two folders or only files give nil; a shared album tag still wins.
+8. Duplicate track titles in subfolders get the subfolder prefix ("Disc 2 · 01"); with no duplicates titles stay untouched.
+9. Folder mode skips an unplayable file and counts it; an explicitly picked unplayable file throws `unsupportedFormat`.
+
+App Inbox (`AppInbox`):
+10. `/private/var/...` and `/var/...` spellings of the same path both count as inside the Inbox; `tmp/<id>-Inbox` counts; the Inbox directory itself, a sibling directory and a `..` escape do not.
+11. `sweep` empties the Inbox directories and keeps unrelated files; `delete` removes only app-owned URLs.
+
+Transactions (`LibraryMutationTransaction`):
+12. Startup sweep removes an uncommitted transaction that holds staging only, keeps one with a `backup*` folder, keeps a committed one for the existing cleanup, and keeps one whose staging was already promoted.
+
+Copy and commit (`ImportCopyWorker`, `LibraryImportService.importAudiobook` async):
+13. The copy runs off the main thread (asserted inside the copy seam).
+14. A cancel between chunks of one file stops the copy, rolls back staging, leaves no transaction folder and no book.
+15. A copy failure rolls back the transaction only: an unrelated unsaved model change in the same context survives.
+16. Progress is monotonic, ends at 1.0 with every track counted, and never goes out of range for zero-byte files.
+17. Background-task expiration cancels the copy, rolls back and surfaces `interrupted`; the background task is ended on every path (success, failure, cancel, expiry).
+18. A duplicate that appears while the copy runs (a CloudKit merge) is caught by the re-check after the copy: no book added, staging gone, `alreadyInLibrary`.
+19. Edited track lists (reorder, removal) give stored names, `orderIndex`, duration and cover data that follow the edited list; zero tracks throws.
+
+View model:
+20. Phases: `.idle` to `.preparing` to `.reviewing` for a picked folder of real WAVs; a second selection while not idle is refused without touching held access.
+21. `receiveHandoff` while busy releases the handoff's access, deletes its Inbox copies and alerts; while idle it prepares like the picker.
+22. `cancelImport` during a copy cancels, awaits, rolls back and releases access once; app-owned Inbox files are deleted at the end of every flow, files outside it never.
