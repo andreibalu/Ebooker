@@ -136,6 +136,52 @@ final class Audiobook: Identifiable {
         set { _isFavorite = newValue }
     }
 
+    // Series and user lists (slice 07). Nullable backing fields for lightweight migration and CloudKit,
+    // like `Moment._categoriesRaw`. The setters below normalize, so every writer stores the same shape.
+    private var _seriesName: String?
+    private var _seriesSequence: String?
+    private var _listNamesRaw: String?
+
+    /// The series this book belongs to (trimmed, nil when empty).
+    var seriesName: String? {
+        get { Self.trimmedOrNil(_seriesName) }
+        set { _seriesName = Self.trimmedOrNil(newValue) }
+    }
+
+    /// The position in the series as text ("1", "2.5", "Prequel"). Order it with `SeriesSequence.compare`.
+    var seriesSequence: String? {
+        get { Self.trimmedOrNil(_seriesSequence) }
+        set { _seriesSequence = Self.trimmedOrNil(newValue) }
+    }
+
+    /// The user's lists this book is on, normalized by `LibraryLists.normalized` (Up Next included).
+    var listNames: [String] {
+        get {
+            guard let raw = _listNamesRaw, let data = raw.data(using: .utf8),
+                  let names = try? JSONDecoder().decode([String].self, from: data)
+            else { return [] }
+            return LibraryLists.normalized(names)
+        }
+        set {
+            let names = LibraryLists.normalized(newValue)
+            guard !names.isEmpty else { _listNamesRaw = nil; return }
+            _listNamesRaw = (try? JSONEncoder().encode(names)).flatMap { String(data: $0, encoding: .utf8) }
+        }
+    }
+
+    private static func trimmedOrNil(_ value: String?) -> String? {
+        guard let trimmed = value?.trimmingCharacters(in: .whitespacesAndNewlines), !trimmed.isEmpty else { return nil }
+        return trimmed
+    }
+
+    /// One answer for "where is this book": finished, started (listened time or a progress marker),
+    /// or not started. Filters, context menus and the detail screen all use it.
+    var listeningStatus: AudiobookListeningStatus {
+        if isFinished { return .finished }
+        if listenedDuration > 0 || hasProgressPosition { return .inProgress }
+        return .notStarted
+    }
+
     // High-water mark: the furthest point the user has reached through listening.
     // Nullable for lightweight migration (same pattern as _isFavorite).
     private var _progressTrackIndex: Int?

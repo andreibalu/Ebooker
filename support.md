@@ -1,6 +1,6 @@
 # Unpaged — Support
 
-_Last updated: October 18, 2026_
+_Last updated: November 29, 2026_
 
 Unpaged is a free, private audiobook player for iPhone and CarPlay, built for iOS 18 and later, and for Android 8.0 and later. Android users: see [Unpaged for Android](#unpaged-for-android) first. This page is the support hub — start here if something isn't working or if you have a question.
 
@@ -199,9 +199,37 @@ When iCloud Sync is on, every book shows a small **iCloud checkmark** — on its
 
 Your iCloud Library keeps every book forever — it's only emptied when you swipe to delete a row inside the **iCloud Library**, which permanently removes that book from iCloud on all your devices.
 
-### Search saved moments
+### How do I search my library?
 
-Tap the magnifying glass in My Library to search saved moments across every book. Search by moment name, note, quote, character, category, mood, book title, author, or words from the spoken transcript saved with a moment. When only the transcript matches, the result shows a short snippet around the match. Multiple words must all match, and spelling works without accents. With no search text, you see your recent moments. Tap a result to play from its saved track and time. Moments from removed books or books whose audio is missing remain searchable; restore the audio before playing them. Streaming results need an internet connection.
+Tap the magnifying glass at the top of **My Library**. The sheet has two parts, **Books** and **Moments**, and remembers the one you used last. What you've typed stays when you switch between them.
+
+- **Books** finds books in your library by title, author, series or list name. Every word you type must match, and spelling works without accents, so "muller" finds "Müller". With nothing typed you see the books you played most recently. Tap a book to open its page, or tap its **Play** button to start listening. Books you've only streamed are included; a streaming book can't play while you're offline, and its Play button says so.
+- **Moments** searches your saved moments across every book. Search by moment name, note, quote, character, category, mood, book title, author, or words from the spoken transcript saved with a moment. When only the transcript matches, the result shows a short snippet around the match. Multiple words must all match. With no search text, you see your recent moments. Tap a result to play from its saved track and time. Moments from removed books or books whose audio is missing remain searchable; restore the audio before playing them. Streaming results need an internet connection.
+
+### How do I filter and sort my library?
+
+On **My Library**, a row of buttons under the tabs narrows the books you see. Swipe it sideways if it doesn't all fit.
+
+- **Status:** All, In Progress, Not Started or Finished. **Hide Finished** in the same menu keeps finished books out of the list while Status is All, and Unpaged remembers that choice. A book counts as in progress once you've listened to any of it.
+- **Availability:** All, Downloaded (ready to play offline) or Streaming.
+- **Source:** All, My Files, LibriVox or Audiobookshelf. It appears only when your library holds books from more than one place.
+- **List:** a list you made, or **Up Next** (see below).
+- **Sort:** Recently Played, Title, Author, Duration, Date Added or **Remaining Time** (the books you can finish soonest first). **Reverse Order** flips the sort, separately for My Library and Favorites. Tapping the tab's own name (**My Library** or **Favorites**) opens the same sort menu.
+
+Filters combine. **Clear** (or **Clear Filters** when nothing matches) puts them all back. Status, Availability, Source and List start fresh each time you open Unpaged. The number at the top still counts every book in your library, whatever the filters hide. A book you open from a filtered list stays open even if listening moves it out of that filter.
+
+### Can I keep books in a series?
+
+Yes. Open a book, tap the **⋯** button and choose **Edit Details**, then fill in **Series** and **Book #** (numbers like 1, 2 or 2.5 all work). The book's page shows "Series name · Book 2", and search finds the book by its series. With **Sort → Author**, a series' books sit together under their author in book order. Books from your Audiobookshelf server arrive with the series the server has for them; if you change a book's series, Unpaged keeps your version, and if you clear it, the server's series fills back in. Free LibriVox books can't be edited, so they have no series.
+
+### What are lists and Up Next?
+
+Lists are your own groups of books, like "Road trip" or "Kids". **Up Next** is the one every library has: put books there that you want to listen to soon.
+
+- Touch and hold a book and choose **Add to Up Next** (or **Remove from Up Next**), or choose **Lists…** to pick lists, or make a new one, for that book. The **Lists** row on a book's page does the same.
+- In **Lists…**, tap a list's **⋯** button to rename it or delete it. Renaming changes it on every book that's on it, and deleting a list never removes the books.
+- The **List** button on My Library shows only the books on a list, and search finds books by their list names. A list is there while at least one book in My Library is on it.
+- Lists, series and book numbers sync with iCloud like the rest of your library. If you remove an Audiobookshelf book from your library, Unpaged forgets the lists it was on.
 
 ### Share a moment or export a book's moments
 

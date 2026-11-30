@@ -60,7 +60,7 @@ struct ABSBookGroupView: View {
                         if viewModel.books.isEmpty { emptyState }
                         ForEach(Array(viewModel.books.enumerated()), id: \.element.id) { index, book in
                             NavigationLink {
-                                ABSBookDetailView(item: book, progress: nil, onOpenPlayer: onOpenPlayer, account: account)
+                                ABSBookDetailView(item: book, progress: nil, groupSeriesName: kind == "series" && groupID != nil ? title : nil, onOpenPlayer: onOpenPlayer, account: account)
                             } label: {
                                 HStack(alignment: .top, spacing: 14) {
                                     ABSCoverView(itemID: book.id, title: book.media.metadata.displayTitle, hasCover: book.media.hasCover, client: account.client)

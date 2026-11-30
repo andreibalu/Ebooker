@@ -1,6 +1,7 @@
 #if DEBUG
 import Foundation
 import SwiftData
+import SwiftUI
 
 /// Opt-in fixtures for the dedicated E2E simulator. Shipping builds contain no launch hooks.
 @MainActor
@@ -25,6 +26,13 @@ enum E2EFixtures {
         argument("-e2e-transcript-file").flatMap { try? String(contentsOfFile: $0, encoding: .utf8) }
     }
     static var welcomeRecapCalls = 0
+
+    /// `-e2e-root-width <points>` narrows the whole app to that width, centred, so a 402 pt simulator
+    /// shows the 320 pt layout of an iPhone SE or Display Zoom. Sheets keep the real width. Applied
+    /// by `e2eRootWidth()` on the root view.
+    static var rootWidth: CGFloat? {
+        argument("-e2e-root-width").flatMap(Double.init).map { CGFloat($0) }
+    }
 
     /// `-e2e-icloud-account` stands in for a signed-in iCloud account, so the sync toggle and the
     /// sync-on UI run. The store itself stays local: fixture launches never use CloudKit.
@@ -145,7 +153,12 @@ enum E2EFixtures {
                         CloudAudioStore.pendingUploadsKey, CloudAudioStore.pendingDeletesKey,
                         // The global audio defaults a new book is seeded from. Plain strings, not
                         // `PlaybackSettingKey`, so this file builds whichever layer lands first.
-                        "defaultPlaybackRate", "defaultEqualizerConfigurationJSON"] {
+                        "defaultPlaybackRate", "defaultEqualizerConfigurationJSON",
+                        // Library search and filter state (slice 07). Plain strings for the same
+                        // reason. The sort keys persist across launches too, so a test that picks
+                        // Title would otherwise leave every later reset run sorted by title.
+                        "librarySearchScope", "libraryHideFinished", "librarySortReversed",
+                        "favoritesSortReversed", "librarySortOption", "favoritesSortOption"] {
                 UserDefaults.standard.removeObject(forKey: key)
             }
         }
@@ -363,6 +376,9 @@ enum E2EFixtures {
         if ProcessInfo.processInfo.arguments.contains("-e2e-cloud-audio") {
             try seedCloudOnlyBooks(context)
         }
+        if ProcessInfo.processInfo.arguments.contains("-e2e-library-mix") {
+            try seedLibraryMix(context)
+        }
         let calendar = Calendar.current
         if ProcessInfo.processInfo.arguments.contains("-e2e-reading-streak-yesterday") {
             // Three-day streak ending yesterday with no rows today, exercising the streak grace copy.
@@ -389,6 +405,102 @@ enum E2EFixtures {
         }
         try context.save()
         try Data().write(to: marker)
+    }
+
+    /// Eight more books for the library search, filter, sort and list tests, beside the two
+    /// standard ones (not started, downloaded, own). Together they cover every cell the filters
+    /// split on, and each has one distinguishing trait the tests lean on:
+    /// - `E2E Finished Book`: finished; the author's "Zoë Müller" folds to "zoe muller".
+    /// - `E2E In Progress Book`: a progress marker, 30 s of 120 s left, in the "Road Trip" list.
+    /// - `E2E Listened Only Book`: 20 s in but no progress marker (listening without Mark Progress),
+    ///   so only `listenedDuration` says it has been started. In Up Next.
+    /// - `E2E Harbour One`, `Two`, `Ten`: series "Harbour Chronicles", books 1, 2 and 10, whose title
+    ///   order (One, Ten, Two) differs from their series order. All three are in the "Harbour Reads"
+    ///   list, so a List filter isolates them for an order check, and One is also in "Road Trip".
+    /// - `E2E Free Stream Book`: a LibriVox book kept as a stream, no files here.
+    /// - `E2E Shelf Server Book`: a streaming Audiobookshelf book, no files here. Its item id is
+    ///   not the fake server's, so a signed-in launch doesn't fetch it. Don't combine with
+    ///   `-e2e-moment-search` or `-e2e-welcome-server-book` (other `E2E Server Book` rows).
+    /// The streaming rows point at port 9, which refuses connections, so a stray Play fails fast.
+    private static func seedLibraryMix(_ context: ModelContext) throws {
+        let day: TimeInterval = 86_400
+        func ownBook(_ title: String, author: String, folder: String, tracks: [Int],
+                     setUp: (Audiobook) -> Void = { _ in }) throws -> Audiobook {
+            let book = Audiobook(title: title, author: author, folderName: folder,
+                                 totalDuration: Double(tracks.reduce(0, +)))
+            context.insert(book)
+            let directory = LibraryMutationTransaction.defaultAudiobooksRoot()
+                .appendingPathComponent(folder, isDirectory: true)
+            try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+            for (index, seconds) in tracks.enumerated() {
+                let name = "chapter-\(index).wav"
+                try silenceWAV(seconds: seconds).write(to: directory.appendingPathComponent(name))
+                let track = AudioTrack(title: "\(title) Chapter \(index + 1)", originalFileName: name,
+                                       storedFileName: name, orderIndex: index, duration: Double(seconds),
+                                       audiobook: book)
+                context.insert(track)
+                book.tracks.append(track)
+            }
+            setUp(book)
+            return book
+        }
+
+        _ = try ownBook("E2E Finished Book", author: "Zoë Müller", folder: "E2E-Finished-Book", tracks: [60]) {
+            $0.isFinished = true
+            $0.currentTime = 60
+            $0.progressTrackIndex = 0
+            $0.progressTime = 60
+            $0.lastPlayedAt = Date.now.addingTimeInterval(-2 * day)
+        }
+        _ = try ownBook("E2E In Progress Book", author: "Marcus Lane", folder: "E2E-In-Progress-Book",
+                        tracks: [60, 60]) {
+            $0.currentTrackIndex = 1
+            $0.currentTime = 30
+            $0.progressTrackIndex = 1
+            $0.progressTime = 30
+            $0.lastPlayedAt = Date.now.addingTimeInterval(-1 * day)
+            $0.listNames = ["Road Trip"]
+        }
+        _ = try ownBook("E2E Listened Only Book", author: "Nora Fields", folder: "E2E-Listened-Only-Book",
+                        tracks: [180]) {
+            $0.currentTime = 20
+            $0.lastPlayedAt = Date.now.addingTimeInterval(-3 * day)
+            $0.listNames = ["Up Next"]
+        }
+        for (title, folder, number, seconds) in [("E2E Harbour One", "E2E-Harbour-One", "1", 200),
+                                                 ("E2E Harbour Two", "E2E-Harbour-Two", "2", 220),
+                                                 ("E2E Harbour Ten", "E2E-Harbour-Ten", "10", 240)] {
+            _ = try ownBook(title, author: "Series Author", folder: folder, tracks: [seconds]) {
+                $0.seriesName = "Harbour Chronicles"
+                $0.seriesSequence = number
+                $0.listNames = number == "1" ? ["Road Trip", "Harbour Reads"] : ["Harbour Reads"]
+            }
+        }
+
+        let stream = Audiobook(title: "E2E Free Stream Book", author: "Free Author",
+                               folderName: "E2E-Free-Stream-Book", totalDuration: 120,
+                               isFreeBook: true, isDownloaded: false)
+        context.insert(stream)
+        for index in 0..<2 {
+            let track = AudioTrack(title: "E2E Free Stream Chapter \(index + 1)",
+                                   originalFileName: "free-stream-\(index).mp3", storedFileName: "",
+                                   orderIndex: index, duration: 60, audiobook: stream)
+            track.remoteURLString = "http://127.0.0.1:9/e2e-free-stream-\(index).mp3"
+            context.insert(track)
+            stream.tracks.append(track)
+        }
+
+        let server = Audiobook(title: "E2E Shelf Server Book", author: "Server Author",
+                               folderName: "E2E-Shelf-Server-Book", totalDuration: 120)
+        server.isDownloaded = false
+        server.absItemID = "e2e-shelf-server"
+        context.insert(server)
+        let serverTrack = AudioTrack(title: "E2E Shelf Server Chapter", originalFileName: "shelf-server.mp3",
+                                     storedFileName: "shelf-server.mp3", orderIndex: 0, duration: 120,
+                                     audiobook: server)
+        serverTrack.remoteURLString = "http://127.0.0.1:9/api/items/e2e-shelf-server/file/1"
+        context.insert(serverTrack)
+        server.tracks.append(serverTrack)
     }
 
     /// Another device's sync, as CloudKit would deliver it. The synced record still carries the
@@ -547,6 +659,18 @@ enum E2EFixtures {
         text("data"); integer(byteCount)
         data.append(Data(count: Int(byteCount)))
         return data
+    }
+}
+
+extension View {
+    /// Applies `-e2e-root-width <points>`; a no-op without it and in shipping builds (this file is DEBUG-only).
+    @MainActor @ViewBuilder
+    func e2eRootWidth() -> some View {
+        if let width = E2EFixtures.rootWidth {
+            frame(maxWidth: width)
+        } else {
+            self
+        }
     }
 }
 

@@ -51,22 +51,55 @@ enum LibraryBookVisibility {
         return targetID == bookID
     }
 
-    static func visibleCount(
+    /// The one visibility rule for a book row: the Library grid, its header count and book search
+    /// all read it, so search never finds a book the Library tab hides.
+    static func includes(
+        _ book: Audiobook,
+        tab: LibraryTab,
+        downloadEntry: LibriVoxDownloadManager.Entry?
+    ) -> Bool {
+        includes(
+            bookID: book.id,
+            isDownloaded: book.isDownloaded,
+            isFreeBook: book.isFreeBook,
+            isArchived: book.isArchived,
+            isFavorite: book.isFavorite,
+            isAudiobookshelfBook: book.isAudiobookshelfBook,
+            tab: tab,
+            downloadEntry: downloadEntry
+        )
+    }
+
+    /// The books the Library tab shows, in their stored order.
+    static func visibleBooks(
         in books: [Audiobook],
+        tab: LibraryTab = .allBooks,
         downloadEntry: (Audiobook) -> LibriVoxDownloadManager.Entry?
-    ) -> Int {
-        books.filter { book in
-            includes(
-                bookID: book.id,
-                isDownloaded: book.isDownloaded,
-                isFreeBook: book.isFreeBook,
-                isArchived: book.isArchived,
-                isFavorite: book.isFavorite,
-                isAudiobookshelfBook: book.isAudiobookshelfBook,
-                tab: .allBooks,
-                downloadEntry: downloadEntry(book)
-            )
-        }.count
+    ) -> [Audiobook] {
+        books.filter { includes($0, tab: tab, downloadEntry: downloadEntry($0)) }
+    }
+}
+
+/// What the Library tab derives from the books and the download manager, computed once per body
+/// pass (the body re-runs on every playback tick) and handed to the header, filter bar and grid.
+private struct LibraryOverview {
+    /// The books the Library tab shows before its filters.
+    let visibleBooks: [Audiobook]
+    let sources: Set<LibrarySourceFilter>
+    let listNames: [String]
+
+    init(books: [Audiobook], downloadEntry: (Audiobook) -> LibriVoxDownloadManager.Entry?) {
+        visibleBooks = LibraryBookVisibility.visibleBooks(in: books, downloadEntry: downloadEntry)
+        sources = LibraryFilter.sources(in: visibleBooks)
+        listNames = LibraryLists.existingNames(in: visibleBooks)
+    }
+
+    /// The Source chip shows only while books come from more than one source.
+    var showsSource: Bool { sources.count > 1 }
+
+    /// Changes whenever a selected Source or List could have lost its last book or changed spelling.
+    var resetKey: [String] {
+        sources.map(\.rawValue).sorted() + ["|"] + listNames
     }
 }
 
@@ -87,6 +120,9 @@ struct ContentView: View {
     // key so existing users keep their saved choice; Favorites gets its own independent key.
     @AppStorage("librarySortOption") private var allBooksSortRaw = LibrarySortOption.recent.rawValue
     @AppStorage("favoritesSortOption") private var favoritesSortRaw = LibrarySortOption.recent.rawValue
+    @AppStorage(LibrarySettingsKey.librarySortReversed) private var allBooksSortReversed = false
+    @AppStorage(LibrarySettingsKey.favoritesSortReversed) private var favoritesSortReversed = false
+    @AppStorage(LibrarySettingsKey.hideFinished) private var hideFinished = false
     // When the user chose Shelves in onboarding, the app always opens there and the tabs reorder
     // to Favorites / Shelves / Library. Keep the existing key for returning users.
     @AppStorage("startOnFreeBooks") private var startOnFreeBooks = false
@@ -114,8 +150,15 @@ struct ContentView: View {
     @State private var playerDismissGeneration: UInt = 0
     @State private var isSettingsPresented = false
     @State private var isPlusHubPresented = false
-    @State private var isMomentSearchPresented = false
-    @State private var playMomentAfterSearch = false
+    @State private var isLibrarySearchPresented = false
+    @State private var openPlayerAfterSearch = false
+    /// Bumped by the router's reset. A Play from the search sheet that finishes loading after the
+    /// sheet closed opens the player only if no reset ran since its sheet was built.
+    @State private var searchPlayRequestToken: UInt = 0
+    /// Status, Availability, Source and List reset at launch; Hide Finished persists (`hideFinished`).
+    @State private var libraryFilterSelection = LibraryFilter()
+    @State private var editDetailsBook: Audiobook?
+    @State private var listPickerBook: Audiobook?
     @State private var isDownloadScrollPending = false
     @State private var isReadingStatsPresented = false
     /// Changing this rebuilds the navigation stack. The links push without a path, so a
@@ -126,11 +169,14 @@ struct ContentView: View {
     private let screenHeight = UIScreen.main.bounds.height
 
     var body: some View {
+        let overview = LibraryOverview(books: audiobooks) { audiobook in
+            audiobook.catalogId.flatMap(downloadManager.entry(for:))
+        }
         ZStack(alignment: .top) {
             VStack(spacing: 0) {
                 NavigationStack {
                     VStack(spacing: 0) {
-                        libraryHeader
+                        libraryHeader(count: overview.visibleBooks.count)
                             .padding(.horizontal, 20)
                             .padding(.top, 12)
                             .padding(.bottom, 16)
@@ -141,7 +187,7 @@ struct ContentView: View {
                         Divider()
                             .padding(.horizontal, 20)
 
-                        libraryContent
+                        libraryContent(overview)
                     }
                     .background(Color.cream.ignoresSafeArea())
                     .navigationBarHidden(true)
@@ -154,6 +200,9 @@ struct ContentView: View {
                     }
                     // Registered on the stack, not in the paged tab content: destinations inside
                     // the lazy pager are dropped, and view-destination links there pop on reuse.
+                    .navigationDestination(for: LibraryBookRoute.self) { route in
+                        AudiobookDetailView(audiobook: route.book, openPlayer: openPlayer)
+                    }
                     .navigationDestination(for: ABSGroupRoute.self) { route in
                         ABSBookGroupView(libraryID: route.libraryID, kind: route.kind, title: route.title,
                                          groupID: route.groupID, onOpenPlayer: openPlayer, account: absAccount)
@@ -227,16 +276,44 @@ struct ContentView: View {
                 selectedTab = .freeBooks
             }
         }
-        .sheet(isPresented: $isMomentSearchPresented, onDismiss: {
-            if playMomentAfterSearch {
-                playMomentAfterSearch = false
+        // The player sits under the sheet, so opening it waits for the sheet to close. Every way
+        // the sheet opens the player (a moment, a book's Play, the pushed detail screen) comes here.
+        .sheet(isPresented: $isLibrarySearchPresented, onDismiss: {
+            if openPlayerAfterSearch {
+                openPlayerAfterSearch = false
                 openPlayer()
             }
         }) {
-            MomentSearchView {
-                playMomentAfterSearch = true
-                isMomentSearchPresented = false
+            // A request keeps the token of the sheet it came from: a task started in this sheet
+            // holds this closure, and the router's reset moves the token on.
+            let requestToken = searchPlayRequestToken
+            LibrarySearchView {
+                if isLibrarySearchPresented {
+                    openPlayerAfterSearch = true
+                    isLibrarySearchPresented = false
+                } else if requestToken == searchPlayRequestToken && !isAnotherRootSheetPresented {
+                    // Starting playback is asynchronous, so the request can arrive after the
+                    // sheet closed. The user asked to play: open now, and leave no flag set for
+                    // the next dismissal to act on. After a route reset (the download Live
+                    // Activity) or with another sheet up, the request is dropped instead.
+                    openPlayer()
+                }
             }
+            .environmentObject(player)
+            .environmentObject(plusEntitlementStore)
+        }
+        .onChange(of: isLibrarySearchPresented) { _, isPresented in
+            if isPresented { openPlayerAfterSearch = false }
+        }
+        .onReceive(NotificationCenter.default.publisher(for: .libraryListRenamed)) { note in
+            followListRename(from: note.userInfo?["old"] as? String, to: note.userInfo?["new"] as? String)
+        }
+        .sheet(item: $editDetailsBook) { book in
+            EditBookDetailsSheet(audiobook: book)
+                .environmentObject(player)
+        }
+        .sheet(item: $listPickerBook) { book in
+            ListPickerSheet(audiobook: book)
         }
         .sheet(isPresented: $isPlusHubPresented) {
             PlusHubView()
@@ -346,31 +423,6 @@ struct ContentView: View {
                 Text("Choose whether to remove this audiobook from Unpaged only, or also delete its imported audio files from local storage.")
             }
         }
-        .alert("Edit Book Details", isPresented: Binding(
-            get: { viewModel.renameCandidate != nil },
-            set: { if !$0 { viewModel.renameCandidate = nil } }
-        )) {
-            TextField("Book title", text: $viewModel.renameTitleInput)
-            TextField("Author", text: $viewModel.renameAuthorInput)
-            Button("Save") {
-                let book = viewModel.renameCandidate
-                let previousTitle = book?.title
-                let previousAuthor = book?.author
-                viewModel.commitRename()
-                do {
-                    try modelContext.save()
-                    if let book { player.refreshMetadataIfCurrent(book) }
-                    ContinueListeningSnapshotWriter.shared.refresh(context: modelContext)
-                } catch {
-                    if let previousTitle { book?.title = previousTitle }
-                    if let previousAuthor { book?.author = previousAuthor }
-                    viewModel.presentAlert(title: "Could Not Rename Audiobook", message: error.localizedDescription)
-                }
-            }
-            Button("Cancel", role: .cancel) {
-                viewModel.renameCandidate = nil
-            }
-        }
         .confirmationDialog(
             "Reset Progress?",
             isPresented: Binding(
@@ -449,6 +501,14 @@ struct ContentView: View {
                 skipForward: newValue
             )
         }
+        // A selected Source or List with no visible book left falls back to All. Here rather than
+        // on the Library page: that page is lazy and may be unloaded (a list deleted from a Favorites
+        // book's detail screen), and a stale choice would leave the Library tab empty.
+        .onChange(of: overview.resetKey, initial: true) { _, _ in
+            let reset = libraryFilterSelection.resetting(availableSources: overview.sources,
+                                                         availableLists: overview.listNames)
+            if reset != libraryFilterSelection { libraryFilterSelection = reset }
+        }
         .onChange(of: player.playerErrorMessage) { _, newValue in
             guard let newValue else { return }
             viewModel.presentAlert(message: newValue)
@@ -462,6 +522,11 @@ struct ContentView: View {
             isPlayerVisible = false
             isSettingsPresented = false
             isPlusHubPresented = false
+            isLibrarySearchPresented = false
+            openPlayerAfterSearch = false
+            searchPlayRequestToken &+= 1
+            editDetailsBook = nil
+            listPickerBook = nil
             // The download Live Activity opens this link, often while the book's detail screen
             // that started the download is still pushed on top of the library.
             selectedLibraryDownloadBook = nil
@@ -479,23 +544,23 @@ struct ContentView: View {
     // The circle and icon buttons take about 250pt, so Display Zoom (320pt wide) leaves the title
     // almost no room. Below 64pt for it the header drops the title rather than wrapping it a letter
     // per line and stretching the header down the screen; the Library tab still names the screen.
-    private var libraryHeader: some View {
+    private func libraryHeader(count: Int) -> some View {
         ViewThatFits(in: .horizontal) {
-            libraryHeaderRow(showsTitle: true)
-            libraryHeaderRow(showsTitle: false)
+            libraryHeaderRow(showsTitle: true, count: count)
+            libraryHeaderRow(showsTitle: false, count: count)
         }
         // The icon buttons are fixed 36pt frames, so the row past xxxLarge only crowds the title.
         // They draw their own card and use the plain style, so Button Shapes adds no outer ring.
         .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
     }
 
-    private func libraryHeaderRow(showsTitle: Bool) -> some View {
+    private func libraryHeaderRow(showsTitle: Bool, count: Int) -> some View {
         HStack(alignment: .center, spacing: 14) {
             ZStack {
                 Circle()
                     .fill(Color.primary)
                     .frame(width: 48, height: 48)
-                Text("\(visibleLibraryBookCount)")
+                Text("\(count)")
                     .font(.headline.weight(.bold))
                     .foregroundStyle(Color.cream)
                     .lineLimit(1)
@@ -518,13 +583,13 @@ struct ContentView: View {
 
             HStack(spacing: 6) {
                 Button {
-                    isMomentSearchPresented = true
+                    isLibrarySearchPresented = true
                 } label: {
                     toolbarIconButton(systemName: "magnifyingglass")
                 }
                 .buttonStyle(.plain)
-                .accessibilityLabel("Search saved moments")
-                .accessibilityIdentifier("momentSearchButton")
+                .accessibilityLabel("Search library")
+                .accessibilityIdentifier("librarySearchButton")
 
                 // Unpaged Plus hub — always shown. It is the purchase entry point, reachable without
                 // iCloud sign-in (Apple 3.1.1).
@@ -625,9 +690,11 @@ struct ContentView: View {
     private func tabPickerButton(for tab: LibraryTab) -> some View {
         switch tab {
         case .favorites:
-            sortableTabButton(title: "Favorites", tab: .favorites, sortRaw: $favoritesSortRaw)
+            sortableTabButton(title: "Favorites", tab: .favorites, sortRaw: $favoritesSortRaw,
+                              reversed: $favoritesSortReversed)
         case .allBooks:
-            sortableTabButton(title: tab.title, tab: .allBooks, sortRaw: $allBooksSortRaw)
+            sortableTabButton(title: tab.title, tab: .allBooks, sortRaw: $allBooksSortRaw,
+                              reversed: $allBooksSortReversed)
         case .freeBooks:
             sourceTabButton(title: tab.title, tab: .freeBooks)
         }
@@ -691,16 +758,17 @@ struct ContentView: View {
     /// switches to it; tapping it *while already active* opens its sort menu (a chevron appears beside
     /// the title to hint this). Each sortable tab keeps an independent `sortRaw`.
     @ViewBuilder
-    private func sortableTabButton(title: String, tab: LibraryTab, sortRaw: Binding<String>) -> some View {
+    private func sortableTabButton(
+        title: String,
+        tab: LibraryTab,
+        sortRaw: Binding<String>,
+        reversed: Binding<Bool>
+    ) -> some View {
         let isSelected = selectedTab == tab
         Group {
             if isSelected {
                 Menu {
-                    Picker("Sort by", selection: sortRaw) {
-                        ForEach(LibrarySortOption.allCases) { option in
-                            Text(option.title).tag(option.rawValue)
-                        }
-                    }
+                    sortMenuContent(sortRaw: sortRaw, reversed: reversed)
                 } label: {
                     tabColumn(title: title, isSelected: true, showsChevron: true)
                 }
@@ -717,6 +785,17 @@ struct ContentView: View {
         }
         .frame(maxWidth: .infinity)
         .accessibilityIdentifier(tab == .favorites ? "favoritesTab" : "libraryTab")
+    }
+
+    /// The sort options and Reverse Order, shared by the tab-title menu and the filter bar's Sort chip.
+    @ViewBuilder
+    private func sortMenuContent(sortRaw: Binding<String>, reversed: Binding<Bool>) -> some View {
+        Picker("Sort by", selection: sortRaw) {
+            ForEach(LibrarySortOption.allCases) { option in
+                Text(option.title).tag(option.rawValue)
+            }
+        }
+        Toggle("Reverse Order", systemImage: "arrow.up.arrow.down", isOn: reversed)
     }
 
     private func tabColumn(title: String, isSelected: Bool, showsChevron: Bool) -> some View {
@@ -746,10 +825,10 @@ struct ContentView: View {
     // MARK: - Library Content
 
     @ViewBuilder
-    private var libraryContent: some View {
+    private func libraryContent(_ overview: LibraryOverview) -> some View {
         TabView(selection: $selectedTab) {
             ForEach(tabOrder, id: \.self) { tab in
-                tabPage(for: tab)
+                tabPage(for: tab, overview)
                     .tag(tab)
             }
         }
@@ -757,12 +836,12 @@ struct ContentView: View {
     }
 
     @ViewBuilder
-    private func tabPage(for tab: LibraryTab) -> some View {
+    private func tabPage(for tab: LibraryTab, _ overview: LibraryOverview) -> some View {
         switch tab {
         case .favorites:
-            booksGrid(for: .favorites)
+            booksGrid(for: .favorites, overview)
         case .allBooks:
-            booksGrid(for: .allBooks)
+            booksGrid(for: .allBooks, overview)
         case .freeBooks:
             // `resolvedShelvesSourceID` always names a configured source (falling back to
             // LibriVox), so the tab is never blank. A second source branches here on that id.
@@ -775,8 +854,27 @@ struct ContentView: View {
     }
 
     @ViewBuilder
-    private func booksGrid(for tab: LibraryTab) -> some View {
-        let books = displayedBooks(for: tab)
+    private func booksGrid(for tab: LibraryTab, _ overview: LibraryOverview) -> some View {
+        if tab == .allBooks {
+            VStack(spacing: 0) {
+                LibraryFilterBar(
+                    filter: libraryFilterBinding(showingSource: overview.showsSource),
+                    sources: overview.sources,
+                    lists: overview.listNames,
+                    sortRaw: $allBooksSortRaw,
+                    sortReversed: $allBooksSortReversed
+                )
+                booksScroll(for: tab, overview)
+            }
+        } else {
+            booksScroll(for: tab, overview)
+        }
+    }
+
+    @ViewBuilder
+    private func booksScroll(for tab: LibraryTab, _ overview: LibraryOverview) -> some View {
+        let filter = effectiveLibraryFilter(showingSource: overview.showsSource)
+        let books = displayedBooks(for: tab, overview, filter: filter)
         ScrollViewReader { proxy in
             ScrollView {
                 LazyVStack(spacing: 16) {
@@ -792,8 +890,13 @@ struct ContentView: View {
                     if tab == .favorites { readingActivityHeader }
 
                     if books.isEmpty {
-                        emptyState(for: tab)
-                            .padding(.top, 24)
+                        if tab == .allBooks, filter.isActive, !overview.visibleBooks.isEmpty {
+                            noMatchingBooksState
+                                .padding(.top, 24)
+                        } else {
+                            emptyState(for: tab)
+                                .padding(.top, 24)
+                        }
                     } else {
                         LazyVGrid(columns: gridColumns, spacing: 16) {
                             ForEach(books) { audiobook in
@@ -845,11 +948,8 @@ struct ContentView: View {
     }
 
     private func audiobookGridItem(_ audiobook: Audiobook) -> some View {
-        NavigationLink {
-            AudiobookDetailView(audiobook: audiobook) {
-                openPlayer()
-            }
-        } label: {
+        // By value, so the detail screen stays when the book leaves the filter (played, finished).
+        NavigationLink(value: LibraryBookRoute(book: audiobook)) {
             AudiobookCardView(
                 audiobook: audiobook,
                 isCurrentlyPlaying: player.currentAudiobook?.id == audiobook.id,
@@ -884,11 +984,25 @@ struct ContentView: View {
 
             if !audiobook.isFreeBook {
                 Button("Edit Details", systemImage: "pencil") {
-                    viewModel.beginRename(audiobook)
+                    editDetailsBook = audiobook
                 }
             }
 
-            if !audiobook.isFinished {
+            if LibraryLists.contains(LibraryLists.upNext, in: audiobook) {
+                Button("Remove from Up Next", systemImage: "text.badge.minus") {
+                    toggleUpNext(audiobook)
+                }
+            } else {
+                Button("Add to Up Next", systemImage: "text.badge.plus") {
+                    toggleUpNext(audiobook)
+                }
+            }
+
+            Button("Lists…", systemImage: "list.bullet") {
+                listPickerBook = audiobook
+            }
+
+            if audiobook.listeningStatus != .finished {
                 Button("Mark as Finished", systemImage: "checkmark.circle") {
                     do {
                         try LibraryViewModel.markFinished(audiobook, player: player, modelContext: modelContext)
@@ -898,7 +1012,7 @@ struct ContentView: View {
                 }
             }
 
-            if audiobook.isFinished || audiobook.listenedDuration > 0 || audiobook.hasProgressPosition {
+            if audiobook.listeningStatus != .notStarted {
                 Button("Reset Progress", systemImage: "arrow.counterclockwise") {
                     viewModel.resetProgressCandidate = audiobook
                 }
@@ -913,6 +1027,14 @@ struct ContentView: View {
     }
 
     // MARK: - Player Presentation
+
+    /// A sheet other than the search sheet is up, so a late open-player request would slide the
+    /// player up beneath it.
+    private var isAnotherRootSheetPresented: Bool {
+        isSettingsPresented || isPlusHubPresented || isABSConnectPresented || isImporterPresented
+            || editDetailsBook != nil || listPickerBook != nil
+            || viewModel.pendingImport != nil || viewModel.restoreMatch != nil
+    }
 
     private func openPlayer() {
         playerTeardownTask?.cancel()
@@ -1028,37 +1150,57 @@ struct ContentView: View {
 
     // MARK: - Computed
 
-    private var visibleLibraryBookCount: Int {
-        LibraryBookVisibility.visibleCount(in: audiobooks) { audiobook in
-            audiobook.catalogId.flatMap(downloadManager.entry(for:))
-        }
+    /// The bar edits the session selection and the persisted Hide Finished through one binding.
+    private func libraryFilterBinding(showingSource: Bool) -> Binding<LibraryFilter> {
+        Binding(
+            get: { effectiveLibraryFilter(showingSource: showingSource) },
+            set: { newValue in
+                libraryFilterSelection = newValue
+                if hideFinished != newValue.hideFinished { hideFinished = newValue.hideFinished }
+            }
+        )
     }
 
-    private func displayedBooks(for tab: LibraryTab) -> [Audiobook] {
+    /// The selection with the persisted Hide Finished. A hidden Source chip counts as All.
+    private func effectiveLibraryFilter(showingSource: Bool) -> LibraryFilter {
+        var filter = libraryFilterSelection
+        filter.hideFinished = hideFinished
+        if !showingSource { filter.source = .all }
+        return filter
+    }
+
+    /// A list rename moves a List filter set on the old name to the new one.
+    private func followListRename(from old: String?, to new: String?) {
+        guard let old, let new, let selected = libraryFilterSelection.listName,
+              MomentSearch.fold(selected) == MomentSearch.fold(old) else { return }
+        libraryFilterSelection.listName = new
+    }
+
+    private func displayedBooks(for tab: LibraryTab, _ overview: LibraryOverview, filter: LibraryFilter) -> [Audiobook] {
         // Owned books synced from iCloud may exist without their audio on this device.
         // Hide those from the main grid — they only surface in Cloud Library for manual restore.
         // Free books stay visible: they keep remote URLs after sync and remain streamable.
         // Archived free books stay hidden unless this Library page is actively restoring that
         // exact row; Cloud Library remains their normal home.
-        let base = audiobooks.filter { audiobook in
-            LibraryBookVisibility.includes(
-                bookID: audiobook.id,
-                isDownloaded: audiobook.isDownloaded,
-                isFreeBook: audiobook.isFreeBook,
-                isArchived: audiobook.isArchived,
-                isFavorite: audiobook.isFavorite,
-                isAudiobookshelfBook: audiobook.isAudiobookshelfBook,
-                tab: tab,
-                downloadEntry: audiobook.catalogId.flatMap(downloadManager.entry(for:))
-            )
-        }
-        let sortRaw: String
         if tab == .favorites {
-            sortRaw = favoritesSortRaw
-        } else {
-            sortRaw = allBooksSortRaw
+            let favorites = LibraryBookVisibility.visibleBooks(in: audiobooks, tab: .favorites) { audiobook in
+                audiobook.catalogId.flatMap(downloadManager.entry(for:))
+            }
+            return viewModel.sorted(favorites, by: favoritesSortRaw, reversed: favoritesSortReversed)
         }
-        return viewModel.sorted(base, by: sortRaw)
+        var base = overview.visibleBooks
+        if filter.isActive { base = base.filter(filter.matches) }
+        return viewModel.sorted(base, by: allBooksSortRaw, reversed: allBooksSortReversed)
+    }
+
+    private func toggleUpNext(_ audiobook: Audiobook) {
+        let previous = audiobook.listNames
+        LibraryLists.toggle(LibraryLists.upNext, in: audiobook)
+        do { try modelContext.save() }
+        catch {
+            audiobook.listNames = previous
+            viewModel.presentAlert(title: "Could Not Update Up Next", message: error.localizedDescription)
+        }
     }
 
     /// Deleting the loaded book must also unload it from the player first.
@@ -1109,6 +1251,31 @@ struct ContentView: View {
     }
 
     // MARK: - Empty States
+
+    private var noMatchingBooksState: some View {
+        ContentUnavailableView {
+            Label("No Matching Books", systemImage: "line.3.horizontal.decrease.circle")
+        } description: {
+            Text("No books in your library match these filters.")
+        } actions: {
+            Button("Clear Filters") {
+                clearLibraryFilters()
+            }
+            .buttonStyle(.bordered)
+            .accessibilityIdentifier("libraryFilters.clear")
+        }
+        // At the largest accessibility sizes the heading and text fill the screen and push the one
+        // way out (Clear Filters) below the fold, so the state caps Dynamic Type like other chrome.
+        .dynamicTypeSize(...DynamicTypeSize.accessibility1)
+        // `.contain` keeps the Clear Filters button's own identifier.
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("libraryFilters.empty")
+    }
+
+    private func clearLibraryFilters() {
+        libraryFilterSelection = LibraryFilter()
+        hideFinished = false
+    }
 
     @ViewBuilder
     private func emptyState(for tab: LibraryTab) -> some View {

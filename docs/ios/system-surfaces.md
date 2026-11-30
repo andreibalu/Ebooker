@@ -1,6 +1,6 @@
 # System surfaces
 
-Read this before changing CarPlay, the Home and Lock Screen widgets, the Siri shortcut and App Intents, `unpaged://` links, or library moment search.
+Read this before changing CarPlay, the Home and Lock Screen widgets, the Siri shortcut and App Intents, `unpaged://` links, or library search (books and moments).
 
 ## CarPlay
 
@@ -28,9 +28,20 @@ The widget extension (`PagelessDownloadActivity/`) holds the download Live Activ
 
 `UnpagedRoute` parses the `unpaged` URL scheme: `unpaged://resume` (play latest, through the same pending-intent path), `unpaged://library`, and `unpaged://library/downloads` (the Library tab's pinned downloads section).
 
-## Library moment search
+## Library search
 
-The magnifying glass in the library header opens `MomentSearchView` over every moment, archived and cloud-only books included. Matching happens in memory and needs no stored fields or network:
+The magnifying glass in the library header (`librarySearchButton`, accessibility label "Search library") opens `LibrarySearchView`: one `NavigationStack`, one `.searchable` field and a segmented Books | Moments picker (`librarySearch.scope.books` / `.moments`). The query carries across scopes, the field's prompt follows the scope ("Search books", "Search saved moments"), and the last scope is remembered in `librarySearchScope` (Books by default). The picker is a plain `Picker` under the field rather than `.searchScopes`, because search scopes hide while the field is inactive. Done is `momentSearch.done` in both scopes. The router's `.downloads` / `.library` handler also closes the sheet, so `unpaged://library` lands on the library, not under a search.
+
+### Books scope
+
+- The searched set is exactly the Library tab's visible books (`LibraryBookVisibility`, the same rule `displayedBooks` and the header count use), so search never finds a book the grid hides and never misses a streaming one. Archived free books and cloud-only orphans stay out.
+- Matching is in memory (`LibrarySearch`, reusing `MomentSearch.words` and `fold`): every query word must be a substring of at least one of title, author, series name or list names, with case and diacritics folded. Title prefix ranks above title contains above the rest; ties go to the most recently played. An empty query lists recent books (`librarySearch.recent`).
+- A row shows cover, title, author, the series line, progress or a Finished pill, and a downloaded or streaming glyph with an accessibility label. Tapping it pushes `AudiobookDetailView` inside the sheet's stack; the row's Play button (`librarySearch.play.<title>`) starts playback and, like Play on that pushed detail screen, goes through one deferred closure that dismisses the sheet first and then opens the player, so the player never presents under a sheet. Play is disabled with the reason when an Audiobookshelf server is disconnected or a streaming book is offline, the rule `MomentRow` uses.
+- `librarySearch.row.<title>`, `librarySearch.noResults`, `librarySearch.empty`.
+
+### Moments scope
+
+The same list the header's search always had: every moment, archived and cloud-only books included. Its body is one view shared by this sheet and `MomentSearchView` (which wraps it for any other caller), so the rules below hold in both. Matching happens in memory and needs no stored fields or network:
 
 - Case and diacritics are folded, and every query word must appear (substring match).
 - Moment name, book title and author outrank notes, quotes and the moment's tags (characters, categories, mood); ties go to the newest.

@@ -28,9 +28,6 @@ final class LibraryViewModel {
     // MARK: - Delete / rename / progress
 
     var deleteCandidate: Audiobook?
-    var renameCandidate: Audiobook?
-    var renameTitleInput: String = ""
-    var renameAuthorInput: String = ""
     var resetProgressCandidate: Audiobook?
 
     // MARK: - Alert state
@@ -199,23 +196,7 @@ final class LibraryViewModel {
         }
     }
 
-    // MARK: - Rename & Progress
-
-    func beginRename(_ audiobook: Audiobook) {
-        renameTitleInput = audiobook.title
-        renameAuthorInput = audiobook.author
-        renameCandidate = audiobook
-    }
-
-    func commitRename() {
-        let trimmedTitle = renameTitleInput.trimmingCharacters(in: .whitespacesAndNewlines)
-        if !trimmedTitle.isEmpty {
-            renameCandidate?.title = trimmedTitle
-        }
-        let trimmedAuthor = renameAuthorInput.trimmingCharacters(in: .whitespacesAndNewlines)
-        renameCandidate?.author = trimmedAuthor
-        renameCandidate = nil
-    }
+    // MARK: - Progress
 
     static func markFinished(
         _ audiobook: Audiobook,
@@ -280,28 +261,71 @@ final class LibraryViewModel {
 
     // MARK: - Sorting
 
-    func sorted(_ books: [Audiobook], by rawValue: String) -> [Audiobook] {
-        switch LibrarySortOption(rawValue: rawValue) ?? .recent {
-        case .recent:
-            books.sorted {
-                let lhs = $0.lastPlayedAt ?? $0.createdAt
-                let rhs = $1.lastPlayedAt ?? $1.createdAt
-                return lhs > rhs
+    /// Sorts `books` by a `LibrarySortOption` raw value (unknown values sort as Recently Played).
+    /// `reversed` flips the sort key; every tie breaks by id in the same direction, so reversing
+    /// is stable. Remaining Time always puts finished and zero-duration books last.
+    func sorted(_ books: [Audiobook], by rawValue: String, reversed: Bool = false) -> [Audiobook] {
+        let option = LibrarySortOption(rawValue: rawValue) ?? .recent
+        func ordered(_ result: ComparisonResult) -> ComparisonResult {
+            guard reversed else { return result }
+            switch result {
+            case .orderedAscending: return .orderedDescending
+            case .orderedDescending: return .orderedAscending
+            case .orderedSame: return .orderedSame
             }
-        case .title:
-            books.sorted {
-                $0.title.localizedCaseInsensitiveCompare($1.title) == .orderedAscending
+        }
+        func byID(_ lhs: Audiobook, _ rhs: Audiobook) -> Bool { lhs.id.uuidString < rhs.id.uuidString }
+        func compare<T: Comparable>(_ lhs: T, _ rhs: T) -> ComparisonResult {
+            lhs < rhs ? .orderedAscending : (lhs > rhs ? .orderedDescending : .orderedSame)
+        }
+        func title(_ lhs: Audiobook, _ rhs: Audiobook) -> ComparisonResult {
+            lhs.title.localizedCaseInsensitiveCompare(rhs.title)
+        }
+
+        return books.sorted { lhs, rhs in
+            let primary: ComparisonResult
+            switch option {
+            case .recent:
+                // Newest first.
+                primary = compare(rhs.lastPlayedAt ?? rhs.createdAt, lhs.lastPlayedAt ?? lhs.createdAt)
+            case .title:
+                primary = title(lhs, rhs)
+            case .author:
+                // Author, then series, then book number, then title. A book without an author
+                // sorts by its title, as before.
+                let left = lhs.author.isEmpty ? lhs.title : lhs.author
+                let right = rhs.author.isEmpty ? rhs.title : rhs.author
+                var result = left.localizedCaseInsensitiveCompare(right)
+                if result == .orderedSame {
+                    switch (lhs.seriesName, rhs.seriesName) {
+                    case let (a?, b?): result = a.localizedCaseInsensitiveCompare(b)
+                    case (.some, .none): result = .orderedAscending
+                    case (.none, .some): result = .orderedDescending
+                    case (.none, .none): break
+                    }
+                }
+                if result == .orderedSame { result = SeriesSequence.compare(lhs.seriesSequence, rhs.seriesSequence) }
+                if result == .orderedSame { result = title(lhs, rhs) }
+                primary = result
+            case .duration:
+                // Longest first.
+                primary = compare(rhs.totalDuration, lhs.totalDuration)
+            case .dateAdded:
+                primary = compare(rhs.createdAt, lhs.createdAt)
+            case .remainingTime:
+                // Least left first. Finished and zero-duration books come after the rest in either
+                // direction, by title.
+                let leftLast = lhs.isFinished || lhs.totalDuration <= 0
+                let rightLast = rhs.isFinished || rhs.totalDuration <= 0
+                if leftLast != rightLast { return rightLast }
+                if leftLast {
+                    let result = title(lhs, rhs)
+                    return result == .orderedSame ? byID(lhs, rhs) : result == .orderedAscending
+                }
+                primary = compare(lhs.adjustedRemainingDuration, rhs.adjustedRemainingDuration)
             }
-        case .author:
-            books.sorted {
-                let left = $0.author.isEmpty ? $0.title : $0.author
-                let right = $1.author.isEmpty ? $1.title : $1.author
-                return left.localizedCaseInsensitiveCompare(right) == .orderedAscending
-            }
-        case .duration:
-            books.sorted { $0.totalDuration > $1.totalDuration }
-        case .dateAdded:
-            books.sorted { $0.createdAt > $1.createdAt }
+            let result = ordered(primary)
+            return result == .orderedSame ? byID(lhs, rhs) : result == .orderedAscending
         }
     }
 

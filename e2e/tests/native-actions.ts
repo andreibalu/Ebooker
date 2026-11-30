@@ -156,7 +156,39 @@ export async function fillSearchWhenSettled(screen: Screen, placeholder: string,
     if (still >= 3 && !(await close.isVisible())) still = 0;
     await delay(150);
   }
-  await field.fill(text);
+  try {
+    await field.fill(text);
+  } catch (error) {
+    // The accessibility hit test sometimes reports the search field covered by the navigation bar
+    // that holds it ("Ref is covered by another visible element"), though nothing is over it, and
+    // fill's own typing is not always confirmed. Focus it by position and type through the keyboard.
+    await typeInto(field, text, { clear: (await field.inputValue()) !== '' });
+  }
+}
+
+/**
+ * Types `text` into a field without the locator `fill`, which on this simulator can refuse a field
+ * as covered, tap where a shifting form no longer has it ("no text input found at the provided
+ * coordinates"), or fail to confirm the text. It focuses the field by position (`tapVisibleCenter`),
+ * clears an existing value when asked, types into the focused field through the pinned native
+ * client and checks the value. Never use it on a secure field, whose value is masked.
+ */
+export async function typeInto(field: Locator, text: string, options: { clear?: boolean; confirm?: Locator } = {}): Promise<void> {
+  const client = createAgentDeviceClient({ session: NATIVE_WORKER_SESSION });
+  // The previous field's keyboard shifts the form, which can leave the node read a moment ago stale.
+  for (let attempt = 1; ; attempt += 1) {
+    try {
+      await tapVisibleCenter(field);
+      break;
+    } catch (error) {
+      if (attempt >= 3) throw error;
+      await delay(500);
+    }
+  }
+  if (options.clear) await field.clear();
+  await client.interactions.type({ text });
+  // A field named by its value (an alert's) no longer matches `field` once it holds `text`.
+  await expect(options.confirm ?? field).toHaveValue(text);
 }
 
 /**
@@ -169,5 +201,60 @@ export async function dragUntilVisible(screen: Screen, target: Locator, attempts
   for (let drag = 0; drag < attempts && !(await target.isVisible()); drag += 1) {
     await screen.swipe({ from: { x: 8, y: 640 }, to: { x: 8, y: 640 - distance } });
   }
+  await expect(target).toBeVisible();
+}
+
+/**
+ * Opens the library search sheet from the header and picks a scope. The sheet remembers its last
+ * scope (`librarySearchScope`), so a launch without a reset can open on either: always tap the one
+ * wanted. Fill the field with `fillSearchWhenSettled` afterwards, which waits for the search bar to
+ * stop moving. The segment is tapped by position (`tapVisibleCenter`): with the search field active
+ * the accessibility hit test reports it covered by the navigation bar, and the header button the
+ * same after a player has closed, though nothing is over either.
+ * The Moments scope's field prompt is "Search saved moments", the Books scope's
+ * "Search books".
+ */
+export async function openLibrarySearch(screen: Screen, scope: 'books' | 'moments' = 'books'): Promise<void> {
+  await tapVisibleCenter(screen.getByTestId('librarySearchButton'));
+  await tapVisibleCenter(await scopeSegment(screen, scope));
+  await expect(screen.getByPlaceholder(scope === 'books' ? 'Search books' : 'Search saved moments')).toBeVisible();
+}
+
+/**
+ * The Books | Moments segment of the search sheet. A segmented control may not carry the
+ * `librarySearch.scope.<scope>` identifier set on its label (the simulator then reports only the
+ * segment's title as a button), so fall back to the button named by that title.
+ */
+export async function scopeSegment(screen: Screen, scope: 'books' | 'moments'): Promise<Locator> {
+  const byId = screen.getByTestId(`librarySearch.scope.${scope}`);
+  if (await byId.isVisible()) return byId;
+  return screen.getByRole('button', scope === 'books' ? 'Books' : 'Moments');
+}
+export type LibraryFilterChip = 'status' | 'availability' | 'source' | 'list' | 'sort';
+
+/**
+ * Taps a Library filter chip, then one entry of the menu it opens. A chip that holds a value carries
+ * the same words as an entry, so the open menu's entry is the last match.
+ */
+export async function chooseFilter(screen: Screen, chip: LibraryFilterChip, item: string): Promise<void> {
+  await screen.getByTestId(`libraryFilters.${chip}`).tap();
+  await screen.getByRole('button', item).last().tap();
+}
+
+/**
+ * Brings a card of the lazy Library grid on screen from wherever the grid stopped. Neither
+ * `scrollUntilVisible` nor a `direction` swipe is reliable here: with the filter bar's horizontal
+ * scroller above the grid they sometimes report "scroll moved nothing", and always do scrolling up.
+ * A raw drag along the screen's middle moves the grid (one from the left edge is a dead zone, and a
+ * long one flings the whole grid past the card). The 140-point drag moves it about 200 points, less
+ * than a card's height, so no card is skipped. Drags down the grid first, then back up past where it
+ * started: a card above the viewport is never reached by scrolling down.
+ */
+export async function revealInGrid(screen: Screen, target: Locator, steps = 8): Promise<void> {
+  const drag = async (fromY: number, toY: number): Promise<void> => {
+    await screen.swipe({ from: { x: 200, y: fromY }, to: { x: 200, y: toY } });
+  };
+  for (let step = 0; step < steps && !(await target.isVisible()); step += 1) await drag(600, 460);
+  for (let step = 0; step < steps * 2 && !(await target.isVisible()); step += 1) await drag(460, 600);
   await expect(target).toBeVisible();
 }

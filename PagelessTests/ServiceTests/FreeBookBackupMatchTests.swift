@@ -36,6 +36,28 @@ struct FreeBookBackupMatchTests {
         #expect(OrphanRestoreService.fetchFreeBackup(catalogId: "lv-123", modelContext: context) == nil)
     }
 
+    /// Catches the surviving archived backup losing the lists and series the user gave the duplicate
+    /// row they were just working with.
+    @Test func restoreFreeBackupKeepsListsAndSeriesFromBothRows() throws {
+        let (container, context) = try makeContext()
+        _ = container
+        let backup = Audiobook(title: "Backup", folderName: "a", isFreeBook: true, catalogId: "lv-123", isDownloaded: false)
+        backup.isArchived = true
+        backup.listNames = ["Old List"]
+        let duplicate = Audiobook(title: "Duplicate", folderName: "b", isFreeBook: true, catalogId: "lv-123", isDownloaded: false)
+        duplicate.listNames = ["Up Next"]
+        duplicate.seriesName = "Saga"
+        duplicate.seriesSequence = "2"
+        context.insert(backup)
+        context.insert(duplicate)
+        try context.save()
+
+        try OrphanRestoreService.restoreFreeBackup(replacing: duplicate, with: backup, modelContext: context)
+
+        #expect(backup.listNames == ["Old List", "Up Next"])
+        #expect(backup.seriesName == "Saga" && backup.seriesSequence == "2")
+    }
+
     @Test func restoreFreeBackupUnarchivesBackupAndDropsDuplicate() throws {
         let (container, context) = try makeContext()
         _ = container

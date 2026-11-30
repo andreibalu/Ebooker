@@ -29,7 +29,7 @@ dependencies are satisfied, or name a slice explicitly (e.g., `$ship-feature 03`
 
 | Status | Slice | Summary | Effort | Depends on | PR |
 | --- | --- | --- | --- | --- | --- |
-| [ ] | [07 — Library Book Search, Filters & Series/Shelves](slices/07-library-search-filters-and-series.md) | Unified Books + Moments search, Status/Offline/Source filters + Hide Finished, CloudKit-safe `seriesName`/`seriesSequence` & custom shelves | L | — | — |
+| [x] | [07 — Library Book Search, Filters & Series/Shelves](slices/07-library-search-filters-and-series.md) | Unified Books + Moments search, Status/Offline/Source filters + Hide Finished, CloudKit-safe `seriesName`/`seriesSequence` & custom shelves | L | — | [#114](https://github.com/andreibalu/Ebooker/pull/114) |
 | [ ] | [08 — Frictionless Local Import](slices/08-local-import-folders-open-in.md) | Folder selection in file picker, "Open in Unpaged" (`CFBundleDocumentTypes`), track reorder/exclude & cover picker in preview, async file copy | M–L | — | — |
 | [ ] | [09 — Audiobookshelf & LibriVox Discovery Polish](slices/09-abs-and-librivox-polish.md) | ABS series links, progress/downloaded badges on all views, sort + narrator search, bookmark sync; LibriVox library badges, sort, Clear Filters & Wishlist | L | 07 (optional for series auto-fill) | — |
 
