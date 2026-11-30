@@ -123,6 +123,11 @@ nonisolated enum AppInbox {
         return protectedPaths.withLock { $0.contains { $0.hasPrefix(prefix) } }
     }
 
+    /// Whether two URLs name the same Inbox entry, however the path is spelled (`/private/var` vs `/var`).
+    static func isSameEntry(_ lhs: URL, _ rhs: URL) -> Bool {
+        pathKey(lhs) == pathKey(rhs)
+    }
+
     private static func pathKey(_ url: URL) -> String {
         canonicalComponents(url).joined(separator: "/")
     }
