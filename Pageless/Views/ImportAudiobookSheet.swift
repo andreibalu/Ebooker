@@ -331,11 +331,14 @@ struct ImportAudiobookSheet: View {
         saveTask = Task {
             defer { saveTask = nil }
             do {
+                // Returns normally after a finished import (the view model clears the sheet) and
+                // after the listener's Cancel (dismissal already ran the view model's cancel).
                 try await onImport(tracks, title, author, coverArtData)
-                dismiss()
+                if !didRequestCancel { dismiss() }
+            } catch LibraryImportError.interrupted {
+                // The background-time limit stopped the copy and rolled it back; the sheet stays up.
+                wasInterrupted = true
             } catch is CancellationError {
-                // The listener's own Cancel closes the sheet. Anything else that cancelled the copy
-                // (the background-time limit) leaves the sheet up so Save can retry.
                 if !didRequestCancel { wasInterrupted = true }
             } catch {
                 errorMessage = error.localizedDescription
