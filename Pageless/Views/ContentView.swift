@@ -256,12 +256,7 @@ struct ContentView: View {
         // A dismissal the listener makes (Cancel, a swipe) goes through the view model's cancel: it stops any
         // running copy, waits for it, rolls back, and only then releases file access. The binding's setter
         // runs while the sheet still shows its own flow, so a late callback can't cancel the next one.
-        .sheet(item: Binding(
-            get: { viewModel.pendingImport },
-            set: { newValue in
-                if newValue == nil { viewModel.importSheetDismissed() } else { viewModel.pendingImport = newValue }
-            }
-        )) { pending in
+        .sheet(item: importSheetItem) { pending in
             let sessionID = viewModel.activeSessionID
             ImportAudiobookSheet(
                 pending: pending,
@@ -280,12 +275,7 @@ struct ContentView: View {
                 )
             }
         }
-        .sheet(item: Binding(
-            get: { viewModel.restoreMatch },
-            set: { newValue in
-                if newValue == nil { viewModel.restoreSheetDismissed() } else { viewModel.restoreMatch = newValue }
-            }
-        )) { candidate in
+        .sheet(item: restoreSheetItem) { candidate in
             RestoreMatchSheet(
                 candidate: candidate,
                 onRestore: {
@@ -587,6 +577,37 @@ struct ContentView: View {
         isReadingStatsPresented = false
         navigationStackID &+= 1
         selectedTab = .allBooks
+    }
+
+    /// The review sheet's binding. A dismissal the listener makes ends the flow this binding was built
+    /// for: the id is read when the body builds it, so the view model ignores it once that flow has ended.
+    private var importSheetItem: Binding<PendingImportSelection?> {
+        let sessionID = viewModel.activeSessionID
+        return Binding(
+            get: { viewModel.pendingImport },
+            set: { newValue in
+                if newValue == nil {
+                    viewModel.importSheetDismissed(sessionID: sessionID)
+                } else {
+                    viewModel.pendingImport = newValue
+                }
+            }
+        )
+    }
+
+    /// The restore-match sheet's binding; same session rule as `importSheetItem`.
+    private var restoreSheetItem: Binding<RestoreMatchCandidate?> {
+        let sessionID = viewModel.activeSessionID
+        return Binding(
+            get: { viewModel.restoreMatch },
+            set: { newValue in
+                if newValue == nil {
+                    viewModel.restoreSheetDismissed(sessionID: sessionID)
+                } else {
+                    viewModel.restoreMatch = newValue
+                }
+            }
+        )
     }
 
     /// Hands files opened from another app to the import pipeline (decision 3 of slice 08).

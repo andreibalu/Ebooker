@@ -144,7 +144,7 @@ struct LibraryViewModelImportLifecycleTests {
         #expect(viewModel.sheetNotice != nil)
         #expect(!viewModel.isShowingAlert)
 
-        viewModel.restoreSheetDismissed()
+        viewModel.restoreSheetDismissed(sessionID: viewModel.activeSessionID)
         await waitUntil { viewModel.importPhase == .idle }
 
         #expect(viewModel.importPhase == .idle)
@@ -163,7 +163,7 @@ struct LibraryViewModelImportLifecycleTests {
         log.attach(to: viewModel)
         let (folder, _) = try await startFlowAtRestoreMatch(root: root, context: context, viewModel: viewModel)
 
-        viewModel.restoreSheetDismissed()
+        viewModel.restoreSheetDismissed(sessionID: viewModel.activeSessionID)
         await waitUntil { viewModel.importPhase == .idle }
 
         #expect(viewModel.importPhase == .idle)
@@ -181,7 +181,7 @@ struct LibraryViewModelImportLifecycleTests {
         let (_, _) = try await startFlowAtRestoreMatch(root: root, context: context, viewModel: viewModel)
 
         viewModel.dismissRestoreMatchAndAddAsNew()
-        viewModel.restoreSheetDismissed()
+        viewModel.restoreSheetDismissed(sessionID: viewModel.activeSessionID)
         try await Task.sleep(for: .milliseconds(100))
 
         #expect(viewModel.pendingImport != nil)
@@ -300,6 +300,114 @@ struct LibraryViewModelImportLifecycleTests {
         #expect(log.stopCount(for: folder) == 1)
         await viewModel.cancelImport()
         #expect(log.stopCount(for: folder) == 1)
+    }
+
+    // MARK: - Review sheet dismissal
+
+    /// Fails when swiping the review sheet away (the binding's setter) strands the flow in `.reviewing`
+    /// with no sheet, or releases access more than once.
+    @Test func dismissingTheReviewSheetEndsTheFlowAndStopsAccessOnce() async throws {
+        let root = try TestAudio.makeTempDirectory("lifecycle")
+        defer { try? FileManager.default.removeItem(at: root) }
+        let folder = try makeFolder(in: root)
+        let (_, context) = try makeContext()
+        let viewModel = LibraryViewModel()
+        let log = AccessLog()
+        log.attach(to: viewModel)
+        viewModel.handleImportSelection(.success([folder]), modelContext: context)
+        await waitForPreparation(viewModel)
+        #expect(viewModel.importPhase == .reviewing)
+        #expect(viewModel.pendingImport != nil)
+
+        viewModel.importSheetDismissed(sessionID: viewModel.activeSessionID)
+        await waitUntil { viewModel.importPhase == .idle }
+
+        #expect(viewModel.importPhase == .idle)
+        #expect(viewModel.pendingImport == nil)
+        #expect(log.stopCount(for: folder) == 1)
+        await viewModel.cancelImport()
+        #expect(log.stopCount(for: folder) == 1)
+    }
+
+    /// The dismissal that follows a Save or a Cancel finds the flow over: it changes nothing and
+    /// does not start another cancel.
+    @Test func dismissalAfterTheFlowEndedIsANoOp() async throws {
+        let root = try TestAudio.makeTempDirectory("lifecycle")
+        defer { try? FileManager.default.removeItem(at: root) }
+        let folder = try makeFolder(in: root)
+        let (_, context) = try makeContext()
+        let viewModel = LibraryViewModel()
+        let log = AccessLog()
+        log.attach(to: viewModel)
+        viewModel.handleImportSelection(.success([folder]), modelContext: context)
+        await waitForPreparation(viewModel)
+        let endedSession = viewModel.activeSessionID
+        await viewModel.cancelImport()
+        let cancels = viewModel.cancellationsStarted
+
+        viewModel.importSheetDismissed(sessionID: endedSession)
+        viewModel.restoreSheetDismissed(sessionID: endedSession)
+        try await Task.sleep(for: .milliseconds(50))
+
+        #expect(viewModel.importPhase == .idle)
+        #expect(viewModel.cancellationsStarted == cancels)
+        #expect(log.stopCount(for: folder) == 1)
+        #expect(!viewModel.isShowingAlert)
+    }
+
+    /// Fails when a dismissal that belongs to an ended flow cancels the newer flow that is now
+    /// `.reviewing` (an Open In that started while the old sheet was still animating away).
+    @Test func dismissalFromAnEndedSessionLeavesANewerReviewingFlowAlone() async throws {
+        let root = try TestAudio.makeTempDirectory("lifecycle")
+        defer { try? FileManager.default.removeItem(at: root) }
+        let first = try makeFolder(named: "First", in: root)
+        let second = try makeFolder(named: "Second", in: root)
+        let (_, context) = try makeContext()
+        let viewModel = LibraryViewModel()
+        let log = AccessLog()
+        log.attach(to: viewModel)
+        viewModel.handleImportSelection(.success([first]), modelContext: context)
+        await waitForPreparation(viewModel)
+        let staleSession = viewModel.activeSessionID
+        await viewModel.cancelImport()
+        viewModel.handleImportSelection(.success([second]), modelContext: context)
+        await waitForPreparation(viewModel)
+        #expect(viewModel.importPhase == .reviewing)
+        #expect(viewModel.pendingImport != nil)
+
+        viewModel.importSheetDismissed(sessionID: staleSession)
+        try await Task.sleep(for: .milliseconds(100))
+
+        #expect(viewModel.importPhase == .reviewing)
+        #expect(viewModel.pendingImport != nil)
+        #expect(log.stopCount(for: second) == 0)
+        await viewModel.cancelImport()
+        #expect(log.stopCount(for: second) == 1)
+    }
+
+    /// The same rule for the restore sheet: an old flow's dismissal must not end the newer flow's.
+    @Test func restoreDismissalFromAnEndedSessionLeavesANewerFlowAlone() async throws {
+        let root = try TestAudio.makeTempDirectory("lifecycle")
+        defer { try? FileManager.default.removeItem(at: root) }
+        let (_, context) = try makeContext()
+        let viewModel = LibraryViewModel()
+        let log = AccessLog()
+        log.attach(to: viewModel)
+        let (folder, _) = try await startFlowAtRestoreMatch(root: root, context: context, viewModel: viewModel)
+        let staleSession = viewModel.activeSessionID
+        await viewModel.cancelImport()
+        viewModel.handleImportSelection(.success([folder]), modelContext: context)
+        await waitForPreparation(viewModel)
+        #expect(viewModel.importPhase == .reviewing)
+        #expect(viewModel.restoreMatch != nil)
+
+        viewModel.restoreSheetDismissed(sessionID: staleSession)
+        try await Task.sleep(for: .milliseconds(100))
+
+        #expect(viewModel.importPhase == .reviewing)
+        #expect(viewModel.restoreMatch != nil)
+        await viewModel.cancelImport()
+        #expect(log.stopCount(for: folder) == 2)
     }
 
     // MARK: - Save from a flow that has ended

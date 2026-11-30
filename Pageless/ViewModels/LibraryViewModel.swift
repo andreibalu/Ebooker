@@ -218,20 +218,19 @@ final class LibraryViewModel {
 
     /// The listener closed the review sheet (a swipe, or the dismissal that follows its Cancel button).
     /// Reading the open sheet here, not a later callback, ties the cancel to the flow the sheet shows.
-    func importSheetDismissed() {
-        guard pendingImport != nil else { return }
-        let id = session.id
+    /// `sessionID` is the flow the dismissed sheet belonged to; a dismissal for an ended flow does nothing.
+    func importSheetDismissed(sessionID: UUID) {
+        guard session.id == sessionID, pendingImport != nil else { return }
         pendingImport = nil
-        Task { await cancelImport(sessionID: id) }
+        Task { await cancelImport(sessionID: sessionID) }
     }
 
     /// The listener swiped the restore sheet away. "Add as new book" clears `restoreMatch` itself before
     /// the sheet closes, so this only acts while the sheet is still the open question.
-    func restoreSheetDismissed() {
-        guard restoreMatch != nil else { return }
-        let id = session.id
+    func restoreSheetDismissed(sessionID: UUID) {
+        guard session.id == sessionID, restoreMatch != nil else { return }
         restoreMatch = nil
-        Task { await cancelImport(sessionID: id) }
+        Task { await cancelImport(sessionID: sessionID) }
     }
 
     /// Routes a prepared own-book import through active duplicate detection before the specialized
