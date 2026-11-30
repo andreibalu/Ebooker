@@ -270,3 +270,19 @@ Tests that failed on the unfixed code (stubs with the old behaviour, same test f
 
 Results: touched suites 43 of 43; whole `PagelessStoreKitSetup` + `PagelessTests` 622 tests in 92 suites with 1 failure, `StoreKitTransactionTests.coffeeTipSucceedsRepeatsAndFinishesEachTransaction`, which also fails alone and on the unfixed baseline `740caf6`. E2E `local-import.e2e.ts` 12 of 12.
 
+
+## Review round 2 fixes
+
+Three Nits on PR #116. Evidence outside Git: `/tmp/unpaged-fix-r2/*.log`.
+
+| # | Finding | Fix | Commit |
+| --- | --- | --- | --- |
+| 1 | `importAudiobook` accepts a Save from an ended or cancelling flow | Guard is `session.id == sessionID && importPhase == .reviewing && session.cancelTask == nil`; otherwise it returns normally (the sheet then dismisses, as after its own Cancel). The sheet passes the id it was created with (`activeSessionID` read in `ContentView`). | `6215c37` |
+| 2 | A cancel racing the start of `NSFileCoordinator.coordinate` still blocks | `CancelPump` in `ImportFileAccess.makeReadable` re-issues `coordinator.cancel()` every 50 ms from a detached task until the coordinated read returns. `docs/ios/library.md` updated. | `a602a05` |
+| 3 | No unit test for `importSheetDismissed()` | `importSheetDismissed(sessionID:)` and `restoreSheetDismissed(sessionID:)` ignore an ended flow's id; `ContentView` builds both sheet bindings (`importSheetItem`, `restoreSheetItem`) with the id read when the body runs. | `224c116`, docs `98bb2b9` |
+
+Limit of 3: the binding's id comes from the latest body evaluation, so a stale dismissal that arrives after a newer flow already re-rendered carries the newer id. That window only matters once the newer flow has a sheet open (`pendingImport` set), which needs the old sheet's dismissal callback to outlast a whole prepare.
+
+Tests that failed on the unfixed code: `ImportFileAccessTests.cancelBeforeTheCoordinatedReadBeginsStillStopsIt` (read blocked 5 s), and in `LibraryViewModelImportLifecycleTests`: `saveAfterCancelImportIsANoOpAndStaysIdle`, `saveFromAnEndedSessionIsIgnoredByANewerReviewingFlow`, `saveWhileACancelIsInFlightIsIgnored`, `dismissalFromAnEndedSessionLeavesANewerReviewingFlowAlone`, `restoreDismissalFromAnEndedSessionLeavesANewerFlowAlone`. Gap tests that passed before and after: `dismissingTheReviewSheetEndsTheFlowAndStopsAccessOnce`, `dismissalAfterTheFlowEndedIsANoOp`. `LibraryViewModelTests.importRaceUsesDuplicateAlertAndCleanupPath` now reaches `.reviewing` through `routePreparedImport`, as the app does.
+
+Results: touched suites 30 of 30 (item 1) and 22 of 22 (lifecycle); whole `PagelessStoreKitSetup` + `PagelessTests` 631 tests in 92 suites with 1 failure, the known `StoreKitTransactionTests.coffeeTipSucceedsRepeatsAndFinishesEachTransaction`. E2E `local-import.e2e.ts`: first run 10 of 12 (the folder case found the system picker on screen, the reorder case's poll read the old first row), rerun 12 of 12 with no code change.
