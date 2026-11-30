@@ -12,7 +12,15 @@ I read every message. Please include your iOS version and iPhone model so I can 
 
 ### How do I add my own audiobooks?
 
-Open Unpaged, tap **+**, and pick MP3, M4B, or AAC files from Files, iCloud Drive, or any provider connected to the Files app. Multi-file books import as a single audiobook with tracks ordered by filename.
+Open Unpaged, tap **+**, and pick audio files or a whole folder from Files, iCloud Drive, or any provider connected to the Files app. Unpaged reads MP3, M4B, M4A, AAC, FLAC and WAV. You can also open a file in Unpaged from the Files app, the share sheet or AirDrop: choose **Unpaged** from the list of apps, and several files sent together arrive as one book.
+
+When you pick a folder, Unpaged adds every audio file inside it, including subfolders, in natural order: `Chapter 2` comes before `Chapter 10`, and `Disc 1` before `Disc 2`. Hidden files and non-audio files are left out, and files Unpaged can't read are skipped and counted at the bottom of the list. A folder holds up to 500 audio files. Several files are ordered by filename. Before you save, you can:
+
+- drag tracks into a different order, or remove ones you don't want (tap **Edit** next to **Imported Files**);
+- change the title and author, which start from the files' tags or the folder's name;
+- tap the cover to choose a photo from your library.
+
+Files and folders stored in iCloud Drive are downloaded first if they aren't on your iPhone yet. Unpaged copies the audio into its own storage and never changes or deletes your originals. A big book can take a while to copy: keep Unpaged open, or audio playing, until it finishes. Tap **Cancel** at any time to stop, and nothing is added.
 
 If the selected files exactly match an audiobook already active in your library, Unpaged shows **Already in Library** instead of creating a duplicate. Renaming or moving the same files does not create another copy.
 
@@ -269,7 +277,7 @@ When you report an Android problem, include your phone model and Android version
 
 ### A file I imported won't play
 
-Make sure the file is in a supported format: MP3, M4B, or AAC. DRM-protected files (Audible `.aax`, Apple Books) are not supported — Unpaged cannot decrypt them.
+On iPhone, Unpaged plays MP3, M4B, M4A, AAC, FLAC and WAV. Ogg and Opus files can't be picked in Files on iPhone. Convert them to one of these formats first. DRM-protected files (Audible `.aax`, Apple Books) are not supported — Unpaged cannot decrypt them.
 
 ### Playback stutters or skips on a downloaded book
 
