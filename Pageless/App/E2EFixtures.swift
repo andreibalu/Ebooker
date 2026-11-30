@@ -634,15 +634,15 @@ enum E2EFixtures {
     /// `<name>` in the fixture directory. A folder the test copied in is used as it is; otherwise
     /// the app builds one, so the test needs no files of its own:
     ///
-    /// - default: a two-disc book plus the junk a real folder holds. `Disc 1/Chapter 1.wav` (2 s),
+    /// - default: a two-disc book plus the junk a real folder holds. `Disc 1/Chapter 1.wav` (1 min),
     ///   `Disc 1/Chapter 2.wav` (2 min), `Disc 1/Chapter 10.wav` (4 min), `Disc 2/Chapter 1.wav`
-    ///   (5 min; the first is 1 min), `.DS_Store`, `notes.txt`, `__MACOSX/._x.wav`, and `broken.mp3`
+    ///   (5 min), `.DS_Store`, `notes.txt`, `__MACOSX/._x.wav`, and `broken.mp3`
     ///   (text that is not audio, the one file the sheet reports as skipped). The lengths are whole
     ///   minutes because the sheet's total length has minute resolution. Natural order puts
     ///   Chapter 10 after Chapter 2.
     /// - `-e2e-import-folder-files <n>`: instead `n` flat two-second WAVs (`Track 001.wav`…), enough
     ///   that preparing takes visible time, for cancelling from the banner.
-    /// - `-e2e-import-folder-megabytes <n>`: instead three `n` MB WAVs (`Part 1.wav`…), sparse on
+    /// - `-e2e-import-folder-megabytes <n>` (under 4096, a WAV header counts to 4 GiB): instead three `n` MB WAVs (`Part 1.wav`…), sparse on
     ///   disk, so the copy runs long enough to see its progress and to cancel it.
     private static func importFolder(named name: String) throws -> URL {
         let folderName = (name as NSString).lastPathComponent
