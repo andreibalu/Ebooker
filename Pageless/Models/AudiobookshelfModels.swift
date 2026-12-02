@@ -59,6 +59,9 @@ nonisolated struct ABSBookMetadata: Decodable, Equatable, Sendable {
     /// filtered by `series.<id>`, as one object; absent from other list responses (they carry only
     /// the `seriesName` string). Decoding never fails the page (`ABSSeriesList`).
     var series: ABSSeriesList? = nil
+    /// The server's display string ("Name #1, Other"), which minified list responses send instead
+    /// of `series`. Only searched as plain text, never parsed.
+    var seriesName: String? = nil
 
     /// The first series, the one Unpaged fills a library row with.
     var firstSeries: ABSSeriesEntry? { series?.entries.first }
@@ -68,9 +71,12 @@ nonisolated struct ABSBookMetadata: Decodable, Equatable, Sendable {
         return trimmed.isEmpty ? "Untitled" : trimmed
     }
 
-    var displayAuthor: String {
+    var displayAuthor: String { knownAuthor ?? "Unknown author" }
+
+    /// Nil when the server knows no author, so a sort can put the book last.
+    var knownAuthor: String? {
         let trimmed = (authorName ?? authors?.map(\.name).joined(separator: ", ") ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
-        return trimmed.isEmpty ? "Unknown author" : trimmed
+        return trimmed.isEmpty ? nil : trimmed
     }
 
     /// Nil when the server stores an empty narrator (it sends `""`, not null).
@@ -84,9 +90,11 @@ nonisolated struct ABSSeriesEntry: Equatable, Sendable {
     let name: String
     /// Text, because servers store "2.5" or "Prequel"; nil when the server has none.
     let sequence: String?
+    /// The server's series id, which opens the series screen; nil when the server sent none.
+    var id: String? = nil
 }
 
-/// Lenient `series`: an array of `{name, sequence?}`, a single such object, or nothing usable.
+/// Lenient `series`: an array of `{id?, name, sequence?}`, a single such object, or nothing usable.
 /// Its `init(from:)` never throws, so an odd shape cannot fail the page that carries it, and an
 /// element that isn't a usable object is skipped without stopping the array.
 nonisolated struct ABSSeriesList: Decodable, Equatable, Sendable {
@@ -111,7 +119,7 @@ nonisolated struct ABSSeriesList: Decodable, Equatable, Sendable {
     private struct Element: Decodable {
         let entry: ABSSeriesEntry?
 
-        enum Keys: String, CodingKey { case name, sequence }
+        enum Keys: String, CodingKey { case id, name, sequence }
 
         init(from decoder: Decoder) throws {
             guard let keyed = try? decoder.container(keyedBy: Keys.self),
@@ -126,7 +134,9 @@ nonisolated struct ABSSeriesList: Decodable, Equatable, Sendable {
                 sequence = number == number.rounded() ? String(Int(number)) : String(number)
             }
             let trimmedSequence = sequence?.trimmingCharacters(in: .whitespacesAndNewlines)
-            entry = ABSSeriesEntry(name: trimmedName, sequence: (trimmedSequence ?? "").isEmpty ? nil : trimmedSequence)
+            let id = (try? keyed.decode(String.self, forKey: .id))?.trimmingCharacters(in: .whitespacesAndNewlines)
+            entry = ABSSeriesEntry(name: trimmedName, sequence: (trimmedSequence ?? "").isEmpty ? nil : trimmedSequence,
+                                   id: (id ?? "").isEmpty ? nil : id)
         }
     }
 }

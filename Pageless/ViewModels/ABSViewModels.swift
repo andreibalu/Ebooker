@@ -229,6 +229,8 @@ final class ABSBrowseViewModel {
         }
     }
     var progressFilter: ProgressFilter = .all
+    /// The view writes this from `@AppStorage("absBrowseSort")`.
+    var sort: ABSBrowseSort = .title
 
     var searchQuery = ""
     private(set) var isOffline = false
@@ -249,9 +251,7 @@ final class ABSBrowseViewModel {
     }
 
     var allBooks: [ABSLibraryItem] {
-        items.sorted {
-            $0.media.metadata.displayTitle.localizedStandardCompare($1.media.metadata.displayTitle) == .orderedAscending
-        }
+        Self.sorted(items, by: sort)
     }
 
     var searchResults: [ABSLibraryItem] {
@@ -342,12 +342,57 @@ final class ABSBrowseViewModel {
         return Array(items.sorted { ($0.addedAt ?? 0) > ($1.addedAt ?? 0) }.prefix(limit))
     }
 
+    /// Title A–Z, newest first, author A–Z or shortest first. A book without the sorted value goes
+    /// last, and ties fall back to title, then id.
+    static func sorted(_ items: [ABSLibraryItem], by sort: ABSBrowseSort) -> [ABSLibraryItem] {
+        items.sorted { lhs, rhs in
+            let order: ComparisonResult
+            switch sort {
+            case .title:
+                order = .orderedSame
+            case .recentlyAdded:
+                order = missingLast(positive(lhs.addedAt), positive(rhs.addedAt)) { compare($1, $0) }
+            case .author:
+                order = missingLast(lhs.media.metadata.knownAuthor, rhs.media.metadata.knownAuthor) {
+                    $0.localizedStandardCompare($1)
+                }
+            case .duration:
+                order = missingLast(positive(lhs.media.duration), positive(rhs.media.duration)) { compare($0, $1) }
+            }
+            if order != .orderedSame { return order == .orderedAscending }
+            let titles = lhs.media.metadata.displayTitle.localizedStandardCompare(rhs.media.metadata.displayTitle)
+            return titles == .orderedSame ? lhs.id < rhs.id : titles == .orderedAscending
+        }
+    }
+
+    private static func positive(_ value: Double?) -> Double? {
+        value.flatMap { $0.isFinite && $0 > 0 ? $0 : nil }
+    }
+
+    private static func compare(_ lhs: Double, _ rhs: Double) -> ComparisonResult {
+        lhs == rhs ? .orderedSame : (lhs < rhs ? .orderedAscending : .orderedDescending)
+    }
+
+    private static func missingLast<Value>(_ lhs: Value?, _ rhs: Value?,
+                                           _ compare: (Value, Value) -> ComparisonResult) -> ComparisonResult {
+        switch (lhs, rhs) {
+        case let (lhs?, rhs?): compare(lhs, rhs)
+        case (_?, nil): .orderedAscending
+        case (nil, _?): .orderedDescending
+        case (nil, nil): .orderedSame
+        }
+    }
+
+    /// Plain-text match, ignoring case and diacritics, on title, subtitle, author, narrator and
+    /// series.
     static func filter(_ items: [ABSLibraryItem], query: String) -> [ABSLibraryItem] {
         let trimmed = query.trimmingCharacters(in: .whitespaces)
         guard !trimmed.isEmpty else { return items }
-        return items.filter {
-            $0.media.metadata.title.localizedStandardContains(trimmed)
-                || $0.media.metadata.displayAuthor.localizedStandardContains(trimmed)
+        return items.filter { item in
+            let metadata = item.media.metadata
+            let fields = [metadata.title, metadata.subtitle, metadata.displayAuthor, metadata.displayNarrator,
+                          metadata.seriesName] + (metadata.series?.entries.map(\.name) ?? [])
+            return fields.contains { $0?.localizedStandardContains(trimmed) == true }
         }
     }
 }
@@ -360,13 +405,19 @@ final class ABSBookGroupViewModel {
     private(set) var phase: ABSBrowseViewModel.Phase = .loading
     private(set) var groups: [ABSBookGroup] = []
     private(set) var books: [ABSLibraryItem] = []
+    private(set) var progressByItemID: [String: ABSMediaProgress] = [:]
     private(set) var isOffline = false
+
+    func progress(for item: ABSLibraryItem) -> ABSMediaProgress? { progressByItemID[item.id] }
 
     func load(libraryID: String, kind: String, groupID: String?, person: String?, account: ABSAccount) async {
         phase = .loading
         let cacheUse = ABSCacheUse()
         await ABSCacheUse.$current.withValue(cacheUse) {
             do {
+                // Only screens that list books show progress; a group index doesn't ask for it.
+                let listsBooks = person != nil || groupID != nil
+                async let fetchedProgress = listsBooks ? (try? account.client.allMediaProgress()) : nil
                 if let person {
                     // URL-safe alphabet: a raw "+" would arrive as a space. ABS (Node) decodes both alphabets.
                     let encoded = Data(person.utf8).base64EncodedString()
@@ -381,6 +432,8 @@ final class ABSBookGroupViewModel {
                         books = kind == "series" ? group.readingOrder : group.books
                     }
                 }
+                progressByItemID = Dictionary((await fetchedProgress ?? []).map { ($0.libraryItemId, $0) },
+                                              uniquingKeysWith: { first, _ in first })
                 isOffline = cacheUse.used
                 phase = .loaded
             } catch {

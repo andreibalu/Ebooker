@@ -147,15 +147,27 @@ enum AudiobookshelfLibraryService {
     @MainActor
     static func reconcileBeforeResume(_ book: Audiobook, context: ModelContext?) async -> Bool {
         guard let itemID = book.absItemID, NetworkMonitor.shared.isConnected,
-              let stored = book.sortedTracks.first?.remoteURL,
-              let server = ABSAccount.shared.summary?.baseURL,
-              stored.host() == server.host(), stored.port == server.port, stored.scheme == server.scheme,
-              stored.path.hasPrefix(server.path.hasSuffix("/") ? server.path : server.path + "/"),
+              isOnConnectedServer(book),
               let progress = try? await ABSAccount.shared.client.mediaProgress(itemID: itemID, timeout: 2)
         else { return false }
         let changed = reconcile(progress, for: book)
         if changed { try? context?.save() }
         return changed
+    }
+
+    // MARK: - Server origin
+
+    /// True when the row streams from the connected server, so its item id and positions mean
+    /// something there. False when nothing is connected or the row stores no stream URL.
+    static func isOnConnectedServer(_ book: Audiobook) -> Bool {
+        guard let server = ABSAccount.shared.summary?.baseURL else { return false }
+        return isStored(book, onServer: server)
+    }
+
+    static func isStored(_ book: Audiobook, onServer server: URL) -> Bool {
+        guard let stored = book.sortedTracks.first?.remoteURL else { return false }
+        return stored.host() == server.host() && stored.port == server.port && stored.scheme == server.scheme
+            && stored.path.hasPrefix(server.path.hasSuffix("/") ? server.path : server.path + "/")
     }
 
     // MARK: - Track titles
@@ -249,11 +261,10 @@ enum AudiobookshelfLibraryService {
         isFinished: Bool
     ) -> ABSProgressSnapshot? {
         guard let itemID = audiobook.absItemID, !itemID.isEmpty else { return nil }
-        if let server = ABSAccount.shared.summary?.baseURL,
-           let stored = audiobook.sortedTracks.first?.remoteURL {
-            guard stored.host() == server.host(), stored.port == server.port, stored.scheme == server.scheme,
-                  stored.path.hasPrefix(server.path.hasSuffix("/") ? server.path : server.path + "/") else { return nil }
-        }
+        // A row with nothing to compare (no connection, no stored URL) still reports; the outbox is
+        // scoped by account.
+        if ABSAccount.shared.summary != nil, audiobook.sortedTracks.first?.remoteURL != nil,
+           !isOnConnectedServer(audiobook) { return nil }
         let durations = audiobook.sortedTracks.map(\.duration)
         let total = audiobook.totalDuration > 0 ? audiobook.totalDuration : durations.reduce(0, +)
         guard total > 0 else { return nil }
