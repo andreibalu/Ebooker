@@ -58,6 +58,9 @@ final class BrowseLibriVoxViewModel {
         _ onProgress: @escaping @MainActor @Sendable (LibriVoxSyncProgress) -> Void
     ) async throws -> LibriVoxSyncOutcome
 
+    /// Fetches saved books the cache doesn't hold. Injectable so tests can time and fail it.
+    typealias SavedBooksFetch = @MainActor ([String]) async throws -> [LibriVoxAPIBook]
+
     var searchQuery: String = ""
     var searchResults: [LibriVoxBook] = []
     var searchSource: SearchSource? = nil
@@ -73,13 +76,15 @@ final class BrowseLibriVoxViewModel {
     private let isSyncDueProvider: () -> Bool
     private let isConnectedProvider: () -> Bool
     private let syncRunner: SyncRunner
+    private let savedBooksFetch: SavedBooksFetch
 
     init(
         remoteSearch: (any LibriVoxRemoteSearching)? = nil,
         isLocalSearchReady: (() -> Bool)? = nil,
         isSyncDue: (() -> Bool)? = nil,
         isConnected: (() -> Bool)? = nil,
-        syncRunner: SyncRunner? = nil
+        syncRunner: SyncRunner? = nil,
+        savedBooksFetch: SavedBooksFetch? = nil
     ) {
         self.remoteSearch = remoteSearch ?? LiveLibriVoxRemoteSearch()
         self.isLocalSearchReadyProvider = isLocalSearchReady ?? { LibriVoxCatalogSync.isLocalSearchReady }
@@ -90,6 +95,7 @@ final class BrowseLibriVoxViewModel {
                 store: store, pauseFlag: pauseFlag, onProgress: onProgress
             )
         }
+        self.savedBooksFetch = savedBooksFetch ?? { try await LibriVoxAPIClient.fetchBooks(ids: $0) }
     }
 
     var isLocalSearchReady: Bool { isLocalSearchReadyProvider() }
@@ -111,7 +117,7 @@ final class BrowseLibriVoxViewModel {
     /// True while the curated-classics preload is fetching, before anything is on screen.
     var isPreloadingFeatured: Bool = false
 
-    // MARK: - Filter state
+    // MARK: - Filter & sort state
 
     var selectedLanguage: String? = nil
     var selectedGenre: String? = nil
@@ -119,8 +125,137 @@ final class BrowseLibriVoxViewModel {
     var availableLanguages: [String] = []
     var availableGenres: [String] = []
 
+    /// Persisted sort preference synced from `@AppStorage("librivoxSort")`. Never `.relevance`.
+    var storedSort: LibriVoxSort = .title {
+        didSet {
+            if storedSort == .relevance {
+                storedSort = .title
+            }
+        }
+    }
+
+    /// Sort chosen during an active text query. Cleared when the text query becomes empty
+    /// so each new text search defaults to `.relevance`.
+    private var textQuerySortOverride: LibriVoxSort? = nil
+
     var hasActiveFilters: Bool {
         selectedLanguage != nil || selectedGenre != nil || selectedDuration != nil
+    }
+
+    var hasTextQuery: Bool {
+        !searchQuery.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
+
+    var availableSorts: [LibriVoxSort] {
+        LibriVoxSort.availableCases(hasTextQuery: hasTextQuery)
+    }
+
+    /// The sort applied to the current query: `.relevance` by default while a text query is
+    /// active (unless overridden in-session), otherwise `storedSort`.
+    var effectiveSort: LibriVoxSort {
+        effectiveSort(forTrimmedQuery: searchQuery.trimmingCharacters(in: .whitespacesAndNewlines))
+    }
+
+    private func effectiveSort(forTrimmedQuery trimmed: String) -> LibriVoxSort {
+        if !trimmed.isEmpty {
+            return textQuerySortOverride ?? .relevance
+        }
+        return storedSort == .relevance ? .title : storedSort
+    }
+
+    /// Updates the active sort, returns the value to persist in `@AppStorage("librivoxSort")`
+    /// (nil for `.relevance`, which is never stored), and reruns the active query.
+    @discardableResult
+    func selectSort(_ sort: LibriVoxSort, modelContext: ModelContext) -> LibriVoxSort? {
+        let persisted: LibriVoxSort?
+        if sort == .relevance {
+            textQuerySortOverride = .relevance
+            persisted = nil
+        } else {
+            storedSort = sort
+            if hasTextQuery {
+                textQuerySortOverride = sort
+            }
+            persisted = sort
+        }
+        rerunSearchImmediately(modelContext: modelContext)
+        return persisted
+    }
+
+    /// Resets only the three filter menus (language, genre, length) and reruns the query.
+    func clearFilters(modelContext: ModelContext) {
+        guard hasActiveFilters else { return }
+        selectedLanguage = nil
+        selectedGenre = nil
+        selectedDuration = nil
+        rerunSearchImmediately(modelContext: modelContext)
+    }
+
+    private func rerunSearchImmediately(modelContext: ModelContext) {
+        searchTask?.cancel()
+        searchGeneration += 1
+        let trimmed = searchQuery.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty || hasActiveFilters else {
+            searchResults = []
+            searchSource = nil
+            searchFailureMessage = nil
+            isSearchingLibriVox = false
+            return
+        }
+        let query = searchQuery
+        searchTask = Task { [weak self] in
+            await self?.performSearch(query: query, modelContext: modelContext)
+        }
+    }
+
+    // MARK: - Saved for Later (wishlist) resolution
+
+    var wishlistBooksByID: [String: LibriVoxBook] = [:]
+    /// Saved ids to show as unavailable: their fetch finished without them, or they are uncached
+    /// while offline. Any other id missing from `wishlistBooksByID` is still loading.
+    private(set) var unavailableWishlistIDs: Set<String> = []
+    private var attemptedWishlistFetchIDs: Set<String> = []
+
+    /// Resolves saved wishlist IDs cache-first, fetching any missing IDs at most once per
+    /// session and seeding them into SwiftData like collections.
+    func loadWishlistBooks(ids: [String], modelContext: ModelContext) async {
+        guard !ids.isEmpty else {
+            wishlistBooksByID = [:]
+            return
+        }
+
+        let cached = fetchBooksMap(ids: ids, modelContext: modelContext)
+        wishlistBooksByID = cached
+        unavailableWishlistIDs.subtract(cached.keys)
+
+        let missing = ids.filter { cached[$0] == nil }
+        guard isConnectedProvider() else {
+            unavailableWishlistIDs.formUnion(missing)
+            return
+        }
+        let missingToFetch = missing.filter { !attemptedWishlistFetchIDs.contains($0) }
+        guard !missingToFetch.isEmpty else { return }
+
+        attemptedWishlistFetchIDs.formUnion(missingToFetch)
+        unavailableWishlistIDs.subtract(missingToFetch)
+        // Its own task: the view cancels this call whenever the saved list changes, and a
+        // cancelled fetch must not count as the one attempt.
+        let fetch = Task { [savedBooksFetch] in try? await savedBooksFetch(missingToFetch) }
+        if let fetched = await fetch.value, !fetched.isEmpty {
+            try? LibriVoxCatalogSync.seed(fetched, into: modelContext)
+        }
+        // Merged, not replaced: a later call may have resolved a newer list meanwhile.
+        let resolved = fetchBooksMap(ids: missingToFetch, modelContext: modelContext)
+        wishlistBooksByID.merge(resolved) { _, new in new }
+        unavailableWishlistIDs.subtract(resolved.keys)
+        unavailableWishlistIDs.formUnion(missingToFetch.filter { resolved[$0] == nil })
+    }
+
+    private func fetchBooksMap(ids: [String], modelContext: ModelContext) -> [String: LibriVoxBook] {
+        guard !ids.isEmpty else { return [:] }
+        let predicate = #Predicate<LibriVoxBook> { ids.contains($0.id) }
+        let rows = (try? modelContext.fetch(FetchDescriptor(predicate: predicate))) ?? []
+        return Dictionary(rows.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
     }
 
     /// Static fallbacks so the filter menus are never empty — shown until synced rows
@@ -278,6 +413,9 @@ final class BrowseLibriVoxViewModel {
         // Invalidate old results immediately, including during the debounce delay.
         searchGeneration += 1
         let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        if trimmed.isEmpty {
+            textQuerySortOverride = nil
+        }
         guard !trimmed.isEmpty || hasActiveFilters else {
             searchResults = []
             searchSource = nil
@@ -313,11 +451,13 @@ final class BrowseLibriVoxViewModel {
         searchGeneration += 1
         let generation = searchGeneration
         searchFailureMessage = nil
+        let activeSort = effectiveSort(forTrimmedQuery: trimmed)
         let filters = LibriVoxCatalogQuery(
             text: trimmed,
             language: selectedLanguage,
             genre: selectedGenre,
-            duration: selectedDuration
+            duration: selectedDuration,
+            sort: activeSort
         )
         let store = await catalogStore(for: modelContext)
 
@@ -354,7 +494,8 @@ final class BrowseLibriVoxViewModel {
             var ids = remote.map(\.id)
             var seen = Set(ids)
             for id in cachedIDs where seen.insert(id).inserted { ids.append(id) }
-            searchResults = books(withIDs: ids, modelContext: modelContext)
+            let mergedBooks = books(withIDs: ids, modelContext: modelContext)
+            searchResults = Self.sortedBooks(mergedBooks, query: filters)
             searchSource = .librivox
         } catch {
             if error is CancellationError || Task.isCancelled || generation != searchGeneration { return }
@@ -367,6 +508,32 @@ final class BrowseLibriVoxViewModel {
                 searchFailureMessage = error.localizedDescription
             }
         }
+    }
+
+    private static func sortedBooks(
+        _ books: [LibriVoxBook],
+        query: LibriVoxCatalogQuery,
+        limit: Int = 500
+    ) -> [LibriVoxBook] {
+        let needle = query.text.lowercased()
+        let activeSort = query.effectiveSort
+        let ranked = books.map { book in
+            (
+                book: book,
+                item: LibriVoxSort.SortableItem(
+                    id: book.id,
+                    title: book.title,
+                    totalTimeSecs: book.totalTimeSecs,
+                    rank: query.hasText
+                        ? LibriVoxCatalogQuery.rank(title: book.title, author: book.authorDisplay, query: needle)
+                        : 0
+                )
+            )
+        }
+        return ranked
+            .sorted { activeSort.comesBefore($0.item, $1.item) }
+            .prefix(limit)
+            .map(\.book)
     }
 
     private func showCachedResults(
@@ -707,10 +874,12 @@ final class BrowseLibriVoxViewModel {
             await self.loadAvailableFilters(modelContext: modelContext)
             guard self.searchSource == .partialCache || self.searchSource == .savedFallback else { return }
             let generation = self.searchGeneration
+            let trimmedText = self.searchQuery.trimmingCharacters(in: .whitespacesAndNewlines)
             let filters = LibriVoxCatalogQuery(
-                text: self.searchQuery.trimmingCharacters(in: .whitespacesAndNewlines),
+                text: trimmedText,
                 language: self.selectedLanguage, genre: self.selectedGenre,
-                duration: self.selectedDuration
+                duration: self.selectedDuration,
+                sort: self.effectiveSort(forTrimmedQuery: trimmedText)
             )
             guard filters.hasText || self.hasActiveFilters else { return }
             let source = self.searchSource ?? .partialCache

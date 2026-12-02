@@ -1,3 +1,4 @@
+import SwiftData
 import SwiftUI
 
 /// A series or collection screen; `groupID == nil` is the index of every group of `kind`.
@@ -17,6 +18,7 @@ struct ABSBookGroupView: View {
     var person: String? = nil
     let onOpenPlayer: () -> Void
     var account: ABSAccount = .shared
+    @Query private var libraryBooks: [Audiobook]
     @State private var viewModel = ABSBookGroupViewModel()
 
     private var isIndex: Bool { groupID == nil && person == nil }
@@ -58,9 +60,18 @@ struct ABSBookGroupView: View {
                         }
                     } else {
                         if viewModel.books.isEmpty { emptyState }
+                        let downloaded = ABSProgressDisplay.downloadedItemIDs(in: libraryBooks)
                         ForEach(Array(viewModel.books.enumerated()), id: \.element.id) { index, book in
+                            let progress = viewModel.progress(for: book)
+                            let isDownloaded = downloaded.contains(book.id)
                             NavigationLink {
-                                ABSBookDetailView(item: book, progress: nil, groupSeriesName: kind == "series" && groupID != nil ? title : nil, onOpenPlayer: onOpenPlayer, account: account)
+                                ABSBookDetailView(
+                                    item: book,
+                                    progress: progress,
+                                    groupSeriesName: kind == "series" && groupID != nil ? title : nil,
+                                    onOpenPlayer: onOpenPlayer,
+                                    account: account
+                                )
                             } label: {
                                 HStack(alignment: .top, spacing: 14) {
                                     ABSCoverView(itemID: book.id, title: book.media.metadata.displayTitle, hasCover: book.media.hasCover, client: account.client)
@@ -71,15 +82,25 @@ struct ABSBookGroupView: View {
                                         }
                                         Text(book.media.metadata.displayTitle).font(ABSType.title())
                                         Text(book.media.metadata.displayAuthor).font(ABSType.body()).foregroundStyle(.secondary)
+                                        if let fraction = ABSProgressDisplay.barFraction(for: progress) {
+                                            ABSProgressBar(fraction: fraction)
+                                                .padding(.top, 2)
+                                        }
                                     }
                                     Spacer(minLength: 0)
+                                    if isDownloaded {
+                                        Image(systemName: "arrow.down.circle.fill")
+                                            .font(.caption)
+                                            .foregroundStyle(.secondary)
+                                            .accessibilityHidden(true)
+                                    }
                                 }
                                 .padding(.vertical, 8)
                                 .contentShape(Rectangle())
                             }
                             .buttonStyle(.plain)
                             .accessibilityElement(children: .ignore)
-                            .accessibilityLabel("\(index + 1), \(book.media.metadata.displayTitle), by \(book.media.metadata.displayAuthor)\(sequenceLabel(book))")
+                            .accessibilityLabel(rowAccessibilityLabel(index: index, book: book, progress: progress, isDownloaded: isDownloaded))
                             .accessibilityIdentifier("abs.group.book.\(book.id)")
                             Divider()
                         }
@@ -118,9 +139,18 @@ struct ABSBookGroupView: View {
         }
     }
 
-    private func sequenceLabel(_ book: ABSLibraryItem) -> String {
-        guard kind == "series", let sequence = book.sequence, !sequence.isEmpty else { return "" }
-        return ", Book \(sequence)"
+    private func rowAccessibilityLabel(index: Int, book: ABSLibraryItem, progress: ABSMediaProgress?, isDownloaded: Bool) -> String {
+        var parts = ["\(index + 1)", book.media.metadata.displayTitle, "by \(book.media.metadata.displayAuthor)"]
+        if kind == "series", let sequence = book.sequence, !sequence.isEmpty {
+            parts.append("Book \(sequence)")
+        }
+        if let progressText = ABSProgressDisplay.accessibilityText(for: progress) {
+            parts.append(progressText)
+        }
+        if isDownloaded {
+            parts.append("Downloaded")
+        }
+        return parts.joined(separator: ", ")
     }
 
     private func load() async {

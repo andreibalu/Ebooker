@@ -1,6 +1,6 @@
 # Unpaged — Privacy Policy
 
-_Last updated: November 30, 2026_
+_Last updated: December 2, 2026_
 
 Unpaged ("the app") is an audiobook player developed by Andrei Baluta. This policy describes what data the app handles and how. The short version: **Unpaged does not collect, sell, or share personal data with the developer, and the app has no backend server of its own.** Optional features communicate directly with Apple (iCloud, purchases, speech services, and system asset downloads) with LibriVox/Internet Archive (free-book browsing, streaming, and downloads), and — only if you connect one — with your own Audiobookshelf server. Unpaged never receives your name, email, or payment details. Unpaged is available for iPhone and Android. Most of this policy describes the iPhone app; [Unpaged for Android](#unpaged-for-android) explains where the Android app differs.
 
@@ -13,7 +13,7 @@ Everything you create or import in Unpaged stays on your device unless you expli
 - Bookmarks ("moments"), notes, transcripts, AI-generated names and recaps
 - Playback preferences (sort order, skip intervals, sleep timer, equalizer settings), including the welcome-back card and recap settings and device-local dismissal date for each book
 - If you turn on shake-to-extend for the sleep timer, Unpaged reads your iPhone's motion sensor on the device only while a timer runs (and for 30 seconds after it stops) to notice a shake. It does not store or send any motion data.
-- Free-book downloads from LibriVox and the bundled catalog
+- Free-book downloads from LibriVox, the bundled catalog, and your **Saved for Later** free-book list (stored locally on this iPhone and not synced with iCloud)
 - If you connect an Audiobookshelf server: its address, your username, and the sign-in token or API key, stored in the iOS Keychain on this iPhone (your password itself is not stored)
 - In-app purchase entitlement state for Unpaged Plus and recognized legacy purchases. Apple processes subscription and introductory-offer eligibility; the optional coffee tip is a consumable purchase and does not create an app entitlement.
 
@@ -71,6 +71,8 @@ Unpaged lets you browse and download free public-domain audiobooks from [LibriVo
 You can connect Unpaged to an [Audiobookshelf](https://www.audiobookshelf.org) server that you run or have an account on. Unpaged then talks **directly** to that server — there is no Unpaged server in between — to sign in, list your libraries and books, load covers, stream or download audio, and report your listening position back so the server (and your other Audiobookshelf apps) stay in sync. Your server's operator can see this activity the same way they see any Audiobookshelf client. The developer never receives any of it.
 
 Unsent listening progress is kept locally as the latest item ID, server address, username, position, duration, finished status, and client timestamp. This queue contains no credentials and is cleared on disconnect or a server or user change. Unpaged retries delivery when connectivity returns, the app opens, or the connection refreshes, and reads server progress before resuming or sending a queued position to compare update timestamps.
+
+If you turn on **Sync Bookmarks** in **Settings → Audiobookshelf Server** (off by default), moment titles on Audiobookshelf books and their positions in the book are sent to your server and server bookmarks appear as moments in Unpaged. Anyone who administers the server can read those titles and positions. Notes, quotes, characters, mood, categories, and spoken transcripts are never sent. Pending bookmark deletions are queued locally without credentials and cleared on disconnect or an account change.
 
 Your login is stored only in the iOS Keychain on this iPhone. When you sign in with a password, Unpaged exchanges it for a session token and does not keep the password. Books you add from your server are stored in your library without any credential; the token is attached only at the moment audio is requested. **Settings → Audiobookshelf Server → Disconnect** deletes the stored login. Books you added stay in your library (and, with iCloud Sync on, in your iCloud Library). Disconnect asks whether to keep or remove downloaded audio. Kept downloads play offline; streaming requires reconnecting.
 

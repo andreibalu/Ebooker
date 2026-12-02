@@ -227,14 +227,62 @@ actor AudiobookshelfClient {
     }
 
     func updateProgress(itemID: String, update: ABSProgressUpdate, expectedAccount: ABSProgressAccount? = nil) async throws {
-        if let expectedAccount {
-            let connection = try requiredConnection()
-            guard connection.baseURL.absoluteString == expectedAccount.server,
-                  connection.username == expectedAccount.username else { throw AudiobookshelfError.notConnected }
-        }
+        try require(expectedAccount)
         guard update.duration >= 0, update.currentTime >= 0 else { throw AudiobookshelfError.unreadableResponse }
         let body = try JSONEncoder().encode(update)
         _ = try await request(path: ["api", "me", "progress", itemID], method: "PATCH", body: body)
+    }
+
+    // MARK: - Bookmarks
+
+    /// The signed-in user's id and bookmarks. `GET /api/me` also carries the user's token, so this
+    /// path is never added to the response cache.
+    func userBookmarks(expectedAccount: ABSProgressAccount? = nil) async throws -> ABSUserBookmarks {
+        try require(expectedAccount)
+        return try decode(await request(path: ["api", "me"]))
+    }
+
+    func bookmarks(expectedAccount: ABSProgressAccount? = nil) async throws -> [ABSBookmark] {
+        try await userBookmarks(expectedAccount: expectedAccount).bookmarks
+    }
+
+    /// A time that already has a bookmark gets this title instead of a second bookmark.
+    func createBookmark(itemID: String, time: Double, title: String, expectedAccount: ABSProgressAccount? = nil) async throws {
+        try await writeBookmark(method: "POST", itemID: itemID, time: time, title: title, expectedAccount: expectedAccount)
+    }
+
+    /// Renames the bookmark at exactly `time`; 404 when there is none.
+    func updateBookmark(itemID: String, time: Double, title: String, expectedAccount: ABSProgressAccount? = nil) async throws {
+        try await writeBookmark(method: "PATCH", itemID: itemID, time: time, title: title, expectedAccount: expectedAccount)
+    }
+
+    /// Deletes the bookmark at exactly `time`; 404 when there is none.
+    func deleteBookmark(itemID: String, time: Double, expectedAccount: ABSProgressAccount? = nil) async throws {
+        try require(expectedAccount)
+        guard time.isFinite, time >= 0 else { throw AudiobookshelfError.serverError(status: 400) }
+        _ = try await request(path: ["api", "me", "item", itemID, "bookmark", Self.pathTime(time)], method: "DELETE")
+    }
+
+    private func writeBookmark(method: String, itemID: String, time: Double, title: String,
+                               expectedAccount: ABSProgressAccount?) async throws {
+        try require(expectedAccount)
+        let title = title.trimmingCharacters(in: .whitespacesAndNewlines)
+        // What the server would answer.
+        guard !title.isEmpty, time.isFinite, time >= 0 else { throw AudiobookshelfError.serverError(status: 400) }
+        let body = try JSONEncoder().encode(BookmarkRequest(time: time, title: title))
+        _ = try await request(path: ["api", "me", "item", itemID, "bookmark"], method: method, body: body)
+    }
+
+    /// The shortest text that reads back as exactly `time` ("42", "42.5").
+    private static func pathTime(_ time: Double) -> String {
+        time == time.rounded() && abs(time) < 1e15 ? String(Int64(time)) : String(time)
+    }
+
+    private func require(_ expectedAccount: ABSProgressAccount?) throws {
+        guard let expectedAccount else { return }
+        let connection = try requiredConnection()
+        guard connection.baseURL.absoluteString == expectedAccount.server,
+              connection.username == expectedAccount.username else { throw AudiobookshelfError.notConnected }
     }
 
     private func request(path: [String], method: String = "GET", body: Data? = nil,
@@ -281,6 +329,10 @@ actor AudiobookshelfClient {
                 throw AudiobookshelfError.badCredentials
             }
             let renewed = try await refresh(after: failedAccess)
+            // A connection switched while refreshing must not receive the old connection's request.
+            guard renewed.baseURL == connection.baseURL, renewed.username == connection.username else {
+                throw AudiobookshelfError.notConnected
+            }
             return try await send(baseURL: renewed.baseURL, path: path, method: method, body: body,
                                   query: query, headers: [:], auth: renewed.credential, timeout: timeout)
         }
@@ -518,6 +570,7 @@ actor AudiobookshelfClient {
     }
 }
 
+private nonisolated struct BookmarkRequest: Encodable { let time: Double; let title: String }
 private nonisolated struct LoginRequest: Encodable { let username: String; let password: String }
 private nonisolated struct LibrariesResponse: Decodable { let libraries: [ABSLibrary] }
 private nonisolated struct MediaProgressResponse: Decodable { let mediaProgress: [ABSMediaProgress] }

@@ -27,6 +27,44 @@ final class Moment {
     private var _charactersRaw: String?
     private var _moodRaw: String?
 
+    // Audiobookshelf bookmark link (`ABSBookmarkSync`). Synced, so linking, detaching and dedupe
+    // agree on every device and survive a reinstall.
+    private var _absBookmarkTime: Double?
+    private var _absBookmarkTitle: String?
+    private var _absBookmarkScope: String?
+    private var _absBookmarkImported: Bool?
+    private var _absBookmarkDetached: Bool?
+
+    /// The linked bookmark's time on the server, exactly as the server holds it.
+    var absBookmarkTime: Double? {
+        get { _absBookmarkTime }
+        set { _absBookmarkTime = newValue }
+    }
+
+    /// The bookmark title as last synced.
+    var absBookmarkTitle: String? {
+        get { _absBookmarkTitle }
+        set { _absBookmarkTitle = newValue }
+    }
+
+    /// A token-free fingerprint of the server and user the link belongs to.
+    var absBookmarkScope: String? {
+        get { _absBookmarkScope }
+        set { _absBookmarkScope = newValue }
+    }
+
+    /// The moment was created from a server bookmark.
+    var isABSBookmarkImported: Bool {
+        get { _absBookmarkImported ?? false }
+        set { _absBookmarkImported = newValue }
+    }
+
+    /// The moment lost its bookmark and is never pushed again.
+    var isABSBookmarkDetached: Bool {
+        get { _absBookmarkDetached ?? false }
+        set { _absBookmarkDetached = newValue }
+    }
+
     var categories: [MomentCategory] {
         get {
             guard let raw = _categoriesRaw,

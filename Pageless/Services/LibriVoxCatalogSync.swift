@@ -301,7 +301,75 @@ nonisolated enum LibriVoxCatalogSync {
     }
 }
 
-// MARK: - Local catalog query
+// MARK: - Sort & local catalog query
+
+nonisolated enum LibriVoxSort: String, CaseIterable, Identifiable, Sendable {
+    case relevance
+    case title
+    case shortest
+    case longest
+
+    var id: String { rawValue }
+
+    var displayName: String {
+        switch self {
+        case .relevance: "Relevance"
+        case .title: "Title"
+        case .shortest: "Shortest"
+        case .longest: "Longest"
+        }
+    }
+
+    /// Sorts valid to persist in `@AppStorage("librivoxSort")`. Relevance is never stored.
+    static var storedCases: [LibriVoxSort] { [.title, .shortest, .longest] }
+
+    static func availableCases(hasTextQuery: Bool) -> [LibriVoxSort] {
+        hasTextQuery ? [.relevance, .title, .shortest, .longest] : storedCases
+    }
+
+    /// Parses a persisted raw value, never returning `.relevance`.
+    static func fromStoredRawValue(_ rawValue: String) -> LibriVoxSort {
+        guard let parsed = LibriVoxSort(rawValue: rawValue), parsed != .relevance else {
+            return .title
+        }
+        return parsed
+    }
+
+    nonisolated struct SortableItem: Sendable {
+        let id: String
+        let title: String
+        let totalTimeSecs: Int
+        let rank: Int
+    }
+
+    func comesBefore(_ lhs: SortableItem, _ rhs: SortableItem) -> Bool {
+        switch self {
+        case .relevance:
+            if lhs.rank != rhs.rank { return lhs.rank < rhs.rank }
+            return Self.titleThenID(lhs, rhs)
+        case .title:
+            return Self.titleThenID(lhs, rhs)
+        case .shortest:
+            let lhsZero = lhs.totalTimeSecs <= 0
+            let rhsZero = rhs.totalTimeSecs <= 0
+            if lhsZero != rhsZero { return !lhsZero }
+            if lhs.totalTimeSecs != rhs.totalTimeSecs { return lhs.totalTimeSecs < rhs.totalTimeSecs }
+            return Self.titleThenID(lhs, rhs)
+        case .longest:
+            let lhsZero = lhs.totalTimeSecs <= 0
+            let rhsZero = rhs.totalTimeSecs <= 0
+            if lhsZero != rhsZero { return !lhsZero }
+            if lhs.totalTimeSecs != rhs.totalTimeSecs { return lhs.totalTimeSecs > rhs.totalTimeSecs }
+            return Self.titleThenID(lhs, rhs)
+        }
+    }
+
+    private static func titleThenID(_ lhs: SortableItem, _ rhs: SortableItem) -> Bool {
+        let titleOrder = lhs.title.localizedCaseInsensitiveCompare(rhs.title)
+        if titleOrder != .orderedSame { return titleOrder == .orderedAscending }
+        return lhs.id < rhs.id
+    }
+}
 
 /// The browse screen's search + filter state, as a value the store can evaluate.
 nonisolated struct LibriVoxCatalogQuery: Sendable, Equatable {
@@ -309,8 +377,14 @@ nonisolated struct LibriVoxCatalogQuery: Sendable, Equatable {
     var language: String?
     var genre: String?
     var duration: DurationFilter?
+    var sort: LibriVoxSort = .title
 
     var hasText: Bool { !text.isEmpty }
+
+    var effectiveSort: LibriVoxSort {
+        if sort == .relevance && !hasText { return .title }
+        return sort
+    }
 
     /// The same narrowing applied to remote (API) results so live and cached results
     /// obey identical filters.
@@ -437,23 +511,25 @@ actor LibriVoxCatalogStore {
         } else {
             descriptor = FetchDescriptor<LibriVoxBook>()
         }
-        if !query.hasText { descriptor.sortBy = [SortDescriptor(\.title)] }
-
         // Genre (JSON-encoded) and duration buckets can't go into the predicate; filter here,
-        // off the main actor, and stop once enough matches are found.
+        // off the main actor, sort the full matched set, and then apply `limit`.
         let needle = text.lowercased()
-        var matches: [(id: String, rank: Int, title: String)] = []
+        let activeSort = query.effectiveSort
+        var matches: [LibriVoxSort.SortableItem] = []
         try modelContext.enumerate(descriptor, batchSize: 1_000) { book in
             guard query.matches(language: book.language, genres: book.genres,
                                 totalTimeSecs: book.totalTimeSecs) else { return }
             let rank = query.hasText
                 ? LibriVoxCatalogQuery.rank(title: book.title, author: book.authorDisplay, query: needle)
                 : 0
-            matches.append((book.id, rank, book.title))
+            matches.append(LibriVoxSort.SortableItem(
+                id: book.id,
+                title: book.title,
+                totalTimeSecs: book.totalTimeSecs,
+                rank: rank
+            ))
         }
-        if query.hasText {
-            matches.sort { $0.rank != $1.rank ? $0.rank < $1.rank : $0.title < $1.title }
-        }
+        matches.sort { activeSort.comesBefore($0, $1) }
         return matches.prefix(limit).map(\.id)
     }
 }

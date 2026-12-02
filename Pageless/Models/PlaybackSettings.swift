@@ -63,6 +63,15 @@ enum LibrarySearchScope: String, CaseIterable, Identifiable {
     }
 }
 
+/// Order of the Audiobookshelf All Books grid and search results, stored in
+/// `@AppStorage("absBrowseSort")`.
+enum ABSBrowseSort: String, CaseIterable {
+    case title
+    case recentlyAdded
+    case author
+    case duration
+}
+
 enum ResumeBacktrackOption: Double, CaseIterable, Identifiable {
     case exact = 0
     case fifteenSeconds = 15

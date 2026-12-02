@@ -232,6 +232,7 @@ final class CarPlayCoordinator: NSObject {
         )
         modelContainer.mainContext.insert(moment)
         try? modelContainer.mainContext.save()
+        ABSBookmarkSync.shared.momentDidChange(moment)
     }
 
     private func applyPlaybackDefaultsFromStorage() {

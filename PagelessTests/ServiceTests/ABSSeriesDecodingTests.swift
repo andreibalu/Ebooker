@@ -18,16 +18,16 @@ struct ABSSeriesDecodingTests {
     @Test func expandedItemSendsAnArray() throws {
         let decoded = try metadata(series: "[{\"id\":\"s1\",\"name\":\"Stormlight\",\"sequence\":\"2.5\"},{\"id\":\"s2\",\"name\":\"Cosmere\",\"sequence\":null}]")
         #expect(decoded.series?.entries == [
-            ABSSeriesEntry(name: "Stormlight", sequence: "2.5"),
-            ABSSeriesEntry(name: "Cosmere", sequence: nil),
+            ABSSeriesEntry(name: "Stormlight", sequence: "2.5", id: "s1"),
+            ABSSeriesEntry(name: "Cosmere", sequence: nil, id: "s2"),
         ])
-        #expect(decoded.firstSeries == ABSSeriesEntry(name: "Stormlight", sequence: "2.5"))
+        #expect(decoded.firstSeries == ABSSeriesEntry(name: "Stormlight", sequence: "2.5", id: "s1"))
     }
 
     /// A list filtered by `series.<id>` sends one object. Catches decoding only the array shape.
     @Test func seriesFilteredListSendsOneObject() throws {
         let decoded = try metadata(series: "{\"id\":\"s1\",\"name\":\"Dune\",\"sequence\":\"1\"}")
-        #expect(decoded.firstSeries == ABSSeriesEntry(name: "Dune", sequence: "1"))
+        #expect(decoded.firstSeries == ABSSeriesEntry(name: "Dune", sequence: "1", id: "s1"))
     }
 
     /// Other list responses carry no `series` at all (only the `seriesName` string).
@@ -53,6 +53,14 @@ struct ABSSeriesDecodingTests {
             ABSSeriesEntry(name: "Good", sequence: "3"),
             ABSSeriesEntry(name: "Half", sequence: "1.5"),
         ])
+    }
+
+    /// Catches a series link to nowhere: a blank, missing or non-string id leaves the name usable
+    /// with no id.
+    @Test func unusableSeriesIDKeepsTheNameAndDropsTheID() throws {
+        let decoded = try metadata(series: "[{\"id\":\"  \",\"name\":\"Blank\"}, {\"id\":7,\"name\":\"Number\"}, {\"name\":\"Missing\"}, {\"id\":\" s9 \",\"name\":\"Padded\"}]")
+        #expect(decoded.series?.entries.map(\.name) == ["Blank", "Number", "Missing", "Padded"])
+        #expect(decoded.series?.entries.map(\.id) == [nil, nil, nil, "s9"])
     }
 
     private func item(series: String) throws -> ABSLibraryItem {

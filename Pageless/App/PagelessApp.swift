@@ -55,6 +55,7 @@ struct PagelessApp: App {
         .onChange(of: scenePhase) { _, newPhase in
             guard newPhase == .active else { return }
             ABSProgressReporter.flush()
+            ABSBookmarkSync.shared.scheduleReconcileAll()
             handlePendingIntent()
         }
     }

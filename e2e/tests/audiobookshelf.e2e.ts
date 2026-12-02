@@ -1,6 +1,7 @@
 import { expect, type Screen } from 'e2e';
-import { test, tapVisibleCenter, longPressVisibleTop } from './native-actions.js';
-import { openConnectSheet, signIn } from '../support/abs-signin.js';
+import type { Device } from '@e2e-dev/mobile';
+import { test, tapVisibleCenter, longPressVisibleTop, expandSheet } from './native-actions.js';
+import { openConnectSheet, signIn, type Keyboard } from '../support/abs-signin.js';
 import { appDataPath, bundle, terminate, writeAppBool } from '../support/simulator.js';
 import { existsSync, readFileSync, readdirSync, rmSync, statSync } from 'node:fs';
 import { join } from 'node:path';
@@ -46,17 +47,18 @@ test('signing in shows the server shelf, filters it, and switches libraries', as
     await signIn(screen, nativeKeyboard, server.serverURL);
     await expect(screen.getByTestId('abs.browse')).toBeVisible({ timeout: 30_000 });
     await expect(screen.getByRole('button', 'The Fixture Hobbit, by E2E Tolkien')).toBeVisible({ timeout: 30_000 });
-    // Dune is 12 s into 30 s on the server, so Continue Listening leads with it.
+    // Dune is 12 s into 30 s on the server, so Continue Listening leads with it. Its All Books tile
+    // carries the same progress, so the name matches twice.
     await expect(screen.getByText('Continue Listening', { exact: true })).toBeVisible();
-    await expect(screen.getByRole('button', 'Dune of Fixtures, by E2E Herbert, 40 percent listened')).toBeVisible();
+    await expect(screen.getByRole('button', 'Dune of Fixtures, by E2E Herbert, 40 percent listened').first()).toBeVisible();
     // The poetry book lives in the other book library.
     await expect(screen.getByText('Collected Test Poems')).toBeHidden();
 
     await screen.getByTestId('abs.browse.search').fill('Tolkien');
     await expect(screen.getByRole('button', 'The Fixture Hobbit, by E2E Tolkien')).toBeVisible();
-    await expect(screen.getByRole('button', 'Dune of Fixtures, by E2E Herbert')).toBeHidden();
+    await expect(screen.getByRole('button', /^Dune of Fixtures, /)).toBeHidden();
     await screen.getByTestId('abs.browse.search').fill('no such title');
-    await expect(screen.getByText(/No titles or authors match/).first()).toBeVisible();
+    await expect(screen.getByText(/No titles, authors, narrators or series match/).first()).toBeVisible();
     await screen.getByLabel('Clear search').tap();
 
     await screen.getByTestId('abs.browse.libraryMenu').tap();
@@ -82,7 +84,7 @@ test('a server book is added, streams with the token, reports progress, and is r
     await signIn(screen, nativeKeyboard, server.serverURL);
 
     // Dune's server position comes along when it is opened.
-    await tapVisibleCenter(screen.getByRole('button', 'Dune of Fixtures, by E2E Herbert').first());
+    await tapVisibleCenter(screen.getByRole('button', /^Dune of Fixtures, by E2E Herbert/).first());
     await expect(screen.getByTestId('abs.detail.title')).toHaveText('Dune of Fixtures');
     await expect(screen.getByTestId('abs.detail.status')).toContainText('40% listened');
     await screen.getByRole('button', 'Back').first().tap();
@@ -148,6 +150,8 @@ test('an API key connects, Settings shows the server, and Disconnect forgets it'
     await expect(screen.getByTestId('settings.audiobookshelf.status')).toContainText('127.0.0.1');
     await tapVisibleCenter(screen.getByRole('button', /^Audiobookshelf Server/));
     await expect(screen.getByTestId('abs.settings.host')).toContainText('127.0.0.1:47378');
+    // The half-height sheet ends at the Sync Bookmarks section; Disconnect is below it.
+    await screen.scrollUntilVisible(screen.getByTestId('abs.settings.disconnect'));
     await tapVisibleCenter(screen.getByTestId('abs.settings.disconnect'));
     await tapVisibleCenter(screen.getByTestId('abs.settings.disconnect.confirm').last());
     await expect(screen.getByTestId('abs.settings.connect')).toBeVisible();
@@ -453,8 +457,10 @@ test('ABS downloads show progress, play after an offline relaunch, and return to
     await expect(screen.getByTestId('abs.browse.offline')).toBeVisible({ timeout: 45_000 });
     await app.screenshot('abs-offline-cached-shelves');
     await expect(screen.getByText('Continue Listening', { exact: true })).toBeVisible();
-    await screen.scrollUntilVisible(screen.getByRole('button', 'The Fixture Hobbit, by E2E Tolkien').first());
-    await tapVisibleCenter(screen.getByRole('button', 'The Fixture Hobbit, by E2E Tolkien').first());
+    // The tile's name now ends in the download badge.
+    const tile = screen.getByRole('button', /^The Fixture Hobbit, by E2E Tolkien, Downloaded/).first();
+    await screen.scrollUntilVisible(tile);
+    await tapVisibleCenter(tile);
     await expect(screen.getByTestId('abs.download.remove')).toBeVisible();
     await screen.getByTestId('abs.detail.play').tap();
     await expect(screen.getByTestId('player.playPause')).toHaveAccessibleName('Pause playback', { timeout: 30_000 });
@@ -673,4 +679,532 @@ test('ABS browse: offline cached series', async ({ device, screen, nativeKeyboar
     await app.screenshot('abs-offline-series');
     assertNoCachedTokens(join(appDataPath(), 'Library', 'Caches', 'Audiobookshelf'));
   } finally { await server.close(); }
+});
+
+// Browse polish: series link, progress and downloads on shelves, sort, search, View in Library.
+
+async function signInToShelf(device: Device, screen: Screen, keyboard: Keyboard, server: FakeAudiobookshelf) {
+  await device.openApp(bundle, { relaunch: true, launchArguments: reset });
+  await openConnectSheet(screen);
+  await signIn(screen, keyboard, server.serverURL);
+  await expect(screen.getByTestId('abs.browse.search')).toBeVisible({ timeout: 30_000 });
+}
+
+async function search(screen: Screen, query: string) {
+  const field = screen.getByTestId('abs.browse.search');
+  await screen.scrollUntilVisible(field);
+  await field.fill(query);
+  // Return drops the keyboard, which would otherwise cover the second row of results.
+  await field.press('Enter');
+}
+
+/** The ids of the shown tiles in reading order: top row first, then left to right. */
+async function tileOrder(screen: Screen, ids: string[]): Promise<string[]> {
+  const placed: { id: string; x: number; y: number }[] = [];
+  for (const id of ids) {
+    const box = await screen.getByTestId(`abs.book.${id}`).first().boundingBox();
+    if (!box) return [];
+    placed.push({ id, x: box.x, y: box.y });
+  }
+  return placed.sort((a, b) => (Math.abs(a.y - b.y) > 20 ? a.y - b.y : a.x - b.x)).map((tile) => tile.id);
+}
+
+async function chooseSort(screen: Screen, sort: 'title' | 'recentlyAdded' | 'author' | 'duration') {
+  await tapVisibleCenter(screen.getByTestId('abs.browse.sort'));
+  await screen.getByTestId(`abs.browse.sort.${sort}`).tap();
+}
+
+test('ABS detail: series rows name the series, with the book number when there is one', async ({ device, screen, nativeKeyboard, app }) => {
+  await withServer(async (server) => {
+    await signInToShelf(device, screen, nativeKeyboard, server);
+    for (const [query, id, title, row] of [
+      ['Volume Two', 'abs-series-two', 'Volume Two', 'Book 2 · Fixture Saga'],
+      ['Unnumbered', 'abs-series-none', 'Unnumbered Tale', 'Fixture Saga'],
+      ['Hobbit', 'abs-hobbit', 'The Fixture Hobbit', null],
+    ] as const) {
+      await search(screen, query);
+      await tapVisibleCenter(screen.getByTestId(`abs.book.${id}`).first());
+      await expect(screen.getByTestId('abs.detail.title')).toHaveText(title);
+      // The ids come with the expanded item, so the row appears once that has loaded.
+      await expect(screen.getByTestId('abs.detail.add')).toBeVisible();
+      const series = screen.getByTestId('abs.detail.series');
+      if (row) {
+        await expect(series).toHaveAccessibleName(row);
+        await app.screenshot(`abs-detail-series-${id}`);
+      } else {
+        await expect(screen.getByText('Read by E2E Narrator').first()).toBeVisible();
+        await expect(series).toBeHidden();
+      }
+      await screen.getByTestId('BackButton').first().tap();
+    }
+  });
+});
+
+test('ABS detail: a series row opens that series on top of the book', async ({ device, screen, nativeKeyboard, app }) => {
+  await withServer(async (server) => {
+    await signInToShelf(device, screen, nativeKeyboard, server);
+    await search(screen, 'Volume Two');
+    await tapVisibleCenter(screen.getByTestId('abs.book.abs-series-two').first());
+    const link = screen.getByTestId('abs.detail.series');
+    await expect(link).toHaveAccessibleName('Book 2 · Fixture Saga');
+    await tapVisibleCenter(link);
+    await settle(2_000);
+    await app.screenshot('abs-after-series-tap');
+    // The series screen must be what the tap shows, not something waiting under the detail.
+    await expect(screen.getByTestId('abs.detail.title')).toBeHidden();
+    await expect(screen.getByTestId('abs.group.book.abs-series-one')).toHaveAccessibleName(/^1, Volume One,/);
+    await expect(screen.getByTestId('abs.group.book.abs-series-two')).toHaveAccessibleName(/^3, Volume Two,.*Book 2/);
+    await screen.getByTestId('BackButton').first().tap();
+    await expect(screen.getByTestId('abs.detail.title')).toHaveText('Volume Two');
+  });
+});
+
+test('ABS browse: All Books and series rows show progress, and a download is badged', {
+  timeout: 300_000,
+}, async ({ device, screen, nativeKeyboard, app }) => {
+  await withServer(async (server) => {
+    await signInToShelf(device, screen, nativeKeyboard, server);
+    const dune = 'Dune of Fixtures, by E2E Herbert, 40 percent listened';
+    // Scoped to the All Books grid, so the Continue Listening rail cannot satisfy it.
+    const allBooks = screen.getByTestId('abs.browse.grid');
+    await screen.scrollUntilVisible(allBooks.getByRole('button', dune).first());
+    await app.screenshot('abs-all-books-progress');
+
+    await search(screen, 'Hobbit');
+    await tapVisibleCenter(screen.getByTestId('abs.book.abs-hobbit').first());
+    await screen.getByTestId('abs.download.start').tap();
+    await expect(screen.getByTestId('abs.download.remove')).toBeVisible({ timeout: 60_000 });
+    await screen.getByTestId('BackButton').first().tap();
+    await expect(screen.getByTestId('abs.book.abs-hobbit').first())
+      .toHaveAccessibleName('The Fixture Hobbit, by E2E Tolkien, Downloaded');
+    await app.screenshot('abs-downloaded-badge-search');
+    // A book that was never downloaded carries no badge.
+    await search(screen, 'Dune');
+    await expect(screen.getByTestId('abs.book.abs-dune').first()).toHaveAccessibleName(dune);
+
+    // Author pages are book lists too: their rows show the badge and progress.
+    await search(screen, 'Hobbit');
+    await tapVisibleCenter(screen.getByTestId('abs.book.abs-hobbit').first());
+    await screen.getByTestId('abs.detail.author').first().tap();
+    const hobbitRow = screen.getByTestId('abs.group.book.abs-hobbit');
+    await screen.scrollUntilVisible(hobbitRow);
+    await expect(hobbitRow).toHaveAccessibleName(/The Fixture Hobbit, by E2E Tolkien, Downloaded$/);
+    const finishedRow = screen.getByTestId('abs.group.book.abs-series-ten');
+    await screen.scrollUntilVisible(finishedRow);
+    await expect(finishedRow).toHaveAccessibleName(/Volume Ten, by E2E Tolkien, Finished$/);
+    await app.screenshot('abs-group-progress-and-download');
+    // The row hands its progress to the detail screen.
+    await tapVisibleCenter(finishedRow);
+    await expect(screen.getByTestId('abs.detail.title')).toHaveText('Volume Ten');
+    await expect(screen.getByTestId('abs.detail.status')).toContainText(/Finished|100% listened/);
+  });
+});
+
+test('ABS browse: sort orders results by title, recency, author and duration, and persists', {
+  timeout: 300_000,
+}, async ({ device, screen, nativeKeyboard, app }) => {
+  await withServer(async (server) => {
+    // Four volumes whose title, date added, author and length orders all differ.
+    server.updateItem('abs-series-one', { addedAt: 1_700_000_900_000, author: 'E2E Zed', trackSeconds: 40 });
+    server.updateItem('abs-series-two', { addedAt: 1_700_000_800_000, author: 'E2E Abbott', trackSeconds: 20 });
+    server.updateItem('abs-series-half', { addedAt: 1_700_000_700_000, author: 'E2E Quill', trackSeconds: 30 });
+    server.updateItem('abs-series-ten', { addedAt: 1_700_000_600_000, author: 'E2E Moss', trackSeconds: 50 });
+    const volumes = ['abs-series-half', 'abs-series-one', 'abs-series-ten', 'abs-series-two'];
+    const orders = {
+      title: volumes,
+      recentlyAdded: ['abs-series-one', 'abs-series-two', 'abs-series-half', 'abs-series-ten'],
+      author: ['abs-series-two', 'abs-series-ten', 'abs-series-half', 'abs-series-one'],
+      duration: ['abs-series-two', 'abs-series-half', 'abs-series-one', 'abs-series-ten'],
+    } as const;
+    await signInToShelf(device, screen, nativeKeyboard, server);
+    await search(screen, 'Volume');
+    await expect(screen.getByTestId('abs.browse.sort')).toHaveAccessibleName('Sort: Title');
+    await expect.poll(() => tileOrder(screen, volumes)).toEqual([...orders.title]);
+    for (const sort of ['recentlyAdded', 'author', 'duration'] as const) {
+      await chooseSort(screen, sort);
+      await expect.poll(() => tileOrder(screen, volumes)).toEqual([...orders[sort]]);
+      await app.screenshot(`abs-sort-${sort}`);
+    }
+
+    await device.openApp(bundle, { relaunch: true, launchArguments: onServer });
+    await screen.getByTestId('shelvesTab').tap();
+    await expect(screen.getByTestId('abs.browse.search')).toBeVisible({ timeout: 30_000 });
+    await search(screen, 'Volume');
+    await expect(screen.getByTestId('abs.browse.sort')).toHaveAccessibleName('Sort: Duration');
+    await expect.poll(() => tileOrder(screen, volumes)).toEqual([...orders.duration]);
+
+    // All Books follows the same sort: by duration its first row is the three shortest titles.
+    await screen.getByLabel('Clear search').tap();
+    const grid = screen.getByTestId('abs.browse.grid');
+    const sortControl = screen.getByTestId('abs.browse.sort');
+    await screen.scrollUntilVisible(sortControl);
+    await chooseSort(screen, 'recentlyAdded');
+    await screen.scrollUntilVisible(grid.getByTestId('abs.book.abs-series-two').first());
+    await expect.poll(async () => {
+      const first = await grid.getByTestId('abs.book.abs-series-one').first().boundingBox();
+      const second = await grid.getByTestId('abs.book.abs-series-two').first().boundingBox();
+      return !!first && !!second && Math.abs(first.y - second.y) < 20 && first.x < second.x;
+    }).toBe(true);
+    await app.screenshot('abs-all-books-recently-added');
+  });
+});
+
+test('ABS browse: search matches narrators and series names', async ({ device, screen, nativeKeyboard, app }) => {
+  await withServer(async (server) => {
+    await signInToShelf(device, screen, nativeKeyboard, server);
+    // Only Volume Two has this narrator.
+    await search(screen, 'Other Narrator');
+    await expect(screen.getByTestId('abs.book.abs-series-two').first()).toBeVisible();
+    await expect(screen.getByText('1 RESULT', { exact: true })).toBeVisible();
+    await app.screenshot('abs-search-narrator');
+    // The list response names the series only in `seriesName`; case and accents don't matter.
+    await search(screen, 'fixture sága');
+    await expect(screen.getByText('5 RESULTS', { exact: true })).toBeVisible();
+    for (const id of seriesOrder) {
+      await screen.scrollUntilVisible(screen.getByTestId(`abs.book.${id}`).first());
+    }
+    await expect(screen.getByTestId('abs.book.abs-hobbit')).toBeHidden();
+    await expect(screen.getByTestId('abs.book.abs-dune')).toBeHidden();
+    await app.screenshot('abs-search-series');
+  });
+});
+
+test('ABS detail: View in Library opens the added book', async ({ device, screen, nativeKeyboard, app }) => {
+  await withServer(async (server) => {
+    await signInToShelf(device, screen, nativeKeyboard, server);
+    await search(screen, 'Hobbit');
+    await tapVisibleCenter(screen.getByTestId('abs.book.abs-hobbit').first());
+    await expect(screen.getByTestId('abs.detail.add')).toBeVisible();
+    await expect(screen.getByTestId('abs.detail.viewInLibrary')).toBeHidden();
+    await screen.getByTestId('abs.detail.add').tap();
+    const view = screen.getByTestId('abs.detail.viewInLibrary');
+    await expect(view).toBeVisible({ timeout: 30_000 });
+    await app.screenshot('abs-detail-view-in-library');
+    await tapVisibleCenter(view);
+    await settle(2_000);
+    await app.screenshot('abs-after-view-in-library-tap');
+    // The Library detail must be what the tap shows, not something waiting under this screen.
+    await expect(view).toBeHidden();
+    await expect(screen.getByTestId('book.actions')).toBeVisible();
+    await expect(screen.getByTestId('book.play')).toBeVisible();
+    await screen.getByTestId('BackButton').first().tap();
+    await expect(screen.getByTestId('abs.detail.viewInLibrary')).toBeVisible();
+  });
+});
+
+// Two-way bookmark sync. Hobbit is two 30-second tracks, so a server time of 42 is 12 s into Part 2.
+
+const settle = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+const profileReads = (server: FakeAudiobookshelf) => server.requests.filter((line) => line === 'GET /api/me').length;
+const calls = (server: FakeAudiobookshelf, method: 'POST' | 'PATCH' | 'DELETE') =>
+  server.bookmarkCalls.filter((call) => call.method === method);
+const titles = (server: FakeAudiobookshelf) => server.bookmarks('abs-hobbit').map((bookmark) => bookmark.title);
+
+async function openServerSettings(screen: Screen) {
+  await tapVisibleCenter(screen.getByTestId('settingsButton'));
+  await tapVisibleCenter(screen.getByRole('button', /^Audiobookshelf Server/));
+  await screen.scrollUntilVisible(screen.getByTestId('abs.settings.syncBookmarks'));
+}
+
+const syncSwitch = (screen: Screen) => screen.getByTestId('abs.settings.syncBookmarks').getByRole('switch').last();
+
+/** Turns Sync Bookmarks on in Settings, then relaunches onto the shelf. */
+async function enableBookmarkSync(device: Device, screen: Screen, server: FakeAudiobookshelf) {
+  await openServerSettings(screen);
+  await expect(syncSwitch(screen)).not.toBeChecked();
+  await tapVisibleCenter(syncSwitch(screen));
+  await expect(syncSwitch(screen)).toBeChecked();
+  await device.openApp(bundle, { relaunch: true, launchArguments: onServer });
+  await screen.getByTestId('shelvesTab').tap();
+  await expect(screen.getByTestId('abs.browse.search')).toBeVisible({ timeout: 30_000 });
+}
+
+async function addHobbit(screen: Screen) {
+  await tapVisibleCenter(screen.getByRole('button', /^The Fixture Hobbit, by E2E Tolkien/).first());
+  await screen.getByTestId('abs.detail.add').tap();
+  await expect(screen.getByText('In your Library', { exact: true })).toBeVisible({ timeout: 30_000 });
+}
+
+/** Adds and plays Hobbit, then pauses a few seconds in. Returns the paused position in seconds. */
+async function pauseInsideHobbit(screen: Screen): Promise<number> {
+  await addAndPlayHobbit(screen);
+  const scrubber = screen.getByTestId('player.scrubber');
+  await expect(scrubber).toHaveValue(/^00:(0[3-9]|1\d) of 00:30$/, { timeout: 20_000 });
+  await screen.getByTestId('player.playPause').tap();
+  await expect(screen.getByTestId('player.playPause')).toHaveAccessibleName('Play playback');
+  return Number((await scrubber.inputValue()).match(/^00:(\d+) of /)?.[1]);
+}
+
+/**
+ * The runner sometimes can't confirm that a fill reached the moment-name field (ENGINE_FAILURE, field
+ * holding none, part or all of the text). Check what the field holds and refill from empty if needed.
+ */
+async function fillMomentName(screen: Screen, name: string) {
+  const field = screen.getByTestId('moment.name');
+  for (let attempt = 0; ; attempt++) {
+    try {
+      await field.fill(name);
+    } catch (error) {
+      if (attempt >= 2) throw error;
+    }
+    if ((await field.inputValue()) === name) return;
+    if (attempt >= 2) throw new Error(`moment name field holds "${await field.inputValue()}", not "${name}"`);
+    await field.clear();
+  }
+}
+
+async function saveMoment(screen: Screen, name: string) {
+  await screen.getByTestId('player.saveMoment').tap();
+  await fillMomentName(screen, name);
+  // Done stays disabled until SwiftUI applies the typed name; a tap before that is dropped.
+  await expect(screen.getByTestId('moment.done').last()).toBeEnabled();
+  await tapVisibleCenter(screen.getByTestId('moment.done').last());
+  await expect(screen.getByTestId('moment.done')).toBeHidden();
+}
+
+/** Relaunches and opens Hobbit's moments from the Library, which also runs a sync pass. */
+async function openHobbitMoments(device: Device, screen: Screen, count: number) {
+  await device.openApp(bundle, { relaunch: true, launchArguments: onServer });
+  await tapVisibleCenter(screen.getByTestId('libraryTab'));
+  await tapVisibleCenter(screen.getByRole('button', /The Fixture Hobbit, E2E Tolkien/).first());
+  await expect(screen.getByTestId('book.play')).toBeVisible();
+  const label = screen.getByText(new RegExp(`^${count} moments?$`)).first();
+  await expect(label).toBeAttached({ timeout: 30_000 });
+  await screen.scrollUntilVisible(label);
+  await tapVisibleCenter(label);
+}
+
+async function showMoment(screen: Screen, name: string) {
+  const row = screen.getByText(name, { exact: true }).first();
+  await screen.scrollUntilVisible(row);
+  await expect(row).toBeVisible();
+  return row;
+}
+
+async function renameMoment(screen: Screen, from: string, to: string) {
+  await tapVisibleCenter(await showMoment(screen, from));
+  await expandSheet(screen);
+  await fillMomentName(screen, to);
+  await expect(screen.getByTestId('moment.done').last()).toBeEnabled();
+  await tapVisibleCenter(screen.getByTestId('moment.done').last());
+  await expect(screen.getByTestId('moment.done')).toBeHidden();
+  await showMoment(screen, to);
+}
+
+async function deleteMoment(screen: Screen, name: string) {
+  const box = await (await showMoment(screen, name)).boundingBox();
+  if (!box) throw new Error('Moment row has no bounds');
+  const y = box.y + box.height / 2;
+  // A short swipe: past about 0.58 of the row width a quick one deletes without showing the button.
+  await screen.swipe({ from: { x: 330, y }, to: { x: 200, y } });
+  await tapVisibleCenter(screen.getByLabel('Delete moment').first());
+  await expect(screen.getByText(name, { exact: true })).toBeHidden();
+}
+
+test('ABS bookmarks: with Sync Bookmarks off nothing is read or written', {
+  timeout: 300_000,
+}, async ({ device, screen, nativeKeyboard, app }) => {
+  await withServer(async (server) => {
+    await signInToShelf(device, screen, nativeKeyboard, server);
+    server.seedBookmark('abs-hobbit', 42, 'Server Cave');
+    await openServerSettings(screen);
+    await expect(syncSwitch(screen)).not.toBeChecked();
+    await app.screenshot('abs-sync-bookmarks-off-by-default');
+    await device.openApp(bundle, { relaunch: true, launchArguments: onServer });
+    await screen.getByTestId('shelvesTab').tap();
+    await pauseInsideHobbit(screen);
+    await saveMoment(screen, 'Local Only Moment');
+    await openHobbitMoments(device, screen, 1);
+    await expect(screen.getByText('Server Cave', { exact: true })).toBeHidden();
+    await renameMoment(screen, 'Local Only Moment', 'Local Only Renamed');
+    await deleteMoment(screen, 'Local Only Renamed');
+    await device.openApp(bundle, { relaunch: true, launchArguments: onServer });
+    await screen.getByTestId('shelvesTab').tap();
+    await tapVisibleCenter(screen.getByRole('button', /^The Fixture Hobbit, by E2E Tolkien/).first());
+    await expect(screen.getByTestId('abs.detail.viewInLibrary')).toBeVisible();
+    // Every trigger has fired by now: add, play, create, rename, delete, launch and both details.
+    await settle(5_000);
+    expect(profileReads(server)).toBe(0);
+    expect(server.requests.filter((line) => line.includes('/api/me/item/'))).toHaveLength(0);
+    expect(server.bookmarkCalls).toHaveLength(0);
+    expect(titles(server)).toEqual(['Server Cave']);
+  });
+});
+
+test('ABS bookmarks: turning sync on pulls server bookmarks once and adopts a server rename', {
+  timeout: 300_000,
+}, async ({ device, screen, nativeKeyboard, app }) => {
+  await withServer(async (server) => {
+    await signInToShelf(device, screen, nativeKeyboard, server);
+    server.seedBookmark('abs-hobbit', 42, 'Server Cave');
+    await addHobbit(screen);
+    expect(profileReads(server)).toBe(0);
+    await device.openApp(bundle, { relaunch: true, launchArguments: onServer });
+    await screen.getByTestId('shelvesTab').tap();
+    await enableBookmarkSync(device, screen, server);
+    await expect.poll(() => profileReads(server)).toBeGreaterThan(0);
+
+    await openHobbitMoments(device, screen, 1);
+    await showMoment(screen, 'Server Cave');
+    // 42 s into the book is 0:12 of the second track.
+    await expect(screen.getByText(/0:12/).first()).toBeVisible();
+    await app.screenshot('abs-bookmark-pulled-moment');
+
+    // Another pass neither duplicates it nor writes it back.
+    const reads = profileReads(server);
+    await openHobbitMoments(device, screen, 1);
+    await expect.poll(() => profileReads(server)).toBeGreaterThan(reads);
+    await showMoment(screen, 'Server Cave');
+    expect(server.bookmarkCalls).toHaveLength(0);
+
+    server.seedBookmark('abs-hobbit', 42, 'Renamed On Server');
+    await openHobbitMoments(device, screen, 1);
+    await showMoment(screen, 'Renamed On Server');
+    await expect(screen.getByText('Server Cave', { exact: true })).toBeHidden();
+    expect(server.bookmarkCalls).toHaveLength(0);
+    // GET /api/me carries the user's token, so it must never reach the response cache.
+    assertNoCachedTokens(join(appDataPath(), 'Library', 'Caches', 'Audiobookshelf'));
+  });
+});
+
+test('ABS bookmarks: a new moment is posted, a rename patches it and a delete removes it', {
+  timeout: 300_000,
+}, async ({ device, screen, nativeKeyboard, app }) => {
+  await withServer(async (server) => {
+    await signInToShelf(device, screen, nativeKeyboard, server);
+    await enableBookmarkSync(device, screen, server);
+    const paused = await pauseInsideHobbit(screen);
+    await saveMoment(screen, 'Pushed Moment');
+    await expect.poll(() => calls(server, 'POST').length).toBe(1);
+    const post = calls(server, 'POST')[0];
+    expect(post).toMatchObject({ itemID: 'abs-hobbit', title: 'Pushed Moment', status: 200 });
+    const time = post.time as number;
+    expect(Number.isInteger(time)).toBe(true);
+    expect(Math.abs(time - paused)).toBeLessThanOrEqual(1);
+    expect(titles(server)).toEqual(['Pushed Moment']);
+
+    await openHobbitMoments(device, screen, 1);
+    await renameMoment(screen, 'Pushed Moment', 'Pushed Renamed');
+    await expect.poll(() => calls(server, 'PATCH').length).toBe(1);
+    expect(calls(server, 'PATCH')[0]).toMatchObject({ time, title: 'Pushed Renamed', status: 200 });
+    expect(titles(server)).toEqual(['Pushed Renamed']);
+    await app.screenshot('abs-bookmark-renamed-moment');
+
+    await deleteMoment(screen, 'Pushed Renamed');
+    await expect.poll(() => calls(server, 'DELETE').length).toBe(1);
+    expect(calls(server, 'DELETE')[0]).toMatchObject({ time, status: 200 });
+    expect(titles(server)).toEqual([]);
+
+    const reads = profileReads(server);
+    await device.openApp(bundle, { relaunch: true, launchArguments: onServer });
+    await tapVisibleCenter(screen.getByTestId('libraryTab'));
+    await tapVisibleCenter(screen.getByRole('button', /The Fixture Hobbit, E2E Tolkien/).first());
+    await expect.poll(() => profileReads(server)).toBeGreaterThan(reads);
+    await expect(screen.getByText('Pushed Renamed', { exact: true })).toBeHidden();
+    await settle(3_000);
+    expect(server.bookmarkCalls.map((call) => call.method)).toEqual(['POST', 'PATCH', 'DELETE']);
+  });
+});
+
+test('ABS bookmarks: a server delete removes an untouched import and keeps renamed moments', {
+  timeout: 300_000,
+}, async ({ device, screen, nativeKeyboard, app }) => {
+  await withServer(async (server) => {
+    await signInToShelf(device, screen, nativeKeyboard, server);
+    server.seedBookmark('abs-hobbit', 42, 'Server Cave');
+    server.seedBookmark('abs-hobbit', 50, 'Server Ridge');
+    await enableBookmarkSync(device, screen, server);
+    await pauseInsideHobbit(screen);
+    await saveMoment(screen, 'App Moment');
+    await expect.poll(() => server.bookmarks('abs-hobbit').length).toBe(3);
+
+    await openHobbitMoments(device, screen, 3);
+    await renameMoment(screen, 'App Moment', 'App Moment Renamed');
+    await expect.poll(() => titles(server)).toContain('App Moment Renamed');
+    await showMoment(screen, 'Server Cave');
+    await showMoment(screen, 'Server Ridge');
+
+    // Another client deletes every bookmark. Then one imported moment is renamed here.
+    for (const bookmark of server.bookmarks('abs-hobbit')) server.removeBookmark('abs-hobbit', bookmark.time);
+    const posts = calls(server, 'POST').length;
+    const reads = profileReads(server);
+    await renameMoment(screen, 'Server Ridge', 'Kept Ridge');
+    await expect.poll(() => profileReads(server)).toBeGreaterThan(reads);
+    await expect(screen.getByText('Server Cave', { exact: true })).toBeHidden({ timeout: 15_000 });
+    await showMoment(screen, 'Kept Ridge');
+    await showMoment(screen, 'App Moment Renamed');
+
+    await openHobbitMoments(device, screen, 2);
+    await showMoment(screen, 'Kept Ridge');
+    await showMoment(screen, 'App Moment Renamed');
+    await app.screenshot('abs-bookmark-server-delete-keeps-renamed');
+    await settle(5_000);
+    // Detached moments are never pushed again.
+    expect(calls(server, 'POST')).toHaveLength(posts);
+    expect(calls(server, 'DELETE')).toHaveLength(0);
+    expect(titles(server)).toEqual([]);
+  });
+});
+
+test('ABS bookmarks: Remove from Library and adding again deletes nothing on the server', {
+  timeout: 300_000,
+}, async ({ device, screen, nativeKeyboard, app }) => {
+  await withServer(async (server) => {
+    await signInToShelf(device, screen, nativeKeyboard, server);
+    server.seedBookmark('abs-hobbit', 42, 'Server Cave');
+    await enableBookmarkSync(device, screen, server);
+    await pauseInsideHobbit(screen);
+    await saveMoment(screen, 'Pushed Moment');
+    await expect.poll(() => titles(server)).toEqual(['Pushed Moment', 'Server Cave']);
+    await openHobbitMoments(device, screen, 2);
+    await showMoment(screen, 'Server Cave');
+
+    await device.openApp(bundle, { relaunch: true, launchArguments: onServer });
+    await tapVisibleCenter(screen.getByTestId('libraryTab'));
+    const card = screen.getByRole('button', /The Fixture Hobbit, E2E Tolkien, .*Stream$/).first();
+    await longPressVisibleTop(card);
+    await screen.getByRole('button', 'Remove from Library').tap();
+    await screen.getByRole('button', 'Remove from Library').last().tap();
+    await expect(screen.getByText('The Fixture Hobbit').first()).toBeHidden();
+
+    // A launch and a fresh add each run a pass over a library that no longer has the moments.
+    await device.openApp(bundle, { relaunch: true, launchArguments: onServer });
+    await screen.getByTestId('shelvesTab').tap();
+    const reads = profileReads(server);
+    await addHobbit(screen);
+    await expect.poll(() => profileReads(server)).toBeGreaterThan(reads);
+    await openHobbitMoments(device, screen, 2);
+    await showMoment(screen, 'Pushed Moment');
+    await showMoment(screen, 'Server Cave');
+    await app.screenshot('abs-bookmarks-after-readd');
+    await settle(3_000);
+    expect(calls(server, 'DELETE')).toHaveLength(0);
+    expect(calls(server, 'POST')).toHaveLength(1);
+    expect(titles(server)).toEqual(['Pushed Moment', 'Server Cave']);
+  });
+});
+
+test('ABS bookmarks: two moments in the same second make one bookmark', {
+  timeout: 300_000,
+}, async ({ device, screen, nativeKeyboard, app }) => {
+  await withServer(async (server) => {
+    await signInToShelf(device, screen, nativeKeyboard, server);
+    await enableBookmarkSync(device, screen, server);
+    await pauseInsideHobbit(screen);
+    await saveMoment(screen, 'First Twin');
+    await expect.poll(() => calls(server, 'POST').length).toBe(1);
+    const reads = profileReads(server);
+    await saveMoment(screen, 'Second Twin');
+    await settle(5_000);
+    expect(calls(server, 'POST')).toHaveLength(1);
+
+    await openHobbitMoments(device, screen, 2);
+    await expect.poll(() => profileReads(server)).toBeGreaterThan(reads);
+    await showMoment(screen, 'First Twin');
+    await showMoment(screen, 'Second Twin');
+    await app.screenshot('abs-bookmarks-same-second');
+    await settle(3_000);
+    expect(server.bookmarkCalls.map((call) => call.method)).toEqual(['POST']);
+    expect(titles(server)).toEqual(['First Twin']);
+  });
 });

@@ -298,6 +298,7 @@ final class PlayerViewModel {
         )
         modelContext.insert(moment)
         try? modelContext.save()
+        ABSBookmarkSync.shared.momentDidChange(moment)
 
         pendingMomentTime = nil
         pendingMomentTranscript = nil

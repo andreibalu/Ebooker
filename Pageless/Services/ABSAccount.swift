@@ -61,6 +61,8 @@ final class ABSAccount {
         reload()
         ABSProgressReporter.connectionChanged(account: summary?.progressAccount)
         ABSProgressReporter.flush()
+        ABSBookmarkSync.shared.connectionChanged(account: summary?.progressAccount)
+        ABSBookmarkSync.shared.scheduleReconcileAll()
     }
 
     func connect(serverURL: URL, apiKey: String) async throws {
@@ -68,10 +70,13 @@ final class ABSAccount {
         reload()
         ABSProgressReporter.connectionChanged(account: summary?.progressAccount)
         ABSProgressReporter.flush()
+        ABSBookmarkSync.shared.connectionChanged(account: summary?.progressAccount)
+        ABSBookmarkSync.shared.scheduleReconcileAll()
     }
 
     func disconnect() {
         ABSProgressReporter.connectionChanged(account: nil)
+        ABSBookmarkSync.shared.connectionChanged(account: nil)
         try? credentials.clear()
         reload()
         // Cancel any in-flight token refresh so it cannot outlive this connection.

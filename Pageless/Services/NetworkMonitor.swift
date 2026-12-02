@@ -25,7 +25,10 @@ final class NetworkMonitor {
         monitor.pathUpdateHandler = { [weak self] path in
             Task { @MainActor in
                 self?.isConnected = (path.status == .satisfied)
-                if path.status == .satisfied { ABSProgressReporter.flush() }
+                if path.status == .satisfied {
+                    ABSProgressReporter.flush()
+                    ABSBookmarkSync.shared.scheduleReconcileAll()
+                }
             }
         }
         monitor.start(queue: queue)

@@ -158,7 +158,11 @@ enum E2EFixtures {
                         // reason. The sort keys persist across launches too, so a test that picks
                         // Title would otherwise leave every later reset run sorted by title.
                         "librarySearchScope", "libraryHideFinished", "librarySortReversed",
-                        "favoritesSortReversed", "librarySortOption", "favoritesSortOption"] {
+                        "favoritesSortReversed", "librarySortOption", "favoritesSortOption",
+                        // Audiobookshelf sort and bookmark sync, LibriVox sort and Saved for Later
+                        // (slice 09). Plain strings, for the same reason as above.
+                        "absBrowseSort", "abs.bookmarkSync.enabled", "abs.bookmarkSync.scopes",
+                        "abs.bookmarkOutbox", "librivoxSort", "librivox.wishlistIDs"] {
                 UserDefaults.standard.removeObject(forKey: key)
             }
         }

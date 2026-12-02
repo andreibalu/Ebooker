@@ -59,6 +59,9 @@ nonisolated struct ABSBookMetadata: Decodable, Equatable, Sendable {
     /// filtered by `series.<id>`, as one object; absent from other list responses (they carry only
     /// the `seriesName` string). Decoding never fails the page (`ABSSeriesList`).
     var series: ABSSeriesList? = nil
+    /// The server's display string ("Name #1, Other"), which minified list responses send instead
+    /// of `series`. Only searched as plain text, never parsed.
+    var seriesName: String? = nil
 
     /// The first series, the one Unpaged fills a library row with.
     var firstSeries: ABSSeriesEntry? { series?.entries.first }
@@ -68,9 +71,12 @@ nonisolated struct ABSBookMetadata: Decodable, Equatable, Sendable {
         return trimmed.isEmpty ? "Untitled" : trimmed
     }
 
-    var displayAuthor: String {
+    var displayAuthor: String { knownAuthor ?? "Unknown author" }
+
+    /// Nil when the server knows no author, so a sort can put the book last.
+    var knownAuthor: String? {
         let trimmed = (authorName ?? authors?.map(\.name).joined(separator: ", ") ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
-        return trimmed.isEmpty ? "Unknown author" : trimmed
+        return trimmed.isEmpty ? nil : trimmed
     }
 
     /// Nil when the server stores an empty narrator (it sends `""`, not null).
@@ -84,9 +90,11 @@ nonisolated struct ABSSeriesEntry: Equatable, Sendable {
     let name: String
     /// Text, because servers store "2.5" or "Prequel"; nil when the server has none.
     let sequence: String?
+    /// The server's series id, which opens the series screen; nil when the server sent none.
+    var id: String? = nil
 }
 
-/// Lenient `series`: an array of `{name, sequence?}`, a single such object, or nothing usable.
+/// Lenient `series`: an array of `{id?, name, sequence?}`, a single such object, or nothing usable.
 /// Its `init(from:)` never throws, so an odd shape cannot fail the page that carries it, and an
 /// element that isn't a usable object is skipped without stopping the array.
 nonisolated struct ABSSeriesList: Decodable, Equatable, Sendable {
@@ -111,7 +119,7 @@ nonisolated struct ABSSeriesList: Decodable, Equatable, Sendable {
     private struct Element: Decodable {
         let entry: ABSSeriesEntry?
 
-        enum Keys: String, CodingKey { case name, sequence }
+        enum Keys: String, CodingKey { case id, name, sequence }
 
         init(from decoder: Decoder) throws {
             guard let keyed = try? decoder.container(keyedBy: Keys.self),
@@ -126,7 +134,9 @@ nonisolated struct ABSSeriesList: Decodable, Equatable, Sendable {
                 sequence = number == number.rounded() ? String(Int(number)) : String(number)
             }
             let trimmedSequence = sequence?.trimmingCharacters(in: .whitespacesAndNewlines)
-            entry = ABSSeriesEntry(name: trimmedName, sequence: (trimmedSequence ?? "").isEmpty ? nil : trimmedSequence)
+            let id = (try? keyed.decode(String.self, forKey: .id))?.trimmingCharacters(in: .whitespacesAndNewlines)
+            entry = ABSSeriesEntry(name: trimmedName, sequence: (trimmedSequence ?? "").isEmpty ? nil : trimmedSequence,
+                                   id: (id ?? "").isEmpty ? nil : id)
         }
     }
 }
@@ -184,6 +194,43 @@ nonisolated struct ABSMediaProgress: Decodable, Equatable, Sendable {
     var isInProgress: Bool {
         !isFinished && hideFromContinueListening != true && (currentTime > 0 || progress > 0)
     }
+}
+
+/// One bookmark of the signed-in user, as `GET /api/me` lists it.
+nonisolated struct ABSBookmark: Decodable, Equatable, Sendable {
+    let libraryItemId: String
+    let title: String
+    /// Seconds into the whole book. The server matches it exactly on PATCH and DELETE.
+    let time: Double
+    /// Milliseconds since 1970.
+    var createdAt: Double? = nil
+
+    var createdDate: Date? { createdAt.map { Date(timeIntervalSince1970: $0 / 1000) } }
+
+    init(libraryItemId: String, title: String, time: Double, createdAt: Double? = nil) {
+        self.libraryItemId = libraryItemId
+        self.title = title
+        self.time = time
+        self.createdAt = createdAt
+    }
+
+    private enum Keys: String, CodingKey { case libraryItemId, title, time, createdAt }
+
+    /// The item and the time are required: a bookmark silently dropped from the list would read as
+    /// deleted on the server, so a bad one fails the whole response instead.
+    init(from decoder: Decoder) throws {
+        let keyed = try decoder.container(keyedBy: Keys.self)
+        libraryItemId = try keyed.decode(String.self, forKey: .libraryItemId)
+        time = try keyed.decode(Double.self, forKey: .time)
+        title = (try? keyed.decode(String.self, forKey: .title)) ?? ""
+        createdAt = try? keyed.decode(Double.self, forKey: .createdAt)
+    }
+}
+
+/// The parts of `GET /api/me` bookmark sync reads.
+nonisolated struct ABSUserBookmarks: Decodable, Sendable {
+    let id: String
+    let bookmarks: [ABSBookmark]
 }
 
 nonisolated struct ABSProgressUpdate: Encodable, Sendable {
