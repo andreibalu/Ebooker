@@ -131,6 +131,59 @@ struct BrowseLibriVoxViewModelTests {
         #expect(viewModel.isShowingPartialResults)
     }
 
+    // MARK: Saved for Later
+
+    /// Catches a saved book shown as "Unavailable", with Remove under it, while it is still
+    /// loading, including after a change to the saved list cancelled the load that was fetching it.
+    @Test func savedBookIsUnavailableOnlyOnceItsFetchHasFailed() async throws {
+        let container = try makeContainer()
+        let context = container.mainContext
+        context.insert(makeBook(id: "cached", title: "Cached"))
+        try context.save()
+        let gate = FetchGate()
+        let viewModel = BrowseLibriVoxViewModel(isConnected: { true }, savedBooksFetch: gate.fetch)
+
+        let first = Task { await viewModel.loadWishlistBooks(ids: ["slow", "gone"], modelContext: context) }
+        try await waitUntil { gate.isWaiting }
+        #expect(viewModel.unavailableWishlistIDs.isEmpty)
+
+        // Saving another book cancels the view's load and starts a new one.
+        first.cancel()
+        await viewModel.loadWishlistBooks(ids: ["cached", "slow", "gone"], modelContext: context)
+        #expect(viewModel.unavailableWishlistIDs.isEmpty)
+
+        gate.finish([makeAPIBook(id: "slow", title: "Slow")])
+        await first.value
+        #expect(viewModel.unavailableWishlistIDs == ["gone"])
+        #expect(Set(viewModel.wishlistBooksByID.keys) == ["cached", "slow"])
+        #expect(gate.requests == [["slow", "gone"]])
+    }
+
+    /// Catches a placeholder that never ends offline, and an "Unavailable" card that stays up
+    /// while a reconnect fetches the book.
+    @Test func uncachedSavedBookIsUnavailableOfflineAndLoadsOnReconnect() async throws {
+        let container = try makeContainer()
+        let context = container.mainContext
+        context.insert(makeBook(id: "cached", title: "Cached"))
+        try context.save()
+        let gate = FetchGate()
+        var connected = false
+        let viewModel = BrowseLibriVoxViewModel(isConnected: { connected }, savedBooksFetch: gate.fetch)
+
+        await viewModel.loadWishlistBooks(ids: ["cached", "later"], modelContext: context)
+        #expect(viewModel.unavailableWishlistIDs == ["later"])
+        #expect(gate.requests.isEmpty)
+
+        connected = true
+        let reload = Task { await viewModel.loadWishlistBooks(ids: ["cached", "later"], modelContext: context) }
+        try await waitUntil { gate.isWaiting }
+        #expect(viewModel.unavailableWishlistIDs.isEmpty)
+        gate.finish([makeAPIBook(id: "later", title: "Later")])
+        await reload.value
+        #expect(viewModel.unavailableWishlistIDs.isEmpty)
+        #expect(viewModel.wishlistBooksByID["later"]?.title == "Later")
+    }
+
     // MARK: Sync lifecycle
 
     @Test func pageArrivalUpdatesActivePartialFilterBeforeSyncFinishes() async throws {
@@ -355,6 +408,30 @@ private final class RemoteSearchStub: LibriVoxRemoteSearching {
         fetchedIDs.append(id)
         if let error { throw error }
         return refreshedBook ?? results.first { $0.id == id }
+    }
+}
+
+/// A fetch of saved books the test finishes by hand. Like the real client, it returns nothing
+/// useful to a cancelled task.
+@MainActor
+private final class FetchGate {
+    private(set) var requests: [[String]] = []
+    private var pending: CheckedContinuation<[LibriVoxAPIBook], Never>?
+
+    var isWaiting: Bool { pending != nil }
+
+    var fetch: BrowseLibriVoxViewModel.SavedBooksFetch {
+        { [unowned self] ids in
+            self.requests.append(ids)
+            let books = await withCheckedContinuation { self.pending = $0 }
+            try Task.checkCancellation()
+            return books
+        }
+    }
+
+    func finish(_ books: [LibriVoxAPIBook]) {
+        pending?.resume(returning: books)
+        pending = nil
     }
 }
 

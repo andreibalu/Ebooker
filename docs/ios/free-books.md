@@ -68,7 +68,7 @@ Free books dedupe on `catalogId` through `FreeBookIdentityService` (see `icloud-
 
 - A bookmark toolbar button (`librivox.detail.wishlist`) on `LibriVoxBookDetailView` toggles the save; adding a book to Library leaves it saved.
 - `BrowseLibriVoxView` shows a **Saved for Later** rail (`librivox.savedForLater`, cards `librivox.savedForLater.card`, Dynamic Type capped like the other rails) above Collections, hidden when empty.
-- `BrowseLibriVoxViewModel.loadWishlistBooks` resolves saved IDs from the local cache first, fetches missing IDs at most once per session and seeds them via `LibriVoxCatalogSync.seed`. IDs that still cannot be resolved render an `"Unavailable"` card with an inline Remove button instead of being dropped silently.
+- `BrowseLibriVoxViewModel.loadWishlistBooks` resolves saved IDs from the local cache first, fetches missing IDs at most once per session and seeds them via `LibriVoxCatalogSync.seed`. An ID renders an `"Unavailable"` card with an inline Remove button, instead of being dropped silently, only once its fetch has finished without resolving it, or while it is uncached and offline. Until then (first frame, a new save, a fetch in flight) it renders a neutral placeholder card. The fetch runs in its own task: the rail's `.task(id:)` is cancelled whenever the saved list changes, and a cancelled fetch must not count as a failed one.
 
 ## Collections
 

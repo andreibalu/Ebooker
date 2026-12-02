@@ -58,6 +58,9 @@ final class BrowseLibriVoxViewModel {
         _ onProgress: @escaping @MainActor @Sendable (LibriVoxSyncProgress) -> Void
     ) async throws -> LibriVoxSyncOutcome
 
+    /// Fetches saved books the cache doesn't hold. Injectable so tests can time and fail it.
+    typealias SavedBooksFetch = @MainActor ([String]) async throws -> [LibriVoxAPIBook]
+
     var searchQuery: String = ""
     var searchResults: [LibriVoxBook] = []
     var searchSource: SearchSource? = nil
@@ -73,13 +76,15 @@ final class BrowseLibriVoxViewModel {
     private let isSyncDueProvider: () -> Bool
     private let isConnectedProvider: () -> Bool
     private let syncRunner: SyncRunner
+    private let savedBooksFetch: SavedBooksFetch
 
     init(
         remoteSearch: (any LibriVoxRemoteSearching)? = nil,
         isLocalSearchReady: (() -> Bool)? = nil,
         isSyncDue: (() -> Bool)? = nil,
         isConnected: (() -> Bool)? = nil,
-        syncRunner: SyncRunner? = nil
+        syncRunner: SyncRunner? = nil,
+        savedBooksFetch: SavedBooksFetch? = nil
     ) {
         self.remoteSearch = remoteSearch ?? LiveLibriVoxRemoteSearch()
         self.isLocalSearchReadyProvider = isLocalSearchReady ?? { LibriVoxCatalogSync.isLocalSearchReady }
@@ -90,6 +95,7 @@ final class BrowseLibriVoxViewModel {
                 store: store, pauseFlag: pauseFlag, onProgress: onProgress
             )
         }
+        self.savedBooksFetch = savedBooksFetch ?? { try await LibriVoxAPIClient.fetchBooks(ids: $0) }
     }
 
     var isLocalSearchReady: Bool { isLocalSearchReadyProvider() }
@@ -205,11 +211,13 @@ final class BrowseLibriVoxViewModel {
     // MARK: - Saved for Later (wishlist) resolution
 
     var wishlistBooksByID: [String: LibriVoxBook] = [:]
+    /// Saved ids to show as unavailable: their fetch finished without them, or they are uncached
+    /// while offline. Any other id missing from `wishlistBooksByID` is still loading.
+    private(set) var unavailableWishlistIDs: Set<String> = []
     private var attemptedWishlistFetchIDs: Set<String> = []
 
     /// Resolves saved wishlist IDs cache-first, fetching any missing IDs at most once per
-    /// session and seeding them into SwiftData like collections. IDs that still cannot be
-    /// resolved remain absent from `wishlistBooksByID` so the view renders Unavailable cards.
+    /// session and seeding them into SwiftData like collections.
     func loadWishlistBooks(ids: [String], modelContext: ModelContext) async {
         guard !ids.isEmpty else {
             wishlistBooksByID = [:]
@@ -218,15 +226,29 @@ final class BrowseLibriVoxViewModel {
 
         let cached = fetchBooksMap(ids: ids, modelContext: modelContext)
         wishlistBooksByID = cached
+        unavailableWishlistIDs.subtract(cached.keys)
 
-        let missingToFetch = ids.filter { cached[$0] == nil && !attemptedWishlistFetchIDs.contains($0) }
-        guard !missingToFetch.isEmpty, isConnectedProvider() else { return }
+        let missing = ids.filter { cached[$0] == nil }
+        guard isConnectedProvider() else {
+            unavailableWishlistIDs.formUnion(missing)
+            return
+        }
+        let missingToFetch = missing.filter { !attemptedWishlistFetchIDs.contains($0) }
+        guard !missingToFetch.isEmpty else { return }
 
         attemptedWishlistFetchIDs.formUnion(missingToFetch)
-        if let fetched = try? await LibriVoxAPIClient.fetchBooks(ids: missingToFetch), !fetched.isEmpty {
+        unavailableWishlistIDs.subtract(missingToFetch)
+        // Its own task: the view cancels this call whenever the saved list changes, and a
+        // cancelled fetch must not count as the one attempt.
+        let fetch = Task { [savedBooksFetch] in try? await savedBooksFetch(missingToFetch) }
+        if let fetched = await fetch.value, !fetched.isEmpty {
             try? LibriVoxCatalogSync.seed(fetched, into: modelContext)
-            wishlistBooksByID = fetchBooksMap(ids: ids, modelContext: modelContext)
         }
+        // Merged, not replaced: a later call may have resolved a newer list meanwhile.
+        let resolved = fetchBooksMap(ids: missingToFetch, modelContext: modelContext)
+        wishlistBooksByID.merge(resolved) { _, new in new }
+        unavailableWishlistIDs.subtract(resolved.keys)
+        unavailableWishlistIDs.formUnion(missingToFetch.filter { resolved[$0] == nil })
     }
 
     private func fetchBooksMap(ids: [String], modelContext: ModelContext) -> [String: LibriVoxBook] {

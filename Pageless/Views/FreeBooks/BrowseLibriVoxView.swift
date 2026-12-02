@@ -72,10 +72,6 @@ struct BrowseLibriVoxView: View {
     @State private var collectionsHidden = false
     @State private var selectedDownloadBook: LibriVoxBook?
 
-    private var libraryStatusByCatalogID: [String: LibriVoxLibraryStatus] {
-        LibriVoxLibraryStatus.statusByCatalogID(from: audiobooks)
-    }
-
     private var isSearching: Bool {
         !viewModel.searchQuery.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
             || viewModel.hasActiveFilters
@@ -137,6 +133,13 @@ struct BrowseLibriVoxView: View {
         // must work while another tab is showing); here only reconnects resume a pass.
         .onChange(of: NetworkMonitor.shared.isConnected) { _, connected in
             if connected { viewModel.networkBecameAvailable() }
+            // Uncached saved books are unavailable offline and fetched once back online.
+            Task {
+                await viewModel.loadWishlistBooks(
+                    ids: LibriVoxWishlist.shared.ids,
+                    modelContext: modelContext
+                )
+            }
         }
     }
 
@@ -530,7 +533,8 @@ struct BrowseLibriVoxView: View {
     /// collapse snapped) and enforces a minimum row height that left a dead gap under
     /// the collapsed rail. In a VStack the conditional rail collapses smoothly.
     private var browseContent: some View {
-        ScrollView {
+        let statuses = LibriVoxLibraryStatus.statusByCatalogID(from: audiobooks)
+        return ScrollView {
             VStack(alignment: .leading, spacing: 0) {
                 downloadRows
 
@@ -541,7 +545,7 @@ struct BrowseLibriVoxView: View {
                 }
 
                 if !LibriVoxWishlist.shared.isEmpty {
-                    savedForLaterSection
+                    savedForLaterSection(statuses: statuses)
                         .padding(.top, 22)
                 }
 
@@ -559,7 +563,8 @@ struct BrowseLibriVoxView: View {
                 VStack(spacing: 0) {
                     let chart = viewModel.chartBooks
                     ForEach(Array(chart.enumerated()), id: \.element.id) { index, book in
-                        chartRow(book, index: index, isLast: index == chart.count - 1)
+                        chartRow(book, index: index, isLast: index == chart.count - 1,
+                                 status: statuses[book.id])
                     }
                 }
                 .padding(.top, 2)
@@ -619,7 +624,7 @@ struct BrowseLibriVoxView: View {
 
     // MARK: - Saved for Later rail
 
-    private var savedForLaterSection: some View {
+    private func savedForLaterSection(statuses: [String: LibriVoxLibraryStatus]) -> some View {
         VStack(alignment: .leading, spacing: 0) {
             sectionHeader("Saved for Later")
 
@@ -634,12 +639,15 @@ struct BrowseLibriVoxView: View {
                                     browseViewModel: viewModel
                                 )
                             } label: {
-                                savedBookCard(book, status: libraryStatusByCatalogID[book.id])
+                                savedBookCard(book, status: statuses[book.id])
                             }
                             .buttonStyle(.plain)
                             .accessibilityIdentifier("librivox.savedForLater.card")
-                        } else {
+                        } else if viewModel.unavailableWishlistIDs.contains(id) {
                             unavailableSavedCard(id: id)
+                                .accessibilityIdentifier("librivox.savedForLater.card")
+                        } else {
+                            loadingSavedCard
                                 .accessibilityIdentifier("librivox.savedForLater.card")
                         }
                     }
@@ -693,6 +701,30 @@ struct BrowseLibriVoxView: View {
         .background(Color.cardWhite, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
         .shadow(color: .black.opacity(0.05), radius: 4, y: 2)
         .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
+    }
+
+    /// Holds a saved book's place until it is resolved or known to be unavailable.
+    private var loadingSavedCard: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            placeholderShape(width: 44, height: 44)
+            placeholderShape(width: 120, height: 12)
+            placeholderShape(width: 80, height: 10)
+            Spacer(minLength: 0)
+            placeholderShape(width: 52, height: 8)
+        }
+        .frame(width: 148, alignment: .topLeading)
+        .frame(minHeight: 126, alignment: .topLeading)
+        .padding(14)
+        .background(Color.cardWhite, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+        .shadow(color: .black.opacity(0.05), radius: 4, y: 2)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Loading saved book")
+    }
+
+    private func placeholderShape(width: CGFloat, height: CGFloat) -> some View {
+        RoundedRectangle(cornerRadius: min(7, height / 2), style: .continuous)
+            .fill(Color.primary.opacity(0.08))
+            .frame(width: width, height: height)
     }
 
     private func unavailableSavedCard(id: String) -> some View {
@@ -817,7 +849,8 @@ struct BrowseLibriVoxView: View {
 
     // MARK: - Numbered chart row
 
-    private func chartRow(_ book: LibriVoxBook, index: Int, isLast: Bool) -> some View {
+    private func chartRow(_ book: LibriVoxBook, index: Int, isLast: Bool,
+                          status: LibriVoxLibraryStatus?) -> some View {
         HStack(spacing: 13) {
             NavigationLink {
                 LibriVoxBookDetailView(book: book, onOpenPlayer: onOpenPlayer, browseViewModel: viewModel)
@@ -852,7 +885,7 @@ struct BrowseLibriVoxView: View {
             }
             .buttonStyle(.plain)
 
-            if let status = libraryStatusByCatalogID[book.id] {
+            if let status {
                 LibriVoxStatusBadge(status: status)
             }
 
@@ -873,7 +906,8 @@ struct BrowseLibriVoxView: View {
     // MARK: - Search & filter results
 
     private var resultsList: some View {
-        ScrollView {
+        let statuses = LibriVoxLibraryStatus.statusByCatalogID(from: audiobooks)
+        return ScrollView {
             VStack(alignment: .leading, spacing: 0) {
                 downloadRows
 
@@ -882,7 +916,8 @@ struct BrowseLibriVoxView: View {
 
                 LazyVStack(spacing: 0) {
                     ForEach(Array(viewModel.searchResults.enumerated()), id: \.element.id) { index, book in
-                        chartRow(book, index: index, isLast: index == viewModel.searchResults.count - 1)
+                        chartRow(book, index: index, isLast: index == viewModel.searchResults.count - 1,
+                                 status: statuses[book.id])
                     }
                 }
                 .padding(.top, 2)

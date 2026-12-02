@@ -15,10 +15,6 @@ struct LibriVoxCollectionView: View {
     @Query private var audiobooks: [Audiobook]
     @State private var viewModel = LibriVoxCollectionViewModel()
 
-    private var libraryStatusByCatalogID: [String: LibriVoxLibraryStatus] {
-        LibriVoxLibraryStatus.statusByCatalogID(from: audiobooks)
-    }
-
     var body: some View {
         Group {
             switch viewModel.state {
@@ -40,7 +36,8 @@ struct LibriVoxCollectionView: View {
     }
 
     private var booksList: some View {
-        List {
+        let statuses = LibriVoxLibraryStatus.statusByCatalogID(from: audiobooks)
+        return List {
             Section {
                 ForEach(viewModel.books) { book in
                     NavigationLink {
@@ -49,7 +46,7 @@ struct LibriVoxCollectionView: View {
                         LibriVoxBookRow(
                             book: book,
                             browseViewModel: browseViewModel,
-                            libraryStatus: libraryStatusByCatalogID[book.id]
+                            libraryStatus: statuses[book.id]
                         )
                     }
                     .listRowBackground(Color.cardWhite)
