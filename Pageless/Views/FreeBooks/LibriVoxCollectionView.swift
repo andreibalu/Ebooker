@@ -12,7 +12,12 @@ struct LibriVoxCollectionView: View {
     let browseViewModel: BrowseLibriVoxViewModel
 
     @Environment(\.modelContext) private var modelContext
+    @Query private var audiobooks: [Audiobook]
     @State private var viewModel = LibriVoxCollectionViewModel()
+
+    private var libraryStatusByCatalogID: [String: LibriVoxLibraryStatus] {
+        LibriVoxLibraryStatus.statusByCatalogID(from: audiobooks)
+    }
 
     var body: some View {
         Group {
@@ -41,7 +46,11 @@ struct LibriVoxCollectionView: View {
                     NavigationLink {
                         LibriVoxBookDetailView(book: book, onOpenPlayer: onOpenPlayer, browseViewModel: browseViewModel)
                     } label: {
-                        LibriVoxBookRow(book: book, browseViewModel: browseViewModel)
+                        LibriVoxBookRow(
+                            book: book,
+                            browseViewModel: browseViewModel,
+                            libraryStatus: libraryStatusByCatalogID[book.id]
+                        )
                     }
                     .listRowBackground(Color.cardWhite)
                     .listRowInsets(EdgeInsets(top: 0, leading: 20, bottom: 0, trailing: 20))

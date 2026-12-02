@@ -63,12 +63,18 @@ struct BrowseLibriVoxView: View {
 
     @Environment(\.modelContext) private var modelContext
     @Environment(LibriVoxDownloadManager.self) private var downloadManager
+    @Query private var audiobooks: [Audiobook]
 
     @AppStorage("freeBooksCollectionsHidden") private var collectionsHiddenStored = false
+    @AppStorage("librivoxSort") private var storedSortRaw = LibriVoxSort.title.rawValue
     /// Mirrors `collectionsHiddenStored` — @AppStorage writes don't participate in
     /// animation transactions, so the view animates this local state and persists separately.
     @State private var collectionsHidden = false
     @State private var selectedDownloadBook: LibriVoxBook?
+
+    private var libraryStatusByCatalogID: [String: LibriVoxLibraryStatus] {
+        LibriVoxLibraryStatus.statusByCatalogID(from: audiobooks)
+    }
 
     private var isSearching: Bool {
         !viewModel.searchQuery.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
@@ -105,7 +111,27 @@ struct BrowseLibriVoxView: View {
         }
         .onAppear {
             collectionsHidden = collectionsHiddenStored
+            viewModel.storedSort = LibriVoxSort.fromStoredRawValue(storedSortRaw)
             viewModel.triggerSyncIfNeeded(modelContext: modelContext)
+        }
+        .onChange(of: storedSortRaw) { _, newValue in
+            viewModel.storedSort = LibriVoxSort.fromStoredRawValue(newValue)
+        }
+        .task(id: LibriVoxWishlist.shared.ids) {
+            await viewModel.loadWishlistBooks(
+                ids: LibriVoxWishlist.shared.ids,
+                modelContext: modelContext
+            )
+        }
+        .onChange(of: viewModel.syncState) { _, newState in
+            if newState == .done, !LibriVoxWishlist.shared.isEmpty {
+                Task {
+                    await viewModel.loadWishlistBooks(
+                        ids: LibriVoxWishlist.shared.ids,
+                        modelContext: modelContext
+                    )
+                }
+            }
         }
         // Background/foreground pause-and-resume is handled by the view model itself (it
         // must work while another tab is showing); here only reconnects resume a pass.
@@ -182,11 +208,43 @@ struct BrowseLibriVoxView: View {
 
     /// Scrolls to the screen edge like the collections rail: Button Shapes pills, Bold Text or a long
     /// selected genre can outgrow the width, and the next menu then peeks in instead of truncating.
+    /// When any filter is active, a Clear pill stays pinned at the leading edge outside the scroll.
     private var filterRow: some View {
-        ScrollView(.horizontal, showsIndicators: false) {
-            filterMenus
-                .padding(.horizontal, 20)
+        HStack(spacing: 12) {
+            if viewModel.hasActiveFilters {
+                clearFiltersPill
+                    .padding(.leading, 20)
+            }
+            ScrollView(.horizontal, showsIndicators: false) {
+                filterMenus
+                    .padding(.leading, viewModel.hasActiveFilters ? 0 : 20)
+                    .padding(.trailing, 20)
+            }
         }
+        .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
+    }
+
+    private var clearFiltersPill: some View {
+        Button {
+            viewModel.clearFilters(modelContext: modelContext)
+        } label: {
+            HStack(spacing: 4) {
+                Image(systemName: "xmark")
+                    .font(.system(size: 8, weight: .bold))
+                Text("CLEAR")
+                    .font(.system(size: FBType.eyebrow, weight: .semibold))
+                    .tracking(FBType.eyebrow * 0.12)
+                    .lineLimit(1)
+            }
+            .foregroundStyle(Color.primary)
+            .padding(.horizontal, 10)
+            .padding(.vertical, 5)
+            .background(Color.primary.opacity(0.08), in: Capsule())
+            .overlay(Capsule().strokeBorder(hairlineColor, lineWidth: 0.5))
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("Clear filters")
+        .accessibilityIdentifier("librivox.filters.clear")
     }
 
     private var filterMenus: some View {
@@ -482,6 +540,11 @@ struct BrowseLibriVoxView: View {
                         .padding(.top, downloadManager.entries.isEmpty ? 16 : 12)
                 }
 
+                if !LibriVoxWishlist.shared.isEmpty {
+                    savedForLaterSection
+                        .padding(.top, 22)
+                }
+
                 collectionsHeaderButton
                     .padding(.top, 22)
 
@@ -552,6 +615,130 @@ struct BrowseLibriVoxView: View {
             .contentShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
         }
         .buttonStyle(.plain)
+    }
+
+    // MARK: - Saved for Later rail
+
+    private var savedForLaterSection: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            sectionHeader("Saved for Later")
+
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(alignment: .top, spacing: 12) {
+                    ForEach(LibriVoxWishlist.shared.ids, id: \.self) { id in
+                        if let book = viewModel.wishlistBooksByID[id] {
+                            NavigationLink {
+                                LibriVoxBookDetailView(
+                                    book: book,
+                                    onOpenPlayer: onOpenPlayer,
+                                    browseViewModel: viewModel
+                                )
+                            } label: {
+                                savedBookCard(book, status: libraryStatusByCatalogID[book.id])
+                            }
+                            .buttonStyle(.plain)
+                            .accessibilityIdentifier("librivox.savedForLater.card")
+                        } else {
+                            unavailableSavedCard(id: id)
+                                .accessibilityIdentifier("librivox.savedForLater.card")
+                        }
+                    }
+                }
+                .padding(.horizontal, 20)
+                .padding(.top, 12)
+                .padding(.bottom, 6)
+            }
+        }
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("librivox.savedForLater")
+    }
+
+    private func savedBookCard(_ book: LibriVoxBook, status: LibriVoxLibraryStatus?) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(alignment: .top, spacing: 8) {
+                GeneratedCoverView(title: book.title)
+                    .frame(width: 44, height: 44)
+                    .clipShape(RoundedRectangle(cornerRadius: 7, style: .continuous))
+                Spacer(minLength: 0)
+                if let status {
+                    LibriVoxStatusBadge(status: status, size: 15)
+                }
+            }
+
+            VStack(alignment: .leading, spacing: 2) {
+                Text(book.title)
+                    .font(.system(size: FBType.title, weight: .medium, design: .serif))
+                    .foregroundStyle(.primary)
+                    .lineLimit(2)
+                    .multilineTextAlignment(.leading)
+
+                Text(book.authorDisplay)
+                    .font(.system(size: FBType.body, design: .serif))
+                    .italic()
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+            }
+
+            Spacer(minLength: 0)
+
+            FBEyebrow(
+                text: book.totalTimeSecs > 0 ? book.formattedDuration : "Unknown length",
+                color: Color(.tertiaryLabel)
+            )
+            .lineLimit(1)
+        }
+        .frame(width: 148, alignment: .topLeading)
+        .frame(minHeight: 126, alignment: .topLeading)
+        .padding(14)
+        .background(Color.cardWhite, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+        .shadow(color: .black.opacity(0.05), radius: 4, y: 2)
+        .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
+    }
+
+    private func unavailableSavedCard(id: String) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Image(systemName: "exclamationmark.circle")
+                .font(.title3)
+                .foregroundStyle(.secondary)
+                .frame(height: 24)
+
+            VStack(alignment: .leading, spacing: 2) {
+                Text("Unavailable")
+                    .font(.system(size: FBType.title, weight: .medium, design: .serif))
+                    .foregroundStyle(.primary)
+                    .lineLimit(1)
+                Text("Couldn’t load this book.")
+                    .font(.system(size: FBType.body, design: .serif))
+                    .italic()
+                    .foregroundStyle(.secondary)
+                    .lineLimit(2)
+            }
+
+            Spacer(minLength: 0)
+
+            Button {
+                LibriVoxWishlist.shared.remove(id)
+            } label: {
+                Text("REMOVE")
+                    .font(.system(size: FBType.eyebrow, weight: .semibold))
+                    .tracking(FBType.eyebrow * 0.12)
+                    .foregroundStyle(.primary)
+                    .overlay(alignment: .bottom) {
+                        Rectangle()
+                            .fill(Color.primary.opacity(0.25))
+                            .frame(height: 1)
+                            .offset(y: 2)
+                    }
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Remove unavailable saved book")
+        }
+        .frame(width: 148, alignment: .topLeading)
+        .frame(minHeight: 126, alignment: .topLeading)
+        .padding(14)
+        .background(Color.cardWhite, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+        .shadow(color: .black.opacity(0.05), radius: 4, y: 2)
+        .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
     }
 
     // MARK: - Collections shelf
@@ -631,42 +818,48 @@ struct BrowseLibriVoxView: View {
     // MARK: - Numbered chart row
 
     private func chartRow(_ book: LibriVoxBook, index: Int, isLast: Bool) -> some View {
-        NavigationLink {
-            LibriVoxBookDetailView(book: book, onOpenPlayer: onOpenPlayer, browseViewModel: viewModel)
-        } label: {
-            HStack(spacing: 13) {
-                Text(String(format: "%02d", index + 1))
-                    .font(.system(size: FBType.title, weight: .medium, design: .serif))
-                    .monospacedDigit()
-                    .foregroundStyle(.tertiary)
-                    .frame(width: 24)
-
-                GeneratedCoverView(title: book.title)
-                    .frame(width: 48, height: 48)
-                    .clipShape(RoundedRectangle(cornerRadius: 7, style: .continuous))
-
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(book.title)
+        HStack(spacing: 13) {
+            NavigationLink {
+                LibriVoxBookDetailView(book: book, onOpenPlayer: onOpenPlayer, browseViewModel: viewModel)
+            } label: {
+                HStack(spacing: 13) {
+                    Text(String(format: "%02d", index + 1))
                         .font(.system(size: FBType.title, weight: .medium, design: .serif))
-                        .lineLimit(2)
-                        .foregroundStyle(.primary)
-                    Text(book.authorDisplay)
-                        .font(.system(size: FBType.body, design: .serif))
-                        .italic()
-                        .foregroundStyle(.secondary)
-                        .lineLimit(1)
-                    FBEyebrow(text: chartMeta(book), color: Color(.tertiaryLabel))
-                        .padding(.top, 1)
-                }
-                .frame(maxWidth: .infinity, alignment: .leading)
+                        .monospacedDigit()
+                        .foregroundStyle(.tertiary)
+                        .frame(width: 24)
 
-                LibriVoxSampleButton(book: book, browseViewModel: viewModel, size: 24)
+                    GeneratedCoverView(title: book.title)
+                        .frame(width: 48, height: 48)
+                        .clipShape(RoundedRectangle(cornerRadius: 7, style: .continuous))
+
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(book.title)
+                            .font(.system(size: FBType.title, weight: .medium, design: .serif))
+                            .lineLimit(2)
+                            .foregroundStyle(.primary)
+                        Text(book.authorDisplay)
+                            .font(.system(size: FBType.body, design: .serif))
+                            .italic()
+                            .foregroundStyle(.secondary)
+                            .lineLimit(1)
+                        FBEyebrow(text: chartMeta(book), color: Color(.tertiaryLabel))
+                            .padding(.top, 1)
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                }
+                .contentShape(Rectangle())
             }
-            .padding(.horizontal, 20)
-            .padding(.vertical, 12)
-            .contentShape(Rectangle())
+            .buttonStyle(.plain)
+
+            if let status = libraryStatusByCatalogID[book.id] {
+                LibriVoxStatusBadge(status: status)
+            }
+
+            LibriVoxSampleButton(book: book, browseViewModel: viewModel, size: 24)
         }
-        .buttonStyle(.plain)
+        .padding(.horizontal, 20)
+        .padding(.vertical, 12)
         .overlay(alignment: .bottom) {
             if !isLast { hairline }
         }
@@ -684,7 +877,7 @@ struct BrowseLibriVoxView: View {
             VStack(alignment: .leading, spacing: 0) {
                 downloadRows
 
-                sectionHeader(foundLabel)
+                resultsHeader
                     .padding(.top, downloadManager.entries.isEmpty ? 16 : 12)
 
                 LazyVStack(spacing: 0) {
@@ -703,6 +896,53 @@ struct BrowseLibriVoxView: View {
     private var foundLabel: String {
         let n = viewModel.searchResults.count
         return "Found · \(n) Recording\(n == 1 ? "" : "s")"
+    }
+
+    private var resultsHeader: some View {
+        HStack(spacing: 10) {
+            Text(foundLabel)
+                .font(.subheadline.weight(.semibold))
+                .foregroundStyle(.primary)
+                .lineLimit(1)
+                .layoutPriority(1)
+            hairline
+            sortMenu
+                .fixedSize()
+        }
+        .padding(.horizontal, 20)
+        .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
+    }
+
+    private var sortMenu: some View {
+        Menu {
+            ForEach(viewModel.availableSorts) { option in
+                Button {
+                    if let toPersist = viewModel.selectSort(option, modelContext: modelContext) {
+                        storedSortRaw = toPersist.rawValue
+                    }
+                } label: {
+                    if viewModel.effectiveSort == option {
+                        Label(option.displayName, systemImage: "checkmark")
+                    } else {
+                        Text(option.displayName)
+                    }
+                }
+            }
+        } label: {
+            HStack(spacing: 4) {
+                Image(systemName: "arrow.up.arrow.down")
+                    .font(.system(size: 9, weight: .semibold))
+                Text(viewModel.effectiveSort.displayName.uppercased())
+                    .font(.system(size: FBType.eyebrow, weight: .semibold))
+                    .tracking(FBType.eyebrow * 0.12)
+                    .lineLimit(1)
+            }
+            .foregroundStyle(Color.primary)
+            .padding(.vertical, 4)
+            .contentShape(Rectangle())
+        }
+        .accessibilityLabel("Sort results, \(viewModel.effectiveSort.displayName)")
+        .accessibilityIdentifier("librivox.sort")
     }
 
     private var noResults: some View {

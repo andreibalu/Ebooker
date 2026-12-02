@@ -60,6 +60,19 @@ struct LibriVoxBookDetailView: View {
         .background(Color.cream.ignoresSafeArea())
         .navigationTitle(book.title)
         .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            ToolbarItem(placement: .topBarTrailing) {
+                let isSaved = LibriVoxWishlist.shared.contains(book.id)
+                Button {
+                    LibriVoxWishlist.shared.toggle(book.id)
+                } label: {
+                    Image(systemName: isSaved ? "bookmark.fill" : "bookmark")
+                        .foregroundStyle(isSaved ? Color.amber : .primary)
+                }
+                .accessibilityLabel(isSaved ? "Remove from Saved for Later" : "Save for Later")
+                .accessibilityIdentifier("librivox.detail.wishlist")
+            }
+        }
         .onAppear {
             var transaction = Transaction()
             transaction.disablesAnimations = true
