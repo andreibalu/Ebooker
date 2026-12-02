@@ -16,6 +16,9 @@ export const ABS_PASSWORD = 'e2e-password';
 export const ABS_API_KEY = 'e2e-api-key';
 const ACCESS_TOKEN = 'e2e-access-token';
 const REFRESH_TOKEN = 'e2e-refresh-token';
+/** The user id `GET /api/me` reports for the password session; the API key belongs to another user. */
+const USER_ID = 'e2e-user-id';
+const KEY_USER_ID = 'e2e-key-user-id';
 
 interface FakeItem {
   id: string;
@@ -30,9 +33,11 @@ interface FakeItem {
   trackSeconds?: number;
   sequence?: string;
   finished?: boolean;
+  series?: { id: string; name: string };
 }
 
 export const TRACK_SECONDS = 30;
+export const SERIES = { id: 'series-fixture', name: 'Fixture Saga' };
 
 export const absItems: FakeItem[] = [
   { id: 'abs-hobbit', libraryId: 'lib-main', title: 'The Fixture Hobbit', author: 'E2E Tolkien', narrator: 'E2E Narrator', addedAt: 1_700_000_000_000, tracks: 2 },
@@ -47,7 +52,7 @@ absItems.push(...[
   { id: 'abs-series-half', title: 'Volume Interlude', sequence: '1.5' },
   { id: 'abs-series-one', title: 'Volume One', sequence: '1' },
 ].map((entry) => ({ libraryId: 'lib-main', author: 'E2E Tolkien', narrator: 'E2E Narrator',
-  addedAt: 1_700_000_300_000, tracks: 1, ...entry })));
+  addedAt: 1_700_000_300_000, tracks: 1, series: SERIES, ...entry })));
 
 const authorID = (item: FakeItem) => `author-${item.author.replaceAll(' ', '-')}`;
 
@@ -58,6 +63,18 @@ const libraries = [
 ];
 
 export interface ProgressPatch { itemID: string; currentTime: number; duration: number; isFinished: boolean }
+
+export interface Bookmark { libraryItemId: string; title: string; time: number; createdAt: number }
+
+/** One request to a bookmark route, with the status the server answered. */
+export interface BookmarkCall {
+  method: 'POST' | 'PATCH' | 'DELETE';
+  itemID: string;
+  /** The time sent: in the body for POST and PATCH, in the path for DELETE. */
+  time: unknown;
+  title?: unknown;
+  status: number;
+}
 
 export interface FakeAudiobookshelf {
   /** What a person types into the Server field. */
@@ -70,6 +87,16 @@ export interface FakeAudiobookshelf {
   setProgress(itemID: string, currentTime: number, lastUpdate?: number, isFinished?: boolean): void;
   getProgress(itemID: string): number | undefined;
   setProgressFailure(mode: 500 | 'unreachable' | null): void;
+  /** Changes this server's copy of an item (title, author, length, date added) before it is asked for. */
+  updateItem(itemID: string, patch: Partial<Omit<FakeItem, 'id'>>): void;
+  /** Every request to a bookmark route, in arrival order. */
+  bookmarkCalls: BookmarkCall[];
+  /** The password user's bookmarks of `itemID`, earliest first. */
+  bookmarks(itemID: string): Bookmark[];
+  /** Adds a bookmark as another Audiobookshelf client would; an existing time gets the new title. */
+  seedBookmark(itemID: string, time: number, title: string): void;
+  /** Deletes a bookmark on the server, as another client would. */
+  removeBookmark(itemID: string, time: number): void;
   audioDelayMS: number;
   /** Fails library item listings with a 500 while every other route keeps answering. */
   itemsFailure: boolean;
@@ -117,7 +144,12 @@ function itemJSON(item: FakeItem, expanded: boolean) {
         title: item.title,
         authors: [{ id: authorID(item), name: item.author }],
         narrators: item.narrator ? [item.narrator] : [],
-        ...(expanded ? { authorName: item.author, narratorName: item.narrator } : {}),
+        // List responses carry only the display string; expanded items also carry the ids.
+        seriesName: item.series ? `${item.series.name}${item.sequence ? ` #${item.sequence}` : ''}` : '',
+        ...(expanded ? {
+          authorName: item.author, narratorName: item.narrator,
+          series: item.series ? [{ ...item.series, sequence: item.sequence ?? null }] : [],
+        } : {}),
         description: `<p>${item.title} is served by the e2e fake Audiobookshelf server.</p>`,
       },
       duration: item.tracks * (item.trackSeconds ?? TRACK_SECONDS),
@@ -165,12 +197,27 @@ function sendAudio(req: IncomingMessage, res: ServerResponse, bytes: Buffer) {
 }
 
 export async function startFakeAudiobookshelf(port = 47378, longBook = false): Promise<FakeAudiobookshelf> {
-  if (longBook) absItems[0].trackSeconds = 360;
-  else delete absItems[0].trackSeconds;
+  // Each server owns a copy, so a test that changes an item cannot leak into the next one.
+  const items: FakeItem[] = absItems.map((item) => ({ ...item }));
+  if (longBook) items[0].trackSeconds = 360;
+  const bookmarkCalls: BookmarkCall[] = [];
+  const userBookmarks = new Map<string, Bookmark[]>([[USER_ID, []], [KEY_USER_ID, []]]);
+  const findBookmark = (userID: string, itemID: string, time: number) =>
+    // Exact match, as the real server compares stored times with ==.
+    userBookmarks.get(userID)!.find((entry) => entry.libraryItemId === itemID && entry.time === time);
+  const upsertBookmark = (userID: string, itemID: string, time: number, title: string) => {
+    const existing = findBookmark(userID, itemID, time);
+    if (existing) { existing.title = title; return existing; }
+    const bookmark = { libraryItemId: itemID, title, time, createdAt: Date.now() };
+    userBookmarks.get(userID)!.push(bookmark);
+    return bookmark;
+  };
+  const deleteStored = (userID: string, bookmark: Bookmark) =>
+    userBookmarks.set(userID, userBookmarks.get(userID)!.filter((entry) => entry !== bookmark));
   const requests: string[] = [];
   const progressPatches: ProgressPatch[] = [];
   const audioTokenLog: { itemID: string; token: string | null }[] = [];
-  const progress = new Map(absItems.filter((item) => item.progress).map((item) => [item.id, item.progress!]));
+  const progress = new Map(items.filter((item) => item.progress).map((item) => [item.id, item.progress!]));
   const updates = new Map<string, { lastUpdate: number; isFinished: boolean }>();
   let progressFailure: 500 | 'unreachable' | null = null;
   const serverProgress = (item: FakeItem) => ({ ...progressJSON(item, progress.get(item.id)!),
@@ -205,7 +252,7 @@ export async function startFakeAudiobookshelf(port = 47378, longBook = false): P
         res.writeHead(401, { 'content-type': 'text/plain' });
         return res.end('Unauthorized');
       }
-      const item = absItems.find((entry) => entry.id === audioMatch[1]);
+      const item = items.find((entry) => entry.id === audioMatch[1]);
       const body = item?.trackSeconds ? silenceWAV(item.trackSeconds) : audio;
       if (controls.audioDelayMS > 0) {
         res.writeHead(200, { 'content-type': 'audio/wav', 'content-length': body.length });
@@ -238,16 +285,56 @@ export async function startFakeAudiobookshelf(port = 47378, longBook = false): P
     }
     if (path === '/api/libraries') return json(res, 200, { libraries });
 
+    const userID = req.headers.authorization === `Bearer ${ABS_API_KEY}` ? KEY_USER_ID : USER_ID;
+    if (path === '/api/me' && req.method === 'GET') {
+      // The real response carries the user's token, which is why the app must never cache it.
+      return json(res, 200, {
+        id: userID, username: userID === USER_ID ? ABS_USERNAME : 'e2e-key-owner', token: ACCESS_TOKEN,
+        mediaProgress: items.filter((item) => progress.has(item.id)).map((item) => serverProgress(item)),
+        bookmarks: userBookmarks.get(userID),
+      });
+    }
+
+    const bookmarkMatch = /^\/api\/me\/item\/([^/]+)\/bookmark(?:\/([^/]+))?$/.exec(path);
+    if (bookmarkMatch) {
+      const [, itemID, pathTime] = bookmarkMatch;
+      const method = req.method as BookmarkCall['method'];
+      const known = items.some((item) => item.id === itemID);
+      const answer = (status: number, time: unknown, title: unknown, body: unknown = {}) => {
+        bookmarkCalls.push({ method, itemID, time, ...(title === undefined ? {} : { title }), status });
+        return json(res, status, body);
+      };
+      if (method === 'DELETE' && pathTime !== undefined) {
+        const time = Number(pathTime);
+        if (!known) return answer(404, time, undefined);
+        if (!Number.isFinite(time)) return answer(400, pathTime, undefined);
+        const bookmark = findBookmark(userID, itemID, time);
+        if (!bookmark) return answer(404, time, undefined);
+        deleteStored(userID, bookmark);
+        return answer(200, time, undefined);
+      }
+      if ((method === 'POST' || method === 'PATCH') && pathTime === undefined) {
+        const { time, title } = JSON.parse((await readBody(req)) || '{}');
+        if (!known) return answer(404, time, title);
+        if (typeof time !== 'number' || !Number.isFinite(time) || typeof title !== 'string' || !title) {
+          return answer(400, time, title);
+        }
+        if (method === 'PATCH' && !findBookmark(userID, itemID, time)) return answer(404, time, title);
+        return answer(200, time, title, upsertBookmark(userID, itemID, time, title));
+      }
+      return json(res, 404, {});
+    }
+
     const groupMatch = /^\/api\/libraries\/([^/]+)\/(series|collections)$/.exec(path);
     if (groupMatch) {
       const page = Number(url.searchParams.get('page') ?? 0);
       const limit = Number(url.searchParams.get('limit') ?? 50);
       const groups = groupMatch[1] === 'lib-main' ? groupMatch[2] === 'series'
-        ? [{ id: 'series-fixture', name: 'Fixture Saga', books: absItems.filter((item) => item.id.startsWith('abs-series-'))
+        ? [{ id: 'series-fixture', name: 'Fixture Saga', books: items.filter((item) => item.id.startsWith('abs-series-'))
           .map((item) => ({ ...itemJSON(item, true), sequence: item.sequence ?? null })) },
           ...Array.from({ length: 50 }, (_, index) => ({ id: `series-empty-${index}`, name: `Unused Saga ${index}`, books: [] }))]
         : [{ id: 'collection-fixture', name: 'Fixture Favorites', books: ['abs-dune', 'abs-hobbit']
-          .map((id) => itemJSON(absItems.find((item) => item.id === id)!, true)) }] : [];
+          .map((id) => itemJSON(items.find((item) => item.id === id)!, true)) }] : [];
       return json(res, 200, { results: groups.slice(page * limit, (page + 1) * limit), total: groups.length, limit, page });
     }
 
@@ -256,7 +343,7 @@ export async function startFakeAudiobookshelf(port = 47378, longBook = false): P
       if (controls.itemsFailure) return json(res, 500, {});
       const page = Number(url.searchParams.get('page') ?? 0);
       const limit = Number(url.searchParams.get('limit') ?? 50);
-      let all = absItems.filter((item) => item.libraryId === itemsMatch[1]);
+      let all = items.filter((item) => item.libraryId === itemsMatch[1]);
       const filter = url.searchParams.get('filter');
       if (filter) {
         const split = filter.indexOf('.');
@@ -272,14 +359,14 @@ export async function startFakeAudiobookshelf(port = 47378, longBook = false): P
 
     if (path === '/api/me/progress' && req.method === 'GET') {
       if (controls.progressListDelayMS > 0) await new Promise((resolve) => setTimeout(resolve, controls.progressListDelayMS));
-      const mediaProgress = absItems.filter((item) => progress.has(item.id))
+      const mediaProgress = items.filter((item) => progress.has(item.id))
         .map((item) => serverProgress(item));
       return json(res, 200, { mediaProgress });
     }
 
     const progressMatch = /^\/api\/me\/progress\/([^/]+)$/.exec(path);
     if (progressMatch) {
-      const item = absItems.find((entry) => entry.id === progressMatch[1]);
+      const item = items.find((entry) => entry.id === progressMatch[1]);
       if (!item) return json(res, 404, {});
       if (req.method === 'PATCH') {
         if (progressFailure === 'unreachable') { req.socket.destroy(); return; }
@@ -296,7 +383,7 @@ export async function startFakeAudiobookshelf(port = 47378, longBook = false): P
 
     const playMatch = /^\/api\/items\/([^/]+)\/play$/.exec(path);
     if (playMatch && req.method === 'POST') {
-      const item = absItems.find((entry) => entry.id === playMatch[1]);
+      const item = items.find((entry) => entry.id === playMatch[1]);
       if (!item) return json(res, 404, {});
       return json(res, 200, {
         id: `session-${item.id}`, libraryItemId: item.id,
@@ -307,7 +394,7 @@ export async function startFakeAudiobookshelf(port = 47378, longBook = false): P
 
     const itemMatch = /^\/api\/items\/([^/]+)$/.exec(path);
     if (itemMatch) {
-      const item = absItems.find((entry) => entry.id === itemMatch[1]);
+      const item = items.find((entry) => entry.id === itemMatch[1]);
       if (!item) return json(res, 404, {});
       return json(res, 200, itemJSON(item, true));
     }
@@ -344,6 +431,16 @@ export async function startFakeAudiobookshelf(port = 47378, longBook = false): P
     },
     getProgress: (itemID) => progress.get(itemID),
     setProgressFailure: (mode) => { progressFailure = mode; },
+    updateItem: (itemID, patch) => { Object.assign(items.find((item) => item.id === itemID)!, patch); },
+    bookmarkCalls,
+    bookmarks: (itemID) => userBookmarks.get(USER_ID)!.filter((entry) => entry.libraryItemId === itemID)
+      .map((entry) => ({ ...entry })).sort((a, b) => a.time - b.time),
+    seedBookmark: (itemID, time, title) => { upsertBookmark(USER_ID, itemID, time, title); },
+    removeBookmark: (itemID, time) => {
+      const bookmark = findBookmark(USER_ID, itemID, time);
+      if (!bookmark) throw new Error(`No server bookmark at ${time} on ${itemID}`);
+      deleteStored(USER_ID, bookmark);
+    },
     audioTokens: (itemID) => audioTokenLog.filter((entry) => entry.itemID === itemID).map((entry) => entry.token),
     close: () => new Promise<void>((resolve) => {
       server.closeAllConnections();
