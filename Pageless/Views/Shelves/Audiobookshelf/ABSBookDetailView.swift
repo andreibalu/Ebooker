@@ -57,7 +57,12 @@ struct ABSBookDetailView: View {
         }
         .background(Color.cream.ignoresSafeArea())
         .navigationBarTitleDisplayMode(.inline)
-        .task { await viewModel.load(account: account, modelContext: modelContext) }
+        .task {
+            await viewModel.load(account: account, modelContext: modelContext)
+            if viewModel.libraryBook != nil {
+                await ABSBookmarkSync.shared.reconcile(itemID: viewModel.summary.id)
+            }
+        }
         .onAppear { viewModel.refreshLibraryBook(modelContext: modelContext) }
         .accessibilityIdentifier("abs.detail")
     }
@@ -107,10 +112,33 @@ struct ABSBookDetailView: View {
                 .foregroundStyle(.secondary)
                 .accessibilityIdentifier("abs.detail.narrator")
             }
+            let seriesEntries = metadata.series?.entries ?? []
+            ForEach(Array(seriesEntries.enumerated()), id: \.offset) { _, entry in
+                let label = seriesLabel(for: entry)
+                if let seriesID = entry.id, !seriesID.isEmpty, !viewModel.isOffline {
+                    NavigationLink(value: ABSGroupRoute(libraryID: viewModel.summary.libraryId, kind: "series", title: entry.name, groupID: seriesID)) {
+                        Text(label).font(.footnote).underline()
+                    }
+                    .foregroundStyle(.secondary)
+                    .accessibilityIdentifier("abs.detail.series")
+                } else {
+                    Text(label)
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                        .accessibilityIdentifier("abs.detail.series")
+                }
+            }
             statusLine
                 .padding(.top, 6)
         }
         .frame(maxWidth: .infinity)
+    }
+
+    private func seriesLabel(for entry: ABSSeriesEntry) -> String {
+        if let seq = entry.sequence?.trimmingCharacters(in: .whitespacesAndNewlines), !seq.isEmpty {
+            return "Book \(seq) · \(entry.name)"
+        }
+        return entry.name
     }
 
     /// Duration stays lowercase ("11 hr 32 min") so it never reads as "11H" or "40S"; the word
@@ -198,9 +226,20 @@ struct ABSBookDetailView: View {
             .disabled(viewModel.actionState == .working || (viewModel.isOffline && viewModel.libraryBook?.isDownloaded != true))
             .accessibilityIdentifier("abs.detail.play")
 
-            if viewModel.libraryBook == nil {
+            if let book = viewModel.libraryBook {
+                NavigationLink(value: LibraryBookRoute(book: book)) {
+                    Label("View in Library", systemImage: "books.vertical")
+                }
+                .buttonStyle(ABSSecondaryButtonStyle())
+                .accessibilityIdentifier("abs.detail.viewInLibrary")
+            } else {
                 Button {
-                    Task { _ = await viewModel.addToLibrary(account: account, modelContext: modelContext) }
+                    Task {
+                        if let book = await viewModel.addToLibrary(account: account, modelContext: modelContext),
+                           let itemID = book.absItemID {
+                            await ABSBookmarkSync.shared.reconcile(itemID: itemID)
+                        }
+                    }
                 } label: {
                     Text("Add to Library")
                 }
@@ -225,6 +264,9 @@ struct ABSBookDetailView: View {
                     Task {
                         if let book = await viewModel.addToLibrary(account: account, modelContext: modelContext) {
                             await ABSDownloadManager.shared.start(book, client: account.client)
+                            if let itemID = book.absItemID {
+                                await ABSBookmarkSync.shared.reconcile(itemID: itemID)
+                            }
                         }
                     }
                 }
@@ -242,7 +284,11 @@ struct ABSBookDetailView: View {
     }
 
     private func play() async {
+        let wasInLibrary = viewModel.libraryBook != nil
         guard let book = await viewModel.addToLibrary(account: account, modelContext: modelContext) else { return }
+        if !wasInLibrary, let itemID = book.absItemID {
+            Task { await ABSBookmarkSync.shared.reconcile(itemID: itemID) }
+        }
         onOpenPlayer()
         await player.startPlayback(for: book)
     }

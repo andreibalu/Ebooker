@@ -17,6 +17,7 @@ struct ABSServerSettingsView: View {
     @State private var isDisconnectConfirming = false
     @State private var isRemoveDownloadsConfirming = false
     @State private var downloadManager = ABSDownloadManager.shared
+    @State private var bookmarkSync = ABSBookmarkSync.shared
     @State private var downloadedBytes: Int64 = 0
     @EnvironmentObject private var player: AudioPlayerManager
 
@@ -137,6 +138,33 @@ struct ABSServerSettingsView: View {
                     detailRow("Signed in as", summary.username ?? "—")
                     SettingsHairline()
                     detailRow("Method", summary.usesAPIKey ? "API key" : "Username & password")
+                }
+            }
+
+            SettingsCard(cornerRadius: SettingsDesign.innerCardCornerRadius) {
+                VStack(spacing: 0) {
+                    SettingsToggleRow(
+                        isOn: Binding(
+                            get: { bookmarkSync.isEnabled },
+                            set: { newValue in
+                                bookmarkSync.isEnabled = newValue
+                                if newValue {
+                                    Task { await bookmarkSync.reconcileAll() }
+                                }
+                            }
+                        )
+                    ) {
+                        SettingsRowLabel(
+                            title: "Sync Bookmarks",
+                            caption: "Two-way sync between Unpaged moments and server bookmarks"
+                        )
+                    }
+                    .padding(.horizontal, 12)
+                    .accessibilityIdentifier("abs.settings.syncBookmarks")
+
+                    SettingsCardFooter(
+                        text: "Moment titles on Audiobookshelf books are copied to your server and bookmarks there appear as moments. Anyone who administers the server can read them. Notes and transcripts are never sent."
+                    )
                 }
             }
 
