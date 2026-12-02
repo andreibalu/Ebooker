@@ -11,7 +11,8 @@ There are two catalogs:
 
 - Type comes from the 4-size `FBType` scale in `BrowseLibriVoxView.swift` (eyebrow, body, title, headline), which the Audiobookshelf screens share. Book titles and authors are serif (`design: .serif`); metadata uses uppercase `FBEyebrow` labels; the chart rows are numbered.
 - Section headers ("Collections", "Popular Classics", …) keep the app's standard voice: `.subheadline.weight(.semibold)`, `.primary`, a hairline rule. They stay that size and style rather than becoming eyebrows.
-- Filter labels (language, genre, length) are always `.primary`; the selected one gets a 2pt amber underline instead of a color change.
+- Filter labels (language, genre, length) are always `.primary`; the selected one gets a 2pt amber underline instead of a color change. A leading **Clear** pill (`librivox.filters.clear`) sits pinned outside the horizontal filter `ScrollView` whenever language, genre, or length is set, resetting only those three filters and rerunning the query.
+- **Library-status badges.** `BrowseLibriVoxView` and `LibriVoxCollectionView` each keep one `@Query` of `Audiobook`s filtered in memory to `isInActiveLibrary` rows with a non-empty `catalogId`, folding duplicate rows to the highest status (`finished` > `downloaded` > `inLibrary`). `LibriVoxStatusBadge` (`librivox.row.status`) renders the trailing glyph on browse/search rows, chart rows (beside the `NavigationLink` so the badge stays queryable in accessibility trees), collection rows, and Saved for Later cards, with accessibility labels `"Finished"`, `"Downloaded"`, and `"In Library"`.
 - The daily hero (`todaysPick`, from `loadTodaysPick`) picks from `curatedClassicIDs` by day of year, from the local cache only. `chartBooks` excludes it so hero and chart never repeat a book.
 - **Covers are never fetched.** LibriVox cover URLs are unreliable, so both library services set `coverArtData = nil` and `GeneratedCoverView` draws the title in serif on a palette chosen from the title.
 
@@ -28,6 +29,7 @@ There are two catalogs:
 
 - Text and genre queries hit the live feed and merge matching cached rows.
 - The feed has no language or duration parameter, so those filters narrow results locally, with a partial-results notice while the cache is incomplete.
+- **Sort.** `LibriVoxSort` (`relevance`, `title`, `shortest`, `longest`) in `LibriVoxCatalogSync.swift` persists non-relevance choices in `@AppStorage("librivoxSort")`. `.relevance` is never stored, is offered only while a text query is active, and is the default for each new text query (in-session overrides reset when the text query clears). `LibriVoxCatalogStore.search` sorts the full matched set **before** `prefix(limit)`, and `BrowseLibriVoxViewModel.performSearch` sorts merged live + cached results as one set with the same comparator. Books with `totalTimeSecs <= 0` sort last in both `shortest` and `longest`. Changing the sort reruns the query immediately; the Sort menu (`librivox.sort`) appears in `resultsHeader` only when results are non-empty, and the partial-results notice stays.
 - Saved-page updates refresh cached results and filter menus on a throttle, and sync completion reruns the active query locally.
 - Genre data needs `extended=1`. Query values must escape `&`, `=` and `+`.
 
@@ -59,6 +61,14 @@ Free books dedupe on `catalogId` through `FreeBookIdentityService` (see `icloud-
 ## Samples
 
 `SamplePlayer` plays a short preview from a little way into the first track. `LibriVoxSampleButton` (in `LibriVoxBookRow.swift`) is the inline control for rows; the alternatives section has its own. `LibriVoxBookDetailView.fetchSampleURL` resolves the track URL itself (browse view model, then `book.cachedTracks`, then the audiotracks feed), because pushes from the alternatives section arrive with no browse view model.
+
+## Saved for Later
+
+`LibriVoxWishlist.shared` (`@MainActor @Observable`, in `Services/LibriVoxWishlist.swift`) keeps a local-only, per-device list of LibriVox catalog IDs in `UserDefaults` (`librivox.wishlistIDs`), newest first, deduplicated, and capped at `LibriVoxWishlist.maxCount`. It uses no SwiftData and no CloudKit, so it is never synced or restored by iCloud.
+
+- A bookmark toolbar button (`librivox.detail.wishlist`) on `LibriVoxBookDetailView` toggles the save; adding a book to Library leaves it saved.
+- `BrowseLibriVoxView` shows a **Saved for Later** rail (`librivox.savedForLater`, cards `librivox.savedForLater.card`, Dynamic Type capped like the other rails) above Collections, hidden when empty.
+- `BrowseLibriVoxViewModel.loadWishlistBooks` resolves saved IDs from the local cache first, fetches missing IDs at most once per session and seeds them via `LibriVoxCatalogSync.seed`. IDs that still cannot be resolved render an `"Unavailable"` card with an inline Remove button instead of being dropped silently.
 
 ## Collections
 

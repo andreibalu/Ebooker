@@ -1,6 +1,6 @@
 # Unpaged — Support
 
-_Last updated: November 30, 2026_
+_Last updated: December 2, 2026_
 
 Unpaged is a free, private audiobook player for iPhone and CarPlay, built for iOS 18 and later, and for Android 8.0 and later. Android users: see [Unpaged for Android](#unpaged-for-android) first. This page is the support hub — start here if something isn't working or if you have a question.
 
@@ -28,7 +28,9 @@ If the selected files exactly match an audiobook already active in your library,
 
 The **Shelves** tab streams or downloads public-domain audiobooks from [LibriVox](https://librivox.org). Over 20,000 titles are cached locally for fast browsing. You can stream a book without downloading it, or download for offline listening.
 
-The catalog is saved gradually in the background. Search and filters stay available while it is being prepared: title and genre searches can use LibriVox directly, while language and length filters also work on the books already saved. A notice identifies partial results until the full catalog is ready. Leaving the app pauses catalog preparation after the current page; returning resumes from the saved page.
+The catalog is saved gradually in the background. Search and filters stay available while it is being prepared: title and genre searches can use LibriVox directly, while language and length filters also work on the books already saved. You can sort results by **Relevance** (while searching), **Title**, **Shortest**, or **Longest**, tap **Clear** to reset active filters, and spot books already in your library, downloaded, or finished by their status icons. A notice identifies partial results until the full catalog is ready. Leaving the app pauses catalog preparation after the current page; returning resumes from the saved page.
+
+Tap the bookmark button on any LibriVox book's details to add it to **Saved for Later**, a rail at the top of the Shelves tab. Your Saved for Later list stays on this iPhone and is not synced or restored by iCloud.
 
 Download progress stays visible in both **Shelves** and **Library**, even if you navigate away from the book. Downloads continue while Unpaged is suspended in the background and reconnect to their saved progress if iOS relaunches the app. You can cancel an active download or retry/dismiss a failed one from either tab.
 
@@ -43,9 +45,10 @@ Unpaged keeps the latest unsent listening position on this iPhone and retries wh
 Yes. If you run [Audiobookshelf](https://www.audiobookshelf.org) (or someone shares a server with you), open the **Shelves** tab, tap **Shelves** again to open the source menu, and choose **Audiobookshelf** — or go to **Settings → Audiobookshelf Server**. Enter your server address (for example `https://abs.example.com`) and either sign in with your username and password or paste an API key.
 
 - **API keys** are created in Audiobookshelf under **Settings → API Keys**. A new key may need to be switched on there before Unpaged can use it.
-- **Browsing:** Shelves shows your book libraries with **Continue Listening**, **Recently Added**, and the full library with search. If your server has several book libraries, tap the library name to switch. Podcast libraries aren't shown.
-- **Browsing:** open Series for books in reading order, including fractional book numbers, or Collections for the order saved on your server. Tap an author or narrator in a book's details to see their books in the current library. The progress filter shows All, Not started, In progress, or Finished and works together with search. Browsed series, collections, and person pages remain available from saved data when your server is unreachable.
+- **Browsing:** Shelves shows your book libraries with **Continue Listening**, **Recently Added**, and the full library with search and sorting (**Title**, **Recently Added**, **Author**, or **Duration**). If your server has several book libraries, tap the library name to switch. Podcast libraries aren't shown.
+- **Browsing:** open Series for books in reading order, including fractional book numbers, or Collections for the order saved on your server. On a book's details, tap an author, narrator, or series name to see those books in the current library, or tap **View in Library** if you've already added it. The progress filter shows All, Not started, In progress, or Finished and works together with search. Browsed series, collections, and person pages remain available from saved data when your server is unreachable.
 - **Listening:** tap **Play** on a book to add it to your Library as a streaming book and start listening. Choose **Download** in Shelves or Library details to save the audio on this iPhone for offline listening. Downloads show progress and support cancel and retry, including after relaunch. Streaming needs a reachable server. Your position is sent back to the server when you pause, leave the app, or finish, so other Audiobookshelf apps pick up where you left off.
+- **Bookmark sync (optional):** turn on **Sync Bookmarks** in **Settings → Audiobookshelf Server** (off by default) to sync moment titles on Audiobookshelf books two-way with your server's bookmarks. Notes and transcripts are never sent. Removing an Audiobookshelf book from your Library never deletes bookmarks on your server.
 - **Addresses:** both `https://` and plain `http://` addresses work, including servers on your local network (for example `http://192.168.1.20:13378` or `http://nas.local:13378`) and over a VPN such as Tailscale (for example `http://nas.your-tailnet.ts.net:13378` or `http://100.101.102.103:13378`). iOS will ask to allow **Local Network** access the first time you reach a server on your home network. If you enter a plain `http://` address for a server on the public internet, Unpaged warns you before signing in, because your password and listening activity would travel unencrypted; HTTPS (for example via a reverse proxy or Tailscale HTTPS certificates) is recommended for remote access. If a VPN address stops working, check that the VPN is switched on.
 - **Privacy:** your login stays on this iPhone, in the Keychain. **Settings → Audiobookshelf Server → Disconnect** removes it. Books you added stay in your Library. Disconnect asks whether to keep or remove downloads; kept downloads still play offline. Streaming needs you to reconnect.
 
