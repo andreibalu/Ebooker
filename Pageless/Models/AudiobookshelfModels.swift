@@ -196,6 +196,43 @@ nonisolated struct ABSMediaProgress: Decodable, Equatable, Sendable {
     }
 }
 
+/// One bookmark of the signed-in user, as `GET /api/me` lists it.
+nonisolated struct ABSBookmark: Decodable, Equatable, Sendable {
+    let libraryItemId: String
+    let title: String
+    /// Seconds into the whole book. The server matches it exactly on PATCH and DELETE.
+    let time: Double
+    /// Milliseconds since 1970.
+    var createdAt: Double? = nil
+
+    var createdDate: Date? { createdAt.map { Date(timeIntervalSince1970: $0 / 1000) } }
+
+    init(libraryItemId: String, title: String, time: Double, createdAt: Double? = nil) {
+        self.libraryItemId = libraryItemId
+        self.title = title
+        self.time = time
+        self.createdAt = createdAt
+    }
+
+    private enum Keys: String, CodingKey { case libraryItemId, title, time, createdAt }
+
+    /// The item and the time are required: a bookmark silently dropped from the list would read as
+    /// deleted on the server, so a bad one fails the whole response instead.
+    init(from decoder: Decoder) throws {
+        let keyed = try decoder.container(keyedBy: Keys.self)
+        libraryItemId = try keyed.decode(String.self, forKey: .libraryItemId)
+        time = try keyed.decode(Double.self, forKey: .time)
+        title = (try? keyed.decode(String.self, forKey: .title)) ?? ""
+        createdAt = try? keyed.decode(Double.self, forKey: .createdAt)
+    }
+}
+
+/// The parts of `GET /api/me` bookmark sync reads.
+nonisolated struct ABSUserBookmarks: Decodable, Sendable {
+    let id: String
+    let bookmarks: [ABSBookmark]
+}
+
 nonisolated struct ABSProgressUpdate: Encodable, Sendable {
     let duration: Double
     let progress: Double

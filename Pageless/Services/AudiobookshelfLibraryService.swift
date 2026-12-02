@@ -237,12 +237,12 @@ enum AudiobookshelfLibraryService {
 
     // MARK: - Position mapping
 
-    static func globalTime(trackIndex: Int, timeInTrack: Double, trackDurations: [Double]) -> Double {
+    nonisolated static func globalTime(trackIndex: Int, timeInTrack: Double, trackDurations: [Double]) -> Double {
         let before = trackDurations.prefix(max(0, min(trackIndex, trackDurations.count))).reduce(0, +)
         return max(0, before + max(timeInTrack, 0))
     }
 
-    static func position(forGlobalTime time: Double, trackDurations: [Double]) -> (trackIndex: Int, timeInTrack: Double) {
+    nonisolated static func position(forGlobalTime time: Double, trackDurations: [Double]) -> (trackIndex: Int, timeInTrack: Double) {
         guard !trackDurations.isEmpty else { return (0, 0) }
         var remaining = max(time, 0)
         for (index, duration) in trackDurations.enumerated() {
