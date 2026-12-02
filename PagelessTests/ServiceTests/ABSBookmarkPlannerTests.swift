@@ -226,6 +226,38 @@ struct ABSBookmarkPlannerTests {
             == [.detach(momentID: Self.id(2)), .detach(momentID: Self.id(3))])
     }
 
+    /// Two devices saved a moment in the same second before iCloud delivered either link, so the
+    /// later POST overwrote the earlier title. Catches the kept moment taking the losing one's name,
+    /// including on the retry after a PATCH that never arrived.
+    @Test func aLosingCopysTitleOnTheServerIsOverwrittenByTheKeepers() {
+        var keeper = Self.linked(1, at: 10, label: "A")
+        let loser = Self.linked(2, at: 10, label: "B")
+        for order in [[keeper, loser], [loser, keeper]] {
+            #expect(Self.plan(order, [Self.bookmark(10, "B")]) == [
+                .detach(momentID: Self.id(2)),
+                .link(momentID: Self.id(1), time: 10, title: "B"),
+                .updateTitle(momentID: Self.id(1), time: 10, title: "A"),
+            ])
+        }
+        keeper.bookmarkTitle = "B"
+        #expect(Self.plan([keeper], [Self.bookmark(10, "B")])
+            == [.updateTitle(momentID: Self.id(1), time: 10, title: "A")])
+    }
+
+    /// Catches a rename made on the server being undone because a duplicate also carries it: a
+    /// title that is no copy's, or only an import's, did not come from a moment saved here.
+    @Test func aServerRenameBesideADuplicateIsStillAdopted() {
+        let keeper = Self.linked(1, at: 10, label: "A")
+        let saved = Self.linked(2, at: 10, label: "B")
+        #expect(Self.plan([keeper, saved], [Self.bookmark(10, "Server")]) == [
+            .detach(momentID: Self.id(2)), .adoptTitle(momentID: Self.id(1), title: "Server"),
+        ])
+        let imported = Self.linked(2, at: 10, label: "Server", imported: true)
+        #expect(Self.plan([keeper, imported], [Self.bookmark(10, "Server")]) == [
+            .delete(momentID: Self.id(2)), .adoptTitle(momentID: Self.id(1), title: "Server"),
+        ])
+    }
+
     /// Catches the user's original losing the link to another device's imported copy of it, which
     /// would leave both on screen: imported ids sort after the random ids of saved moments.
     @Test func anImportedCopyLosesToTheMomentItWasCopiedFrom() {

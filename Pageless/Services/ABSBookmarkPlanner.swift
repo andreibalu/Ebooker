@@ -128,7 +128,17 @@ nonisolated enum ABSBookmarkPlanner {
                     actions.append(.updateTitle(momentID: keeper.id, time: time, title: keeper.title))
                 }
             } else if remote != synced {
-                actions.append(.adoptTitle(momentID: keeper.id, title: bookmark.title))
+                // A losing copy saved here may have POSTed over the keeper's bookmark. That is not a
+                // rename on the server; an import's title came from there, so it proves nothing.
+                if copies.dropFirst().contains(where: { !$0.isImported && title(for: $0.bookmarkTitle ?? "") == remote }) {
+                    // Linking first records what the server holds, so a PATCH that fails is retried.
+                    actions.append(.link(momentID: keeper.id, time: time, title: bookmark.title))
+                    if !keeper.isDetached {
+                        actions.append(.updateTitle(momentID: keeper.id, time: time, title: keeper.title))
+                    }
+                } else {
+                    actions.append(.adoptTitle(momentID: keeper.id, title: bookmark.title))
+                }
             }
         }
 
