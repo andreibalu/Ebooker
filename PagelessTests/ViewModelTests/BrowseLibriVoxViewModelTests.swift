@@ -95,7 +95,7 @@ struct BrowseLibriVoxViewModelTests {
         await viewModel.performSearch(query: "", modelContext: context)
 
         #expect(remote.browsedGenres == ["Detective Fiction"])
-        #expect(viewModel.searchResults.map(\.id) == ["remote-1", "cached-1"])
+        #expect(viewModel.searchResults.map(\.id) == ["cached-1", "remote-1"])
         #expect(viewModel.searchSource == .librivox)
         #expect(!viewModel.isShowingPartialResults)
     }
