@@ -158,7 +158,7 @@ struct ABSServerSettingsView: View {
                     .accessibilityIdentifier("abs.settings.syncBookmarks")
 
                     SettingsCardFooter(
-                        text: "Moment titles on Audiobookshelf books are copied to your server and bookmarks there appear as moments. Anyone who administers the server can read them. Notes and transcripts are never sent."
+                        text: "Moment titles on Audiobookshelf books and their positions in the book are copied to your server and bookmarks there appear as moments. Anyone who administers the server can read them. Notes and transcripts are never sent."
                     )
                 }
             }
