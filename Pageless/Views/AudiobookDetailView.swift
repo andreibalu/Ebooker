@@ -271,6 +271,7 @@ struct AudiobookDetailView: View {
                     try? await ABSAccount.shared.client.item(id: itemID)
                 }
                 isABSOffline = cacheUse.used || item == nil
+                await ABSBookmarkSync.shared.reconcile(itemID: itemID)
             }
         }
         .onAppear {
@@ -522,6 +523,7 @@ struct AudiobookDetailView: View {
                         VStack(spacing: 10) {
                             ForEach(saved) { moment in
                                 MomentRow(audiobook: audiobook, moment: moment, openPlayer: openPlayer) {
+                                    ABSBookmarkSync.shared.momentWillBeDeleted(moment)
                                     modelContext.delete(moment)
                                     try? modelContext.save()
                                 }

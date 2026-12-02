@@ -290,6 +290,7 @@ struct MomentRow: View {
                     moment.characters = editCharacters
                     moment.mood = editMood
                     try? modelContext.save()
+                    ABSBookmarkSync.shared.momentDidChange(moment)
                     isEditing = false
                 },
                 onCancel: { isEditing = false }

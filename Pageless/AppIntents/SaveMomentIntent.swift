@@ -70,6 +70,7 @@ enum SaveMomentAction {
         )
         modelContext.insert(moment)
         try? modelContext.save()
+        ABSBookmarkSync.shared.momentDidChange(moment)
 
         if UIApplication.shared.applicationState == .active {
             UINotificationFeedbackGenerator().notificationOccurred(.success)
