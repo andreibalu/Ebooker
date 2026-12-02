@@ -5,15 +5,18 @@
 //  Shelves tab content when the Audiobookshelf source is selected.
 //
 
+import SwiftData
 import SwiftUI
 
 struct ABSBrowseView: View {
     let onOpenPlayer: () -> Void
     var account: ABSAccount = .shared
 
+    @Query private var libraryBooks: [Audiobook]
     @State private var viewModel = ABSBrowseViewModel()
     @State private var isReconnectPresented = false
     @AppStorage("absSelectedLibraryID") private var storedLibraryID = ""
+    @AppStorage("absBrowseSort") private var storedSort: ABSBrowseSort = .title
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private let gridColumns = Array(repeating: GridItem(.flexible(), spacing: 16, alignment: .top), count: 3)
@@ -53,7 +56,10 @@ struct ABSBrowseView: View {
         .scrollDismissesKeyboard(.immediately)
         .background(Color.cream.ignoresSafeArea())
         .refreshable { await reload() }
-        .task { await viewModel.loadIfNeeded(account: account, preferredLibraryID: storedLibraryID) }
+        .task {
+            viewModel.sort = storedSort
+            await viewModel.loadIfNeeded(account: account, preferredLibraryID: storedLibraryID)
+        }
         .sheet(isPresented: $isReconnectPresented) {
             ABSConnectView(account: account, initialServer: account.summary?.baseURL.absoluteString ?? "") {
                 Task { await reload() }
@@ -61,6 +67,9 @@ struct ABSBrowseView: View {
         }
         .onChange(of: account.summary) { _, _ in
             Task { await reload() }
+        }
+        .onChange(of: storedSort) { _, newValue in
+            viewModel.sort = newValue
         }
         .accessibilityIdentifier("abs.browse")
     }
@@ -207,20 +216,24 @@ struct ABSBrowseView: View {
 
     @ViewBuilder
     private var shelves: some View {
+        let downloaded = downloadedItemIDs
         VStack(alignment: .leading, spacing: 30) {
             let continuing = viewModel.continueListening
             if !continuing.isEmpty {
-                rail(title: "Continue Listening", items: continuing, showsProgress: true, identifier: "abs.browse.continue")
+                rail(title: "Continue Listening", items: continuing, downloaded: downloaded, identifier: "abs.browse.continue")
             }
             let recent = viewModel.recentlyAdded
             if !recent.isEmpty {
-                rail(title: "Recently Added", items: recent, showsProgress: false, identifier: "abs.browse.recent")
+                rail(title: "Recently Added", items: recent, downloaded: downloaded, identifier: "abs.browse.recent")
             }
 
             VStack(alignment: .leading, spacing: 16) {
-                ABSSectionHeader(title: "All Books")
-                    .padding(.horizontal, 20)
-                grid(viewModel.allBooks)
+                HStack(spacing: 12) {
+                    ABSSectionHeader(title: "All Books")
+                    sortMenu
+                }
+                .padding(.horizontal, 20)
+                grid(viewModel.allBooks, downloaded: downloaded)
                     .padding(.horizontal, 20)
             }
         }
@@ -229,9 +242,14 @@ struct ABSBrowseView: View {
     @ViewBuilder
     private var searchResults: some View {
         let results = viewModel.searchResults
+        let downloaded = downloadedItemIDs
         VStack(alignment: .leading, spacing: 16) {
-            ABSEyebrow(text: results.count == 1 ? "1 result" : "\(results.count) results")
-                .padding(.horizontal, 20)
+            HStack(spacing: 12) {
+                ABSEyebrow(text: results.count == 1 ? "1 result" : "\(results.count) results")
+                Spacer(minLength: 0)
+                sortMenu
+            }
+            .padding(.horizontal, 20)
             if results.isEmpty {
                 Text(viewModel.searchQuery.isEmpty ? "No books match this progress filter." : "No titles or authors match “\(viewModel.searchQuery)”.")
                     .font(.system(.subheadline, design: .serif))
@@ -239,12 +257,51 @@ struct ABSBrowseView: View {
                     .foregroundStyle(.secondary)
                     .padding(.horizontal, 20)
             } else {
-                grid(results).padding(.horizontal, 20)
+                grid(results, downloaded: downloaded).padding(.horizontal, 20)
             }
         }
     }
 
-    private func rail(title: String, items: [ABSLibraryItem], showsProgress: Bool, identifier: String) -> some View {
+    private var sortMenu: some View {
+        Menu {
+            ForEach(ABSBrowseSort.allCases, id: \.self) { option in
+                Button {
+                    storedSort = option
+                    viewModel.sort = option
+                } label: {
+                    if storedSort == option {
+                        Label(sortTitle(option), systemImage: "checkmark")
+                    } else {
+                        Text(sortTitle(option))
+                    }
+                }
+                .accessibilityIdentifier("abs.browse.sort.\(option.rawValue)")
+            }
+        } label: {
+            Label(sortTitle(storedSort), systemImage: "arrow.up.arrow.down")
+        }
+        .font(.subheadline)
+        .foregroundStyle(.primary)
+        .lineLimit(1)
+        .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
+        .accessibilityLabel("Sort: \(sortTitle(storedSort))")
+        .accessibilityIdentifier("abs.browse.sort")
+    }
+
+    private func sortTitle(_ sort: ABSBrowseSort) -> String {
+        switch sort {
+        case .title: "Title"
+        case .recentlyAdded: "Recently Added"
+        case .author: "Author"
+        case .duration: "Duration"
+        }
+    }
+
+    private var downloadedItemIDs: Set<String> {
+        ABSProgressDisplay.downloadedItemIDs(in: libraryBooks)
+    }
+
+    private func rail(title: String, items: [ABSLibraryItem], downloaded: Set<String>, identifier: String) -> some View {
         VStack(alignment: .leading, spacing: 14) {
             ABSSectionHeader(title: title)
                 .padding(.horizontal, 20)
@@ -254,7 +311,8 @@ struct ABSBrowseView: View {
                         link(for: item) {
                             ABSBookTile(
                                 item: item,
-                                progress: showsProgress ? viewModel.progress(for: item)?.progress : nil
+                                progress: viewModel.progress(for: item),
+                                isDownloaded: downloaded.contains(item.id)
                             )
                             .frame(width: 128)
                         }
@@ -267,11 +325,15 @@ struct ABSBrowseView: View {
         .accessibilityIdentifier(identifier)
     }
 
-    private func grid(_ items: [ABSLibraryItem]) -> some View {
+    private func grid(_ items: [ABSLibraryItem], downloaded: Set<String>) -> some View {
         LazyVGrid(columns: gridColumns, alignment: .leading, spacing: 22) {
             ForEach(items) { item in
                 link(for: item) {
-                    ABSBookTile(item: item, progress: nil)
+                    ABSBookTile(
+                        item: item,
+                        progress: viewModel.progress(for: item),
+                        isDownloaded: downloaded.contains(item.id)
+                    )
                 }
             }
         }
@@ -312,7 +374,7 @@ struct ABSBrowseView: View {
             TextField(
                 "",
                 text: text,
-                prompt: Text("Search titles & authors…")
+                prompt: Text("Search titles, authors, narrators, or series…")
                     .font(.system(.subheadline, design: .serif))
                     .italic()
                     .foregroundStyle(.secondary)
@@ -346,14 +408,26 @@ struct ABSBrowseView: View {
 /// Cover + serif title + secondary author (two lines max between them).
 struct ABSBookTile: View {
     let item: ABSLibraryItem
-    let progress: Double?
+    let progress: ABSMediaProgress?
+    var isDownloaded: Bool = false
 
     var body: some View {
         let metadata = item.media.metadata
         VStack(alignment: .leading, spacing: 7) {
             ABSCoverView(itemID: item.id, title: metadata.displayTitle, hasCover: item.media.hasCover)
-            if let progress {
-                ABSProgressBar(fraction: progress)
+                .overlay(alignment: .bottomTrailing) {
+                    if isDownloaded {
+                        Image(systemName: "arrow.down.circle.fill")
+                            .font(.caption)
+                            .foregroundStyle(.white)
+                            .padding(4)
+                            .background(.black.opacity(0.65), in: Circle())
+                            .padding(6)
+                            .accessibilityHidden(true)
+                    }
+                }
+            if let fraction = ABSProgressDisplay.barFraction(for: progress) {
+                ABSProgressBar(fraction: fraction)
                     .padding(.top, 1)
             }
             VStack(alignment: .leading, spacing: 2) {
@@ -376,7 +450,12 @@ struct ABSBookTile: View {
 
     private var accessibilityText: String {
         var parts = [item.media.metadata.displayTitle, "by \(item.media.metadata.displayAuthor)"]
-        if let progress { parts.append("\(TimeFormatter.percentValue(progress)) percent listened") }
+        if let progressText = ABSProgressDisplay.accessibilityText(for: progress) {
+            parts.append(progressText)
+        }
+        if isDownloaded {
+            parts.append("Downloaded")
+        }
         return parts.joined(separator: ", ")
     }
 }

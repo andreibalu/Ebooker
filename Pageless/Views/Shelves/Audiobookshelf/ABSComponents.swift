@@ -47,6 +47,7 @@ struct ABSSectionHeader: View {
                 .fill(ABSType.hairline)
                 .frame(height: 0.5)
         }
+        .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
     }
 }
 
@@ -102,6 +103,33 @@ struct ABSProgressBar: View {
         }
         .frame(height: 3)
         .accessibilityHidden(true)
+    }
+}
+
+/// Shared progress and on-device download helpers for ABS tiles and group rows.
+enum ABSProgressDisplay {
+    static func downloadedItemIDs(in books: [Audiobook]) -> Set<String> {
+        Set(books.compactMap { book in
+            guard book.isDownloaded,
+                  let itemID = book.absItemID,
+                  AudiobookshelfLibraryService.isOnConnectedServer(book) else { return nil }
+            return itemID
+        })
+    }
+
+    static func barFraction(for progress: ABSMediaProgress?) -> Double? {
+        guard let progress else { return nil }
+        if progress.isFinished { return 1 }
+        return progress.progress > 0 ? progress.progress : nil
+    }
+
+    static func accessibilityText(for progress: ABSMediaProgress?) -> String? {
+        guard let progress else { return nil }
+        if progress.isFinished { return "Finished" }
+        if progress.progress > 0 {
+            return "\(TimeFormatter.percentValue(progress.progress)) percent listened"
+        }
+        return nil
     }
 }
 
