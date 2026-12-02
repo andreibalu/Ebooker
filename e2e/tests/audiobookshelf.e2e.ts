@@ -150,6 +150,8 @@ test('an API key connects, Settings shows the server, and Disconnect forgets it'
     await expect(screen.getByTestId('settings.audiobookshelf.status')).toContainText('127.0.0.1');
     await tapVisibleCenter(screen.getByRole('button', /^Audiobookshelf Server/));
     await expect(screen.getByTestId('abs.settings.host')).toContainText('127.0.0.1:47378');
+    // The half-height sheet ends at the Sync Bookmarks section; Disconnect is below it.
+    await screen.scrollUntilVisible(screen.getByTestId('abs.settings.disconnect'));
     await tapVisibleCenter(screen.getByTestId('abs.settings.disconnect'));
     await tapVisibleCenter(screen.getByTestId('abs.settings.disconnect.confirm').last());
     await expect(screen.getByTestId('abs.settings.connect')).toBeVisible();
@@ -455,8 +457,10 @@ test('ABS downloads show progress, play after an offline relaunch, and return to
     await expect(screen.getByTestId('abs.browse.offline')).toBeVisible({ timeout: 45_000 });
     await app.screenshot('abs-offline-cached-shelves');
     await expect(screen.getByText('Continue Listening', { exact: true })).toBeVisible();
-    await screen.scrollUntilVisible(screen.getByRole('button', 'The Fixture Hobbit, by E2E Tolkien').first());
-    await tapVisibleCenter(screen.getByRole('button', 'The Fixture Hobbit, by E2E Tolkien').first());
+    // The tile's name now ends in the download badge.
+    const tile = screen.getByRole('button', /^The Fixture Hobbit, by E2E Tolkien, Downloaded/).first();
+    await screen.scrollUntilVisible(tile);
+    await tapVisibleCenter(tile);
     await expect(screen.getByTestId('abs.download.remove')).toBeVisible();
     await screen.getByTestId('abs.detail.play').tap();
     await expect(screen.getByTestId('player.playPause')).toHaveAccessibleName('Pause playback', { timeout: 30_000 });
