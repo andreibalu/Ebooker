@@ -40,7 +40,7 @@ The header's magnifying glass opens `LibrarySearchView`; its entry points, scope
 
 ## Opening a book from the grid
 
-Grid cards push `AudiobookDetailView` **by value** (`LibraryBookRoute`, `navigationDestination(for:)` on the root, like `ABSGroupRoute`), and search does the same inside its own stack. A destination-style `NavigationLink` is tied to the row that made it, so a book that leaves the filtered grid while its detail screen is open (it was played, downloaded or finished under a Not Started filter) would pop the screen out from under the user. By value, the screen stays. `library-search-filters.e2e.ts` proves it.
+Grid cards push `AudiobookDetailView` **by value** (`LibraryBookRoute`, `navigationDestination(for:)` on the root, like `ABSGroupRoute`), and search does the same inside its own stack. A destination-style `NavigationLink` is tied to the row that made it, so a book that leaves the filtered grid while its detail screen is open (it was played, downloaded or finished under a Not Started filter) would pop the screen out from under the user. By value, the screen stays. `library-search-filters.e2e.ts` proves it. One exception: **View in Library** on the Audiobookshelf detail screen is a view-destination link on purpose, because that screen is itself pushed by one and a value push from it lands underneath (`audiobookshelf.md` → Browse cache and offline). Don't convert it.
 
 ## Lists
 
