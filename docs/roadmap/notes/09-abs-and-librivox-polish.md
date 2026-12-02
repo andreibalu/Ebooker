@@ -149,3 +149,41 @@ ABS core (owner: core implementer):
 Accessibility identifiers (E2E codes against these): `abs.detail.series`, `abs.detail.viewInLibrary`,
 `abs.browse.sort`, `abs.settings.syncBookmarks`; `librivox.row.status`, `librivox.sort`, `librivox.filters.clear`,
 `librivox.detail.wishlist`, `librivox.savedForLater`, `librivox.savedForLater.card`.
+
+## Core implementation
+
+ABS core is built: series id and `seriesName`, `ABSBrowseSort` with the view-model sort and wider search,
+progress on `ABSBookGroupViewModel` book lists (`progress(for:)`), `isOnConnectedServer`, the bookmark client
+endpoints, five synced `Moment` fields, `ABSBookmarkPlanner` (pure) and `ABSBookmarkSync` (passes, outbox, toggle),
+with hooks at every moment create, rename and delete site and at the foreground, connectivity and connect flush points.
+`ABSBookDetailView` calls `reconcile(itemID:)` itself after load, add and download.
+
+Gaps in the decisions, and how they were closed (fold into `audiobookshelf.md`):
+
+- **User id vs. toggle.** The saved connection holds no user id. A link's scope is the hash of server origin + the
+  `id` that the pass's own `GET /api/me` returns. The toggle must work offline, so it is keyed by hash of server URL +
+  username; the last seen scope per account is remembered to filter queued deletes.
+- **Imported ids sort last** (`FFFFFFFF-…`). "Lowest id keeps the link" would otherwise let another device's
+  imported copy beat the moment it was copied from about half the time, leaving both on screen.
+- **Detached moments** still pair with a bookmark that reappears at their place (so nothing is imported beside them),
+  but never POST or PATCH, and are never removed automatically.
+- **A link that appears mid-pass** (iCloud) is assumed to exist on the server; its absence from the older list is not
+  a server delete.
+- **Delete during an in-flight POST** is remembered and queued once the POST returns.
+- **Eligibility:** one ineligible row (other server, archived, bad or differing track list) skips the whole item. The
+  item is fetched for its live duration only when a first plan has something to do.
+- **Bookmark decoding is strict** on item id and time: a silently skipped entry would read as a server delete.
+- **Author sort** puts books with no author last, like missing dates and durations.
+- A token refresh that finds the connection switched no longer retries the old request on the new one.
+
+For E2E and docs:
+
+- `E2EFixtures` reset should also remove `abs.bookmarkSync.enabled`, `abs.bookmarkSync.scopes` and
+  `abs.bookmarkOutbox`.
+- Sync needs `-e2e-online`. The fake `GET /api/me` needs `id` and `bookmarks[].{libraryItemId, time, title,
+  createdAt}`, and an item's `media.duration` within 1 s of its tracks' sum.
+- Isolated tests: `ABSBookmarkPlannerTests` (rules) and `ABSBookmarkSyncTests` (server errors, delete racing a create,
+  mid-pass link, shared time, refused delete, disconnect, foreign row, payload), which E2E can't time or provoke. Sort
+  and narrator/series search have no unit tests; E2E should assert them.
+- Schema change: `Moment._absBookmarkTime/_absBookmarkTitle/_absBookmarkScope/_absBookmarkImported/
+  _absBookmarkDetached`. Deploy the CloudKit schema to Production after merge.
