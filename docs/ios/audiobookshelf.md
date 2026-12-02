@@ -28,7 +28,7 @@ Tokens live only in the Keychain (`ABSKeychainCredentialStore`).
 
 - ABS books have `isFreeBook == false` and keep `Audiobook.absItemID`, downloaded or not.
 - **Remove Download** deletes local audio only. The row keeps progress, moments and EQ and returns to streaming.
-- **Remove from Library** deletes the row, local progress included. Neither touches server content; the client has no DELETE call.
+- **Remove from Library** deletes the row, local progress included. Neither touches server content. The client's only DELETE is `deleteBookmark`, reached solely through the bookmark outbox that `ABSBookmarkSync.momentWillBeDeleted(_:)` fills on an explicit user moment delete; moments removed with their book never reach it (see Bookmark sync).
 - Unload the book from the player before its files go.
 - `OrphanDetectionService` checks every track file of a downloaded ABS book. A missing file (for instance a row synced from another device) returns the book to streaming; ABS books never become cloud-only orphans.
 - Cloud Library files downloaded ABS books under On this iPhone and the rest under Streaming.
