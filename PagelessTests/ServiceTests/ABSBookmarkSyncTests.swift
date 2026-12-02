@@ -121,6 +121,21 @@ struct ABSBookmarkSyncTests {
         #expect(arrived?.isABSBookmarkDetached == false)
     }
 
+    /// Catches an imported moment the user renamed counting as untouched again once the rename
+    /// reached the server, so a later delete on the server would delete the user's edit.
+    @Test func aRenamedImportSurvivesAServerDelete() async throws {
+        let rig = try Rig(bookmarks: [12: "From server"])
+        await rig.sync.reconcile(itemID: "item1")
+        let moment = try #require(try rig.moments().first)
+        moment.label = "My name for it"
+        await rig.sync.reconcile(itemID: "item1")
+        #expect(rig.server.bookmarks == [12: "My name for it"])
+        rig.server.bookmarks = [:]
+        await rig.sync.reconcile(itemID: "item1")
+        #expect(try rig.moments().map(\.label) == ["My name for it"])
+        #expect(moment.isABSBookmarkDetached)
+    }
+
     /// Catches sending one server's item ids and moment titles to another.
     @Test func aRowFromAnotherServerMakesNoRequest() async throws {
         let rig = try Rig(rowServer: "https://elsewhere.example.test")

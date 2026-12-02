@@ -321,7 +321,11 @@ final class ABSBookmarkSync {
                 Self.log.info("Dropped a bookmark rename: \(String(describing: error), privacy: .public)")
                 return
             }
-            try liveMoment(id, context: context)?.absBookmarkTitle = title
+            if let moment = try liveMoment(id, context: context) {
+                moment.absBookmarkTitle = title
+                // The user renamed it, so it is theirs now: a server-side delete must keep it.
+                moment.isABSBookmarkImported = false
+            }
         case let .create(id, time, _):
             guard let moment = try liveMoment(id, context: context), moment.absBookmarkTime == nil
                     || moment.absBookmarkScope == nil, !moment.isABSBookmarkDetached else { return }
