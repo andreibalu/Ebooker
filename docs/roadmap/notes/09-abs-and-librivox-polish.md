@@ -8,97 +8,144 @@ Temporary. Fold durable rules into `docs/ios/audiobookshelf.md` and `docs/ios/fr
 `Audiobook.seriesName`/`seriesSequence` on add and on detail load (`docs/ios/audiobookshelf.md` → Item decoding).
 This slice only adds the series **id** and the series link on the detail screen.
 
-## Proposed decisions (before decision review)
+## Decisions (after review: Opus 5.5 `high` of record + Gemini 4 Neon `high`)
+
+Server facts the reviews confirmed (advplyr/audiobookshelf `server/models/User.js`, `MeController.js`): `GET /api/me`
+returns `bookmarks: [{libraryItemId, title, time, createdAt}]` on every server version; `POST
+/api/me/item/<id>/bookmark {time, title}` at a time that already exists returns that bookmark and overwrites its title
+(no duplicate); `PATCH` same body; `DELETE /api/me/item/<id>/bookmark/<time>`. Time is matched **exactly** (`==`), floats
+are stored as sent; an empty/missing title or a null/NaN time is rejected (400).
 
 ### ABS
 
-1. **Series link.** `ABSSeriesEntry` gains an optional `id` (decoded leniently like the rest). `ABSBookDetailView`
-   shows one row per series ("Book 2 of The Expanse", or the name alone without a sequence) under the narrators. With an
-   id it pushes `ABSGroupRoute(libraryID:, kind: "series", title: name, groupID: id)`; without one it renders as plain
-   text. No "next in series" button this slice.
-2. **Progress and downloaded badges.** `ABSBrowseView` All Books tiles and search results pass
-   `viewModel.progress(for:)?.progress`. `ABSBookGroupView` loads `allMediaProgress()` alongside its items (same cache
-   rules) and passes progress to rows and to `ABSBookDetailView`. A downloaded badge (small `arrow.down.circle.fill`
-   glyph, accessibility label "Downloaded") shows on any ABS tile/row whose `absItemID` matches a library row with
-   `isDownloaded == true`, from one `@Query` of ABS books turned into a `Set<String>` at the screen level.
-3. **View in Library.** `ABSBookDetailView` shows a "View in Library" button (same look as LibriVox's) when
-   `libraryBook != nil`, pushing `AudiobookDetailView`.
-4. **Sort.** All Books gets a sort menu: Title (default), Recently Added (`addedAt` desc), Author (`displayAuthor`
-   then title), Duration (shortest first). Stored in `@AppStorage("absBrowseSort")`, raw-value enum in
-   `PlaybackSettings.swift`. Applies to All Books and to search results. Ties break by title, then id.
-5. **Search.** Local search matches title, subtitle, author, narrator and the series names present on the item
-   (diacritic- and case-insensitive). The minified list response carries only the `seriesName` string, so search
-   also matches that string as plain text (it is matched, never parsed).
-6. **Bookmark sync: state-diff reconcile, not per-call hooks.** A new `ABSBookmarkSync` service reconciles one ABS
-   book at a time by comparing three things: the book's local `Moment`s, the server's bookmarks for that item
-   (`GET /api/me` → `bookmarks`, filtered by `libraryItemId`), and a per-device **link map** in UserDefaults
-   (scoped by server + user, token-free, cleared on disconnect or server/user switch like the progress outbox):
-   `[absItemID: [momentID: Link(serverTime: Double, lastSyncedTitle: String, origin: .local | .imported, state: .linked | .serverDeleted)]]`.
-   Reconcile rules, in order:
-   - **Match.** Global time for a moment = `AudiobookshelfLibraryService.globalTime(trackIndex:timeInTrack:trackDurations:)`.
-     A server bookmark matches an unlinked moment when `|global − time| ≤ 1 s`; the pair becomes linked. No new moment.
-   - **Pull.** A server bookmark that matches nothing and is not a pending delete becomes a new `Moment` (track index and
-     offset from the global time; label = server title; `createdAt` = server `createdAt`), linked with origin `.imported`.
-     Bookmarks past the book's end are skipped.
-   - **Push create.** An unlinked local moment with no server match is POSTed (`{time: floor(global), title: label}`)
-     and linked with the time actually sent. Before POSTing, the reconcile has just read the server list, so a moment
-     another device already pushed links instead of duplicating.
-   - **Push edit.** A linked moment whose label differs from `lastSyncedTitle` is PATCHed (`{time, title}`).
-     Moment time never changes after creation, so no time edits.
-   - **Push delete.** A link whose moment no longer exists **while the book row still exists** sends
-     `DELETE /api/me/item/<id>/bookmark/<time>`, then drops the link. When the book row itself is gone (Remove from
-     Library), its links are dropped with no server call: removing a book never deletes server bookmarks.
-   - **Server delete.** A linked bookmark missing from the server keeps the local moment (never lose a local Moment)
-     and marks the link `.serverDeleted`, so the moment is not pushed back. A later label edit does not resurrect it.
-   - **Duplicate cleanup (iCloud race).** If an `.imported` moment this device created and never renamed lies within
-     1 s of another moment on the same book, the imported one is deleted and the other inherits its link. Only
-     imported-and-unedited moments are ever deleted by sync.
-   Failures leave the state as it was; the next reconcile retries (that is the offline queue). 4xx on a single
-   bookmark drops that action; 401 goes through the existing refresh; offline/5xx stops the pass.
-   **Triggers:** detail screen load for a library ABS book, after add/download, after `commitMoment`/
-   `SaveMomentIntent` and moment delete/rename on an ABS book (fire-and-forget), and on the same foreground/
-   connectivity flush points as `ABSProgressReporter`. One pass in flight per item.
-   **Only this device's view of authorship matters:** any device may push any unlinked moment, because the pre-read
-   makes it idempotent within the 1 s tolerance.
-7. **Bookmark sync toggle.** `ABSServerSettingsView` gets "Sync Bookmarks" (default on, `@AppStorage`). Off: no
-   reconciles; nothing is deleted anywhere. Turning it on runs a reconcile for every library ABS book.
-   Only the moment label is sent (never notes, transcripts, quotes, categories).
-8. **Client endpoints.** `AudiobookshelfClient.bookmarks()` (`GET /api/me`, not cached),
-   `createBookmark(itemID:time:title:)` (POST), `updateBookmark(itemID:time:title:)` (PATCH),
-   `deleteBookmark(itemID:time:)` (DELETE `/api/me/item/<id>/bookmark/<time>`), all through the existing auth/refresh
-   path, with an `expectedAccount` guard like `updateProgress`. Time is sent as an integer number of seconds.
+1. **Series link.** `ABSSeriesEntry` gains `id: String?` (lenient, blank → nil). `ABSBookDetailView` shows one row per
+   series under the narrators ("Book 2 · The Expanse", or the name alone), `ForEach` keyed by offset. With an id it pushes
+   `ABSGroupRoute(libraryID:, kind: "series", title: name, groupID: id)`; without one, or while `isOffline`, it is plain
+   text. No "next in series" this slice.
+2. **Progress and downloaded badges.** All Books tiles, search results and Recently Added pass
+   `viewModel.progress(for:)`. `ABSBookGroupView` *book list* screens load `allMediaProgress()` with their items (same
+   cache rules; group index screens don't) and pass progress to rows and to `ABSBookDetailView`. The progress bar shows
+   only when `isFinished || progress > 0`. A downloaded glyph (`arrow.down.circle.fill`) marks tiles/rows whose item id
+   matches a library row that is `isDownloaded` **and** passes the server-origin check; because tiles use
+   `.accessibilityElement(children: .ignore)`, "Downloaded" is folded into the tile's own `accessibilityLabel`.
+3. **View in Library.** `ABSBookDetailView` shows "View in Library" (`ABSSecondaryButtonStyle`) when
+   `libraryBook != nil`, pushing by value (`LibraryBookRoute`, already registered on `ContentView`'s stack) rather than a
+   view-destination link.
+4. **Sort.** `enum ABSBrowseSort: String, CaseIterable { case title, recentlyAdded, author, duration }` in
+   `Models/PlaybackSettings.swift`, stored in `@AppStorage("absBrowseSort")`. Title (default); Recently Added
+   (`addedAt` desc); Author (`displayAuthor`, then title); Duration (shortest first). Missing `addedAt`/duration sort
+   last. Ties break by title, then id. Applies to All Books and search results. The Sort menu lives in the All Books /
+   results section header, not the control row (320 pt + Button Shapes).
+5. **Search.** `ABSBookMetadata` decodes `seriesName: String?` (minified list). Local search matches title, subtitle,
+   author, narrator, decoded series names and `seriesName` as plain text, case- and diacritic-insensitive. Search
+   prompt copy mentions narrator and series.
+6. **Bookmark sync** (`Services/ABSBookmarkSync.swift`, `@MainActor`, `static let shared`).
+   - **Link lives on the synced `Moment`**, as optional private backing fields with computed accessors (CloudKit-shaped,
+     `SchemaCompatibilityTests` must pass): `_absBookmarkTime: Double?` (server value, exact), `_absBookmarkTitle:
+     String?` (last synced title), `_absBookmarkScope: String?` (token-free hash of server origin + user id),
+     `_absBookmarkImported: Bool?`, `_absBookmarkDetached: Bool?`. This makes links, detachment and dedupe identical on
+     every device and survive reinstall/reconnect. **Schema change → deploy CloudKit schema to Production after merge.**
+   - **Planner is a pure function** (`ABSBookmarkPlanner.plan(moments:, bookmarks:, scope:, trackDurations:,
+     itemDuration:) -> [Action]`) with unit tests written first; the service only executes actions.
+   - **Eligibility (skip the whole item otherwise):** toggle on for the current scope; the row passes the same
+     server-origin check as `progressSnapshot`/`reconcileBeforeResume` (`AudiobookshelfLibraryService`); not archived;
+     every track has duration > 0; summed track durations within 1 s of the item's `media.duration` when known. Reconcile
+     is per `absItemID` across every row that carries it. Moments linked under another scope are left alone.
+   - **Match:** server bookmarks pair **1:1** with unlinked moments, nearest first, within ≤ 1 s of the moment's global
+     time (`AudiobookshelfLibraryService.globalTime`). Pairing stores the server's exact time and title.
+   - **Pull:** an unmatched server bookmark becomes a new `Moment` (track/offset from global time, label = title,
+     `createdAt` = server `createdAt`), `imported = true`. Bookmarks past the end are skipped.
+   - **Push create:** an unlinked, non-detached moment with no match is POSTed with `time = floor(global)` and title =
+     trimmed label or "Saved Moment" when empty, then linked to the time sent. A moment within 1 s of a bookmark that is
+     already linked to another moment stays local-only (no POST, no link) — one bookmark per second.
+   - **Rename:** local label ≠ synced title → PATCH with the stored exact time. Local label == synced title and server
+     title differs → adopt the server title (server-side rename pull).
+   - **Deletes go only through an explicit outbox.** The single user delete site (`AudiobookDetailView`) and any other
+     user-initiated moment delete call `ABSBookmarkSync.shared.momentWillBeDeleted(_:)` before `modelContext.delete`,
+     which queues `(scope, itemID, exactServerTime)` in a scoped, token-free UserDefaults outbox (like the progress
+     outbox; cleared on disconnect/switch). A moment that is merely missing (Remove from Library, iCloud cascade, another
+     device's cleanup) **never** causes a server call. The outbox is flushed before the next pull so a queued delete is
+     never re-imported; a DELETE is skipped if another live moment still links the same time.
+   - **Server-side delete:** a linked bookmark missing from the server deletes its moment only if it is imported and
+     untouched (label == synced title; no notes, categories, quote, characters, mood, pin or transcript). Otherwise the
+     moment is kept and marked detached (never pushed again).
+   - **Deterministic dedupe:** among moments with the same scope and `_absBookmarkTime` on one item, the lowest
+     `id.uuidString` keeps the link. A losing copy is deleted only if imported and untouched; otherwise its link is
+     cleared and it is marked detached. Cleanup deletes never enter the outbox.
+   - **Times:** PATCH/DELETE reuse the stored server value formatted as its shortest exact representation (`42`, `42.5`),
+     never re-floored.
+   - **Errors:** each pass reads `GET /api/me` once (shared across items in a batch); failure stops the pass with state
+     unchanged; 404 on PATCH/DELETE drops that action (and DELETE outbox entry); 400 drops the action; 401 uses the
+     existing refresh; offline/5xx stops and retries on the next trigger.
+   - **Triggers:** `AudiobookDetailView` and `ABSBookDetailView` load for a library ABS book; after add/download;
+     after moment creation at `PlayerViewModel.commitMoment`, `SaveMomentIntent`, `CarPlayCoordinator.saveCarPlayMoment`;
+     after rename (`MomentRow`); the same foreground/connectivity/connect flush points as `ABSProgressReporter`
+     (`reconcileAll`, debounced). One pass in flight per item. The service gets its `ModelContainer` from `AppDelegate`.
+7. **Sync Bookmarks toggle: opt-in, default OFF**, stored per scope (server + user) next to the account, not one global
+   key. In `ABSServerSettingsView` with a footer: moment titles on Audiobookshelf books are copied to your server and
+   bookmarks there appear as moments; anyone who administers the server can read them; notes and transcripts are never
+   sent. Turning it on runs `reconcileAll`. Off: no calls, no outbox recording; nothing deleted anywhere. A bookmark
+   deleted locally while off may come back on re-enable (documented, accepted).
+8. **Client endpoints:** `bookmarks(expectedAccount:) -> [ABSBookmark]` (`GET /api/me`, never cached), `createBookmark
+   (itemID:time:title:expectedAccount:)`, `updateBookmark(itemID:time:title:expectedAccount:)`, `deleteBookmark(itemID:
+   time:expectedAccount:)` with `time: Double`, all through the existing auth/refresh path; titles trimmed and
+   non-empty.
 
 ### LibriVox
 
-9. **Library-status badges.** `BrowseLibriVoxView`, `LibriVoxCollectionView` and the Saved for Later section build one
-   `LibriVoxLibraryStatus` lookup (`[catalogId: .inLibrary | .downloaded | .finished]`) from a single `@Query` of
-   free books with a `catalogId`, considering only `isInActiveLibrary` rows. Priority: finished > downloaded > in
-   library. Rows show a small trailing glyph with an accessibility label ("Finished", "Downloaded", "In Library").
-10. **Sort.** `LibriVoxSort`: Title, Shortest, Longest, and Relevance (offered and default only while a text query is
-    active; the existing rank order). Applied in `LibriVoxCatalogSync` local queries and to merged live-feed results.
-    Stored in `@AppStorage("librivoxSort")` (Relevance is never stored; with no query it falls back to the stored one).
-11. **Clear Filters.** A "Clear" pill appears in the filter row whenever language, genre or length is set; it resets
-    all three (not the search text, not the sort) and reruns the query.
-12. **Wishlist ("Saved for Later").** Local-only, per device: an ordered `[String]` of LibriVox ids in UserDefaults
-    behind `LibriVoxWishlist` (`@Observable`, `static let shared`), newest first, capped at 200. No SwiftData model,
-    no CloudKit, no schema change. A bookmark toolbar button on `LibriVoxBookDetailView` toggles it. A horizontal
-    "Saved for Later" rail in `BrowseLibriVoxView` above Collections shows saved books (cache first, missing ids fetched
-    and seeded like collections, cached subset offline) and hides when empty. Adding a book to the Library does not
-    remove it from the wishlist; its row shows the status badge and the user removes it.
+9. **Library-status badges.** One `@Query` of `Audiobook`s filtered **in memory** (`#Predicate` can't see private
+   backing fields) to `isInActiveLibrary` rows with a `catalogId`, folded into `[catalogId: LibriVoxLibraryStatus]`
+   keeping the max of finished > downloaded > inLibrary across duplicate rows. Used by browse rows, chart rows,
+   collection rows and Saved for Later cards. Trailing glyph + accessibility label ("Finished", "Downloaded",
+   "In Library").
+10. **Sort.** `enum LibriVoxSort: String { case relevance, title, shortest, longest }`, stored in
+    `@AppStorage("librivoxSort")` (relevance never stored; offered and default only while a text query is active).
+    Sorting happens on the full matched set **before** `prefix(limit)` in `LibriVoxCatalogSync`, the merged live +
+    cached list is sorted as one set, changing the sort reruns the query, `totalTimeSecs == 0` sorts last in both
+    duration orders, and the partial-results notice stays. The Sort menu appears only with results.
+11. **Clear Filters.** A "Clear" pill pinned at the leading edge of the filter row (outside the horizontal scroll)
+    whenever language, genre or length is set; resets those three only and reruns the query.
+12. **Wishlist ("Saved for Later").** Local-only, per device: ordered `[String]` of LibriVox ids in UserDefaults behind
+    `LibriVoxWishlist` (`@Observable`, `static let shared`), newest first, capped at 200. No SwiftData, no CloudKit. A
+    bookmark toolbar button on `LibriVoxBookDetailView` toggles it. A "Saved for Later" rail above Collections, hidden
+    when empty, shows cards (status badge, `.dynamicTypeSize` capped like the other rails): cache first, missing ids
+    fetched once per session and seeded like collections; ids that still can't be resolved show an "Unavailable" card
+    the user can remove (never dropped silently). Adding to Library doesn't remove the save. `free-books.md` says it is
+    per device and not restored by iCloud.
 
 ### Testing and fixtures
 
-13. `e2e/support/fake-audiobookshelf.ts` gains series ids on items, `GET /api/me` with bookmarks, and
-    POST/PATCH/DELETE bookmark routes that record calls for assertions. E2E covers: series link opens the series
-    screen, progress on All Books, downloaded badge, sort, View in Library, bookmark pull → moment, moment create →
-    POST, rename → PATCH, delete → DELETE, server-deleted bookmark keeps the moment; LibriVox status badge,
-    duration sort, Clear pill, wishlist add/remove across relaunch.
-14. Isolated unit tests only for the reconcile planner (pure function: moments + server bookmarks + links → actions)
-    and series id decoding. Concrete failures: duplicate moment on match within tolerance, resurrection after server
-    delete, server delete on book removal, deleting a user-edited moment in duplicate cleanup.
+13. `e2e/support/fake-audiobookshelf.ts` behaves like the real server: items carry `series` (with ids) and
+    `seriesName`; `GET /api/me` returns bookmarks; POST at an existing time overwrites the title; PATCH/DELETE on a
+    missing time → 404; empty title → 400; exact time match; calls recorded for assertions. E2E: series link, progress on
+    All Books, downloaded badge, sort, View in Library, toggle off sends nothing, pull → moment, create → POST, rename →
+    PATCH, delete → DELETE, server delete keeps a touched moment, Remove from Library then re-add sends no DELETE, two
+    moments in the same second; LibriVox status badge, duration sort, Clear pill, wishlist add/remove across relaunch.
+14. Unit tests (written before the planner): series id decoding; planner cases — match within tolerance (no duplicate),
+    1:1 nearest pairing, same-second second moment stays local, float server time preserved for PATCH/DELETE, missing
+    moment never yields DELETE, outbox delete not re-imported, server delete deletes untouched imported / detaches
+    touched, deterministic dedupe on both devices keeps exactly one, server rename adopted, ineligible rows (zero-duration
+    track, duration mismatch, other scope) produce no actions.
 
 ### Public docs
 
-15. `support.md`: ABS sort, series link, bookmark sync and its toggle; LibriVox sort, Clear, Saved for Later.
-    `privacy-policy.md`: moment labels on Audiobookshelf books are sent to the user's own ABS server (toggle to stop);
-    the wishlist stays on the device. `EULA.md` unchanged.
+15. `support.md`: ABS sort, series link, bookmark sync (opt-in) and that removing a book never deletes server bookmarks;
+    LibriVox sort, Clear, Saved for Later (device-only). `privacy-policy.md`: with Sync Bookmarks on, moment titles on
+    Audiobookshelf books go to the user's own server (admins can read them); the wishlist stays on the device. Update
+    both Gists. `EULA.md` unchanged.
+
+Decision 6 was not re-reviewed separately after amendment; the PR review rounds carry it.
+
+## Cross-layer API (code against these names; the owning layer commits them)
+
+ABS core (owner: core implementer):
+- `ABSSeriesEntry.id: String?`, `ABSBookMetadata.seriesName: String?`
+- `enum ABSBrowseSort` (above); `ABSBrowseViewModel.sort: ABSBrowseSort` (view writes it from `@AppStorage`);
+  `allBooks` and `searchResults` apply it; `static func sorted(_ items:, by:) -> [ABSLibraryItem]`.
+- `ABSBookmarkSync.shared`: `isEnabled: Bool` (get/set, current scope; observable), `reconcile(itemID: String) async`,
+  `reconcileAll() async`, `momentWillBeDeleted(_ moment: Moment)`, `momentDidChange(_ moment: Moment)`.
+- `AudiobookshelfLibraryService.isOnConnectedServer(_ book: Audiobook) -> Bool` (the origin check, extracted).
+
+Accessibility identifiers (E2E codes against these): `abs.detail.series`, `abs.detail.viewInLibrary`,
+`abs.browse.sort`, `abs.settings.syncBookmarks`; `librivox.row.status`, `librivox.sort`, `librivox.filters.clear`,
+`librivox.detail.wishlist`, `librivox.savedForLater`, `librivox.savedForLater.card`.
