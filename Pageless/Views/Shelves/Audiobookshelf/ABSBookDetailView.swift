@@ -116,7 +116,12 @@ struct ABSBookDetailView: View {
             ForEach(Array(seriesEntries.enumerated()), id: \.offset) { _, entry in
                 let label = seriesLabel(for: entry)
                 if let seriesID = entry.id, !seriesID.isEmpty, !viewModel.isOffline {
-                    NavigationLink(value: ABSGroupRoute(libraryID: viewModel.summary.libraryId, kind: "series", title: entry.name, groupID: seriesID)) {
+                    // A view destination, like the author and narrator links: this screen is itself pushed by a
+                    // view-destination link, and a value push from here lands underneath it.
+                    NavigationLink {
+                        ABSBookGroupView(libraryID: viewModel.summary.libraryId, kind: "series", title: entry.name,
+                                         groupID: seriesID, onOpenPlayer: onOpenPlayer, account: account)
+                    } label: {
                         Text(label).font(.footnote).underline()
                     }
                     .foregroundStyle(.secondary)
@@ -227,7 +232,10 @@ struct ABSBookDetailView: View {
             .accessibilityIdentifier("abs.detail.play")
 
             if let book = viewModel.libraryBook {
-                NavigationLink(value: LibraryBookRoute(book: book)) {
+                // A view destination for the same reason as the series link.
+                NavigationLink {
+                    AudiobookDetailView(audiobook: book, openPlayer: onOpenPlayer)
+                } label: {
                     Label("View in Library", systemImage: "books.vertical")
                 }
                 .buttonStyle(ABSSecondaryButtonStyle())

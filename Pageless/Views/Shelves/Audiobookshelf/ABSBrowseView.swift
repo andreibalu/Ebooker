@@ -251,7 +251,7 @@ struct ABSBrowseView: View {
             }
             .padding(.horizontal, 20)
             if results.isEmpty {
-                Text(viewModel.searchQuery.isEmpty ? "No books match this progress filter." : "No titles or authors match “\(viewModel.searchQuery)”.")
+                Text(viewModel.searchQuery.isEmpty ? "No books match this progress filter." : "No titles, authors, narrators or series match “\(viewModel.searchQuery)”.")
                     .font(.system(.subheadline, design: .serif))
                     .italic()
                     .foregroundStyle(.secondary)
