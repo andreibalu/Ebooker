@@ -58,7 +58,7 @@ test('signing in shows the server shelf, filters it, and switches libraries', as
     await expect(screen.getByRole('button', 'The Fixture Hobbit, by E2E Tolkien')).toBeVisible();
     await expect(screen.getByRole('button', /^Dune of Fixtures, /)).toBeHidden();
     await screen.getByTestId('abs.browse.search').fill('no such title');
-    await expect(screen.getByText(/No titles or authors match/).first()).toBeVisible();
+    await expect(screen.getByText(/No titles, authors, narrators or series match/).first()).toBeVisible();
     await screen.getByLabel('Clear search').tap();
 
     await screen.getByTestId('abs.browse.libraryMenu').tap();
@@ -935,9 +935,27 @@ async function pauseInsideHobbit(screen: Screen): Promise<number> {
   return Number((await scrubber.inputValue()).match(/^00:(\d+) of /)?.[1]);
 }
 
+/**
+ * The runner sometimes can't confirm that a fill reached the moment-name field (ENGINE_FAILURE, field
+ * holding none, part or all of the text). Check what the field holds and refill from empty if needed.
+ */
+async function fillMomentName(screen: Screen, name: string) {
+  const field = screen.getByTestId('moment.name');
+  for (let attempt = 0; ; attempt++) {
+    try {
+      await field.fill(name);
+    } catch (error) {
+      if (attempt >= 2) throw error;
+    }
+    if ((await field.inputValue()) === name) return;
+    if (attempt >= 2) throw new Error(`moment name field holds "${await field.inputValue()}", not "${name}"`);
+    await field.clear();
+  }
+}
+
 async function saveMoment(screen: Screen, name: string) {
   await screen.getByTestId('player.saveMoment').tap();
-  await screen.getByTestId('moment.name').fill(name);
+  await fillMomentName(screen, name);
   // Done stays disabled until SwiftUI applies the typed name; a tap before that is dropped.
   await expect(screen.getByTestId('moment.done').last()).toBeEnabled();
   await tapVisibleCenter(screen.getByTestId('moment.done').last());
@@ -966,7 +984,7 @@ async function showMoment(screen: Screen, name: string) {
 async function renameMoment(screen: Screen, from: string, to: string) {
   await tapVisibleCenter(await showMoment(screen, from));
   await expandSheet(screen);
-  await screen.getByTestId('moment.name').fill(to);
+  await fillMomentName(screen, to);
   await expect(screen.getByTestId('moment.done').last()).toBeEnabled();
   await tapVisibleCenter(screen.getByTestId('moment.done').last());
   await expect(screen.getByTestId('moment.done')).toBeHidden();
