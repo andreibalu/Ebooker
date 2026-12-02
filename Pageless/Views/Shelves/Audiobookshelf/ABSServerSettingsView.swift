@@ -146,12 +146,7 @@ struct ABSServerSettingsView: View {
                     SettingsToggleRow(
                         isOn: Binding(
                             get: { bookmarkSync.isEnabled },
-                            set: { newValue in
-                                bookmarkSync.isEnabled = newValue
-                                if newValue {
-                                    Task { await bookmarkSync.reconcileAll() }
-                                }
-                            }
+                            set: { bookmarkSync.isEnabled = $0 }
                         )
                     ) {
                         SettingsRowLabel(
