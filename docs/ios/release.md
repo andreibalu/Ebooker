@@ -56,9 +56,15 @@ Standing request (owner, 2026-11-29): every feature merged to `main` goes to int
 
 1. **CloudKit schema first.** When the feature adds or changes a synced SwiftData field or model, deploy the schema to the Production CloudKit environment before building. TestFlight and App Store builds sync against Production, and records carrying fields Production doesn't have fail to sync. Development learns a field only when a Debug build with sync on saves a record carrying it, so it can lag the code: on 2026-11-30 it was missing twelve `Audiobook` fields and Production had no record types at all. In CloudKit Console (container `iCloud.andreibaludev.Pageless`):
    - Compare each Development record type with the synced models. A property becomes `CD_<name>`; `Bool` and `Int` are `INT64`, `Date` is `TIMESTAMP`.
-   - Add missing fields by exporting the Development schema, adding them in the style of their neighbours, and importing the file back (Import Schema replaces Development with the file).
+   - Add missing fields on the record type's page with the "+" beside Record Fields (Add New Field: name and type), then Save Changes. The page is React: a scripted click on the "+" needs dispatched mouse events, and the name and type need the native value setter plus an `input`/`change` event, or Done stays disabled. Exporting and re-importing the schema also works, but Import Schema replaces all of Development with the file.
    - Deploy Schema Changes, read the diff, then check Production's field counts. Production fields can never be removed, so nothing unintended may be in the diff.
-   - The agent signs in itself (owner, 2026-11-30). The owner's Apple Account password is in the Keychain under `real-account-simulators`, for the owner's row in `~/.config/real-account-simulators/devices.tsv`. T3's preview browser drops a pasted password, so drive a local Playwright Chromium that reads the Keychain itself, and ask the owner only for the two-factor code through `request_secret`. Delete the browser profile afterwards.
+   - The agent signs in itself (owner, 2026-11-30), with a local Playwright Chromium; T3's preview browser drops a pasted password. The account is the owner's row in `~/.config/real-account-simulators/devices.tsv`. Claude Code's permission check blocks a script that reads the Keychain password, so ask the owner once for the password and once for the two-factor code, each with `request_secret` (`delivery: "file"`). On 2026-12-03 these mistakes cost four passwords and four codes; avoid them:
+     - Run one long-lived browser process that takes commands (sign in, type code, click, evaluate, screenshot), not a one-shot script. A one-shot script that exits on a wrong or late code throws the session away, and the next try needs a new password and code.
+     - Run only one browser on the profile. Kill leftovers before launching: a second process holds `SingletonLock` or grabs the code file.
+     - Read the one-use password file only after the browser is up, so a failed launch doesn't spend it.
+     - Submit the account and password by clicking `#sign-in` inside the `aid-auth-widget-iFrame`. Enter on the still-animating field does nothing.
+     - Screenshot after every step and look before acting.
+     Quit the browser and delete its profile afterwards.
 
    A feature with no synced-schema change skips this step.
 2. Point `dev` at the merged commit: `git push origin <main sha>:refs/heads/dev` (add `--force` when `dev` holds other commits).
