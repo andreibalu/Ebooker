@@ -185,6 +185,10 @@ final class AppDelegate: NSObject, UIApplicationDelegate {
         )
         super.init()
         AppDelegate.shared = self
+        // An `AudioPlaybackIntent` can launch the app in the background with no scene, so
+        // `ContentView.onAppear` never runs. Without a store the player saves no progress, and
+        // without the stored settings it ignores skip and resume intervals.
+        audioPlayer.configureFromStorage(modelContext: modelContainer.mainContext)
         installIntentBridge()
 
         #if DEBUG

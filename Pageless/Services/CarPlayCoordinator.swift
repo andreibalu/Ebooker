@@ -62,7 +62,7 @@ final class CarPlayCoordinator: NSObject {
     func connect(interfaceController: CPInterfaceController) {
         carPlayLog.info("coordinator connect")
         self.interfaceController = interfaceController
-        audioPlayer.configure(modelContext: modelContainer.mainContext)
+        audioPlayer.configureFromStorage(modelContext: modelContainer.mainContext)
         Task { @MainActor [weak self] in
             guard let self else { return }
             _ = await self.freeBookDownloader.restoreBackgroundSession(
@@ -70,7 +70,6 @@ final class CarPlayCoordinator: NSObject {
             )
             self.refreshLibraryTemplates()
         }
-        applyPlaybackDefaultsFromStorage()
         // The Now Playing "Chapters" button follows the playing book's chapter list.
         chaptersSubscription = audioPlayer.$chapters
             .receive(on: RunLoop.main)
@@ -229,33 +228,6 @@ final class CarPlayCoordinator: NSObject {
         SaveMomentAction.saveCurrentMoment(
             player: audioPlayer,
             modelContext: modelContainer.mainContext
-        )
-    }
-
-    private func applyPlaybackDefaultsFromStorage() {
-        let defaults = UserDefaults.standard
-        let resume: Double
-        if defaults.object(forKey: "resumeBacktrackSeconds") != nil {
-            resume = defaults.double(forKey: "resumeBacktrackSeconds")
-        } else {
-            resume = ResumeBacktrackOption.oneMinute.rawValue
-        }
-        let skipBack: Double
-        if defaults.object(forKey: "skipBackSeconds") != nil {
-            skipBack = defaults.double(forKey: "skipBackSeconds")
-        } else {
-            skipBack = SkipIntervalOption.thirty.rawValue
-        }
-        let skipForward: Double
-        if defaults.object(forKey: "skipForwardSeconds") != nil {
-            skipForward = defaults.double(forKey: "skipForwardSeconds")
-        } else {
-            skipForward = SkipIntervalOption.thirty.rawValue
-        }
-        audioPlayer.applyPlaybackDefaults(
-            resumeBacktrack: resume,
-            skipBack: skipBack,
-            skipForward: skipForward
         )
     }
 
