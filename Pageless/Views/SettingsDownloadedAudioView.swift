@@ -1,0 +1,241 @@
+//
+//  SettingsDownloadedAudioView.swift
+//  Pageless
+//
+//  Settings → Downloaded audio: which books make up the total on this iPhone. Read-only;
+//  removing a download stays on the book itself (press and hold it in the Library).
+//
+
+import SwiftData
+import SwiftUI
+
+struct SettingsDownloadedAudioView: View {
+    var onDismissSheet: () -> Void = {}
+
+    @Environment(\.dismiss) private var dismiss
+    @Environment(\.modelContext) private var modelContext
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    @State private var breakdown: DownloadedAudioBreakdown?
+    @State private var books: [UUID: Audiobook] = [:]
+
+    var body: some View {
+        VStack(spacing: 0) {
+            SettingsSheetHeader(
+                title: "Downloaded audio",
+                titleStyle: .subview,
+                backLabel: "Settings",
+                onBack: { dismiss() },
+                onDone: onDismissSheet
+            )
+            .padding(.top, 8)
+
+            ScrollView {
+                VStack(alignment: .leading, spacing: 0) {
+                    if let breakdown {
+                        content(breakdown)
+                            .transition(.opacity)
+                    } else {
+                        ProgressView()
+                            .frame(maxWidth: .infinity)
+                            .padding(.top, 48)
+                            .accessibilityLabel("Counting")
+                    }
+                }
+                .padding(.horizontal, 16)
+                .padding(.top, 4)
+                .padding(.bottom, 32)
+            }
+        }
+        .background(Color.cream.ignoresSafeArea())
+        .navigationBarBackButtonHidden(true)
+        .toolbar(.hidden, for: .navigationBar)
+        .settingsInteractiveBackGesture()
+        .task { await load() }
+    }
+
+    // MARK: - Content
+
+    @ViewBuilder
+    private func content(_ breakdown: DownloadedAudioBreakdown) -> some View {
+        summary(breakdown)
+            .padding(.bottom, 22)
+
+        if !breakdown.rows.isEmpty {
+            SettingsCard {
+                VStack(spacing: 0) {
+                    ForEach(Array(breakdown.rows.enumerated()), id: \.element.id) { index, row in
+                        if index > 0 {
+                            // Inset to the text column, like a system list.
+                            SettingsHairline().padding(.leading, 70)
+                        }
+                        rowView(row)
+                    }
+                }
+            }
+
+            Text("Sizes are what each book's audio takes up on this iPhone. To free space, press and hold a book in your Library.")
+                .font(.caption2)
+                .foregroundStyle(SettingsDesign.secondaryLabel)
+                .lineSpacing(1)
+                .fixedSize(horizontal: false, vertical: true)
+                .padding(.horizontal, 4)
+                .padding(.top, 10)
+        }
+    }
+
+    private func summary(_ breakdown: DownloadedAudioBreakdown) -> some View {
+        let bookCount = breakdown.rows.filter { $0.owner != .other }.count
+        return VStack(alignment: .leading, spacing: 4) {
+            Text(DownloadedAudioStorage.displayString(bytes: breakdown.totalBytes))
+                .font(.largeTitle.weight(.bold))
+                .tracking(-0.6)
+                .monospacedDigit()
+                .foregroundStyle(.primary)
+                .accessibilityIdentifier("downloadedAudio.total")
+            Text(summaryCaption(bookCount: bookCount, isEmpty: breakdown.rows.isEmpty))
+                .font(.footnote)
+                .foregroundStyle(SettingsDesign.secondaryLabel)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.horizontal, 4)
+        .padding(.top, 6)
+        .dynamicTypeSize(...DynamicTypeSize.accessibility2)
+        .accessibilityElement(children: .combine)
+    }
+
+    private func summaryCaption(bookCount: Int, isEmpty: Bool) -> String {
+        if isEmpty {
+            return "No audio is stored on this iPhone. Books you import or download appear here."
+        }
+        switch bookCount {
+        case 0: return "On this iPhone"
+        case 1: return "On this iPhone · 1 book"
+        default: return "On this iPhone · \(bookCount) books"
+        }
+    }
+
+    @ViewBuilder
+    private func rowView(_ row: DownloadedAudioBreakdown.Row) -> some View {
+        switch row.owner {
+        case .book(let id):
+            if let book = books[id] {
+                DownloadedAudioRow(
+                    title: book.title,
+                    detail: detail(for: book, isDownloading: row.isDownloading),
+                    bytes: row.bytes,
+                    identifier: "downloadedAudio.row.\(book.title)"
+                ) {
+                    SearchBookCover(book: book)
+                }
+            }
+        case .other:
+            DownloadedAudioRow(
+                title: "Other files",
+                detail: "Not part of a book in your library",
+                bytes: row.bytes,
+                identifier: "downloadedAudio.other"
+            ) {
+                ZStack {
+                    SettingsDesign.chipFill
+                    Image(systemName: "doc")
+                        .font(.body.weight(.medium))
+                        .foregroundStyle(SettingsDesign.secondaryLabel)
+                }
+            }
+        }
+    }
+
+    private func detail(for book: Audiobook, isDownloading: Bool) -> String {
+        var parts: [String] = []
+        let author = book.author.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !author.isEmpty { parts.append(author) }
+        parts.append(LibrarySourceFilter.source(of: book).title)
+        if isDownloading { parts.append("Downloading") }
+        return parts.joined(separator: " · ")
+    }
+
+    // MARK: - Loading
+
+    /// One scan off the main actor, then one fetch to name the folders. Books are looked up by
+    /// id so a row whose book vanished between the two folds into nothing rather than a blank.
+    private func load() async {
+        let usage = await DownloadedAudioStorage.scan()
+        let all = (try? modelContext.fetch(FetchDescriptor<Audiobook>())) ?? []
+        let refs = all.map { DownloadedAudioBreakdown.BookRef(id: $0.id, folderName: $0.folderName) }
+        let result = DownloadedAudioBreakdown.attribute(usage, books: refs)
+        var lookup: [UUID: Audiobook] = [:]
+        for book in all where lookup[book.id] == nil { lookup[book.id] = book }
+        books = lookup
+        withAnimation(AppMotion.stateChangeAnimation(reduceMotion: reduceMotion)) {
+            breakdown = result
+        }
+    }
+}
+
+/// Cover, title, one line of detail and the size, the way iPhone Storage lists apps.
+private struct DownloadedAudioRow<Cover: View>: View {
+    let title: String
+    let detail: String
+    let bytes: Int64
+    let identifier: String
+    @ViewBuilder var cover: Cover
+
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+
+    var body: some View {
+        let stacked = dynamicTypeSize.isAccessibilitySize
+        HStack(alignment: stacked ? .top : .center, spacing: 14) {
+            cover
+                .frame(width: 42, height: 42)
+                .clipShape(RoundedRectangle(cornerRadius: 7, style: .continuous))
+                .overlay {
+                    RoundedRectangle(cornerRadius: 7, style: .continuous)
+                        .strokeBorder(SettingsDesign.separator, lineWidth: SettingsDesign.hairline)
+                }
+                .accessibilityHidden(true)
+
+            if stacked {
+                VStack(alignment: .leading, spacing: 4) {
+                    labels
+                    size
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+            } else {
+                labels
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .layoutPriority(1)
+                size
+            }
+        }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 11)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("\(title), \(detail)")
+        .accessibilityValue(DownloadedAudioStorage.displayString(bytes: bytes))
+        .accessibilityIdentifier(identifier)
+    }
+
+    private var labels: some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(title)
+                .font(.subheadline.weight(.medium))
+                .foregroundStyle(.primary)
+                .lineLimit(2)
+            Text(detail)
+                .font(.caption)
+                .foregroundStyle(SettingsDesign.secondaryLabel)
+                .lineLimit(2)
+        }
+    }
+
+    private var size: some View {
+        Text(DownloadedAudioStorage.displayString(bytes: bytes))
+            .font(.subheadline)
+            .monospacedDigit()
+            .foregroundStyle(SettingsDesign.secondaryLabel)
+            .lineLimit(1)
+            .fixedSize()
+    }
+}
