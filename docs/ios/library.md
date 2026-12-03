@@ -32,7 +32,7 @@ Sort option and direction persist per tab (Library and Favorites each have their
 
 ## Search sheet
 
-The header's magnifying glass opens `LibrarySearchView`; its entry points, scopes and the Moments body are in `system-surfaces.md` → Library search. What matters here:
+The header's magnifying glass opens `LibrarySearchView`; its entry points, scopes and the Moments body are in `system-surfaces.md` → Library search. `unpaged://moment/<uuid>` for a hidden (archived or cloud-only) book also opens this sheet in Moments scope focused on that moment (`focusMomentID:`; see `system-surfaces.md` → Links). What matters here:
 
 - Books match on title, author, series name and list names (folded, every word somewhere), so a list or series name finds its books.
 - **Every way the sheet opens the player goes through one closure**, which the presenter defers until the sheet has closed (the player sits under the sheet): a book's Play, a moment, and Play on a detail screen pushed inside the sheet. Starting playback is asynchronous, so the closure can fire after the user already dismissed the sheet. The presenter therefore opens the player directly when the sheet is no longer up, and never leaves a "open the player when it closes" flag set. A late request is dropped, not opened, when the router's reset ran since its sheet was built (`searchPlayRequestToken`, bumped with the other resets: the download Live Activity link closes everything and must not be undone by a Play that was still loading) or when another root sheet is up (`isAnotherRootSheetPresented`). A stale flag opens the player uninvited the next time the sheet closes, so the flag is also cleared whenever the sheet presents.

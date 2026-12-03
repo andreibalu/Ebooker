@@ -1,6 +1,6 @@
 # Unpaged — Privacy Policy
 
-_Last updated: December 2, 2026_
+_Last updated: December 3, 2026_
 
 Unpaged ("the app") is an audiobook player developed by Andrei Baluta. This policy describes what data the app handles and how. The short version: **Unpaged does not collect, sell, or share personal data with the developer, and the app has no backend server of its own.** Optional features communicate directly with Apple (iCloud, purchases, speech services, and system asset downloads) with LibriVox/Internet Archive (free-book browsing, streaming, and downloads), and — only if you connect one — with your own Audiobookshelf server. Unpaged never receives your name, email, or payment details. Unpaged is available for iPhone and Android. Most of this policy describes the iPhone app; [Unpaged for Android](#unpaged-for-android) explains where the Android app differs.
 
@@ -17,7 +17,7 @@ Everything you create or import in Unpaged stays on your device unless you expli
 - If you connect an Audiobookshelf server: its address, your username, and the sign-in token or API key, stored in the iOS Keychain on this iPhone (your password itself is not stored)
 - In-app purchase entitlement state for Unpaged Plus and recognized legacy purchases. Apple processes subscription and introductory-offer eligibility; the optional coffee tip is a consumable purchase and does not create an app entitlement.
 
-This data is stored in the app's private container on your iPhone. The Continue Listening widget also keeps the last played book’s title, author, identifier, progress, time left, last-played date, and a small cover image in an on-device App Group container shared only with Unpaged’s widget extension. Unpaged does not upload it to any server controlled by the developer. Deleting the app removes the local copy; data previously synced to your private iCloud database remains there until you delete it through Apple's iCloud controls.
+This data is stored in the app's private container on your iPhone. Book titles, authors, and series, along with saved moment names, quotes, and notes, are also added to iOS's on-device **Spotlight** index so you can search them from your Home Screen. Spoken transcripts, Audiobookshelf server addresses, and account details are never added to Spotlight. The Spotlight index stays on your device, is never synced or uploaded, and can be turned off in **iOS Settings → Unpaged → Search**. The Continue Listening widget also keeps the last played book’s title, author, identifier, progress, time left, last-played date, and a small cover image in an on-device App Group container shared only with Unpaged’s widget extension. Unpaged does not upload it to any server controlled by the developer. Deleting the app removes the local copy; data previously synced to your private iCloud database remains there until you delete it through Apple's iCloud controls.
 
 ## Permissions Unpaged requests
 

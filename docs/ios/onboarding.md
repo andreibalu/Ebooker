@@ -25,13 +25,13 @@ This scene is the app's only up-front permission request (see `AGENTS.md` → Pl
 - Tapping a denied or restricted card opens the app's Settings page; there is no other error UI.
 - Cards seed from live authorization status and re-seed when `scenePhase` returns to `.active`, catching grants made in Settings.
 - The scene is skippable and never blocks scrolling. When both grants come from this scene's buttons, it auto-advances after a short delay if the user is still on it.
-- The Done summary's "Voice access" row reads the same state.
+- The Done summary's "Voice access" row reads the same state. Settings → **Permissions** (`SettingsPermissionsRow` / `PermissionDisplayState`) is read-only, re-reads on appear and `scenePhase` active, and links to iOS Settings without prompting.
 
 ## Informational scenes
 
 The Apple Intelligence scene explains features only: no paywall, no toggles. Purchase state stays out of every scene.
 
-The iCloud scene ends with a "Sync with iCloud · Free" toggle bound to `iCloudSyncEnabled`, the key Settings uses. Its caption follows the sync gate's relaunch rule ("Starts the next time you open Unpaged."), and without a signed-in iCloud account the toggle is disabled and says how to sign in. Audio in iCloud needs sync to be active, so it is mentioned there and offered only in Settings.
+The iCloud scene ends with a "Sync with iCloud · Free" toggle bound to `iCloudSyncEnabled`, the key Settings uses. Its graphic (`OBSyncGraphic`) shows two iPhones ("This iPhone" and "Another iPhone", matching `TARGETED_DEVICE_FAMILY = 1`), and its copy reads "Pick up on another iPhone…" / "…syncs across your iPhones.". Its caption follows the sync gate's relaunch rule ("Starts the next time you open Unpaged."), and without a signed-in iCloud account the toggle is disabled and says how to sign in. Audio in iCloud needs sync to be active, so it is mentioned there and offered only in Settings.
 
 ## Visual rules
 

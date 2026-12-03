@@ -52,7 +52,7 @@ Check `NetworkMonitor.shared.isConnected` before sample playback, sync and strea
 - One track transfers at a time per job. Any track error fails the whole job with no automatic retry; Retry resumes a failed job from the tracks whose files still exist. On relaunch, background tasks with no manifest are cancelled.
 - `didFinishDownloadingTo` moves the file synchronously; URLSession deletes it when the callback returns, so a move inside a `Task` loses the file. The system completion handler fires only after queued events drain (`BackgroundEventDrain`).
 - `LibriVoxDownloadService.prepareDownload` lists tracks; finishing tags `isFreeBook = true` and `catalogId = book.id`, keeps each track's `remoteURLString`, and promotes an existing streaming or archived row in place.
-- `DownloadLiveActivityController` mirrors progress into a Live Activity rendered by the `PagelessDownloadActivity` extension. `DownloadActivityAttributes.swift` is compiled into both targets.
+- `DownloadLiveActivityHub` (`Downloads/DownloadLiveActivityHub.swift`) is the single `@MainActor` owner of the download Live Activity keyed by `DownloadActivitySource` (`.librivox`, `.audiobookshelf`). Both `LibriVoxDownloadManager` and `ABSDownloadManager` report into it via `DownloadActivityEntry` / `DownloadActivitySnapshot.aggregateAny`, and the activity ends only when every source is empty. `DownloadActivityAttributes.swift` is compiled into both targets and keeps its existing contract.
 
 ## Identity
 
