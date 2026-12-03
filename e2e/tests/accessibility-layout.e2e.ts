@@ -539,8 +539,10 @@ test('large text with Button Shapes and Bold Text keeps the Settings System sect
   await screen.getByTestId('settingsButton').tap();
   await expect(dismissButton(screen)).toBeVisible();
 
-  await dragUntilVisible(screen, screen.getByTestId('settings.shortcuts.link'));
+  // At this size the title and its button may not share a screen; find each in turn.
+  await dragUntilVisible(screen, screen.getByText('Shortcuts & Action Button').first());
   await expectReadable(screen, 'Shortcuts & Action Button');
+  await dragUntilVisible(screen, screen.getByTestId('settings.shortcuts.link'));
   await app.screenshot('a11y-layout-settings-shortcuts');
 
   await dragUntilVisible(screen, screen.getByTestId('settings.permissions.speech'));
