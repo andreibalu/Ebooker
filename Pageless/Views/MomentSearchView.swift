@@ -90,6 +90,9 @@ struct MomentSearchResults: View {
                                 .font(.subheadline)
                                 .accessibilityIdentifier("momentSearch.showAll")
                         }
+                        // `.contain` keeps Show All its own element; without it the header's id
+                        // lands on the button too and `momentSearch.showAll` is unreachable.
+                        .accessibilityElement(children: .contain)
                         .accessibilityIdentifier("momentSearch.focused")
                     } else if MomentSearch.words(query).isEmpty {
                         Text("Recent Moments").font(.subheadline.weight(.semibold))
