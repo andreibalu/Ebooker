@@ -57,3 +57,66 @@ Temporary. Fold durable rules into `docs/ios/*.md` before merge, then delete.
    status read-only with a link to iOS Settings; it never prompts (onboarding owns prompts). About
    footer shows `CFBundleShortVersionString (CFBundleVersion)` and a Support link to the site's
    `/support/`. Shortcuts row uses `ShortcutsLink`.
+
+## Decision review
+
+Opus 5.5 `high` (review of record) ran. The Antigravity Neon `high` review was skipped: the run
+failed with "No capacity available for model gemini-4-neon-high" (503), so the Opus review stands
+alone for this gate.
+
+## Decisions taken (supersede the proposals above where they differ)
+
+1. **Intent bridge.** A shared `@MainActor enum IntentBridge` (compiled into app + extension) holds
+   optional async closures (`togglePlayback(target: Bool?)`, `saveMoment()`, `toggleSleepTimer()`),
+   set in `AppDelegate.init` beside `AppDelegate.shared = self`. In the extension they stay nil and
+   the intents do nothing (never queue a flag). Detection is by the bridge, not the bundle suffix.
+   The play-latest logic moves out of `PagelessApp.handlePendingIntent` into one app-side engine
+   that the flag path, `unpaged://resume` and the intents all call, choosing books with
+   `LibraryBookVisibility`, not `isInActiveLibrary`. Before touching SwiftData, `perform()` checks
+   `UIApplication.shared.isProtectedDataAvailable`; failures (locked device, book not downloaded,
+   ABS offline, nothing to play) throw an error with a short message rather than silently no-op.
+   `PlayLatestBookIntent` and the new `TogglePlaybackIntent` use `openAppWhenRun = false`.
+2. **Controls.** `TogglePlaybackIntent: SetValueIntent, AudioPlaybackIntent` backs a
+   `ControlWidgetToggle`; `value` is the target state. A thin `SaveMomentControlIntent:
+   AudioPlaybackIntent` (shared file, calls the bridge) backs the Save Moment control;
+   `SaveMomentIntent.swift` stays app-only. `SetSleepTimerIntent: AudioPlaybackIntent` (shared)
+   cancels an active timer or arms `lastSleepTimerSeconds` (-1 = end of chapter); no-op error when
+   nothing plays. The snapshot gains `isPlaying`, written unthrottled on every play/pause
+   (including remote commands and interruptions) and written `false` at launch; the app calls
+   `ControlCenter.shared.reloadAllControls()` and reloads the widget timeline then. Continue
+   Listening's medium widget shows Pause while playing and runs `TogglePlaybackIntent`.
+   Physical-iPhone check owed: log `Bundle.main.bundlePath` in each `perform()` and confirm app
+   process from Control Center / Lock Screen with the app terminated, suspended and playing.
+3. **`AudiobookEntity` + `PlayAudiobookIntent`** as proposed, plus `EntityStringQuery`; app-only.
+   If an App Shortcut phrase takes the entity, call `updateAppShortcutParameters()` on library change.
+4. **Terms of Use** → `https://andreibalu.github.io/Ebooker/terms/` (accepted). Privacy link
+   unchanged in this slice.
+5. **Spotlight.** On-device `CSSearchableIndex`. Reconcile, don't rebuild: index the current set
+   (same unique id replaces), delete ids no longer present; skip unchanged items via an attribute
+   hash kept in a local (non-synced) file or `UserDefaults`; `beginBatch`/`endBatch`. Thumbnails
+   downscaled to ~180px. Reconcile on launch, on `scenePhase` active (throttled), on
+   `ModelContext.didSave` / the existing CloudKit import observer (`AppDelegate`), debounced.
+   Archiving a book deletes `moments.<bookUUID>`. No `contentURL`, no transcripts, no ABS server,
+   username, item id, remote URL or file path in any attribute. A unit test of the attribute
+   builder fails if any value contains `http`, `token` or a path.
+6. **Routes.** `UnpagedRoute.book(UUID)` / `.moment(UUID)` (`unpaged://book/<uuid>`,
+   `unpaged://moment/<uuid>`), resolved through `LibraryBookVisibility` with `existingModel`-safe
+   lookups. Book → its `AudiobookDetailView`, no autoplay. Moment of a visible book → book detail
+   with the moment highlighted; moment of an archived/hidden book → Library search sheet, Moments
+   scope, filtered to it. Unknown ids → Library. Spotlight taps (`CSSearchableItemActionType`) map
+   to the same routes through `router.pendingRoute`, so cold launches keep them.
+7. **CarPlay.** Search: visible library via `LibrarySearch`, then the cached ABS browse items when
+   connected, then LibriVox / free catalog; results already in the library collapse to the library
+   row. Moments go through `SaveMomentAction.saveCurrentMoment`, keeping the `currentAudiobook`
+   guard. Root tabs honor `startOnFreeBooks`; library rows get thumbnails (cover or
+   `GeneratedCoverView.renderImage`).
+8. **Download Live Activity hub.** One `@MainActor` owner of the activity, keyed by source;
+   `DownloadActivityAggregation.aggregate` generalised over a small entry protocol; LibriVox and
+   ABS managers report into the hub, and the activity ends only when every source is empty. ABS
+   jobs map `completed.count / tracks.count`, failed on `error`, complete on finalize. No URL in
+   `failureMessage`. Attributes contract unchanged. Unit test: LibriVox finishes while ABS runs →
+   activity stays.
+9. **Settings** as proposed; the Storage row is labelled "Downloaded audio" and also counts
+   `Application Support/ABSDownloads` staging. Plus spec items: semantic Dynamic Type with caps for
+   chrome, `.isSelected` on `HomeTabRow`, onboarding sync art iPhone-to-iPhone,
+   `togglePlayPauseCommand` in `NowPlayingUpdater`.
