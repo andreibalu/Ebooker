@@ -36,8 +36,14 @@ final class SpotlightIndexingService {
     private var needsAnotherPass = false
     private var lastPassAt: Date?
 
+    /// A named index, not `.default()`: only a named index supports batches (`beginIndexBatch`
+    /// on the default one raises "Batching not supported" and kills the app).
+    nonisolated static func makeIndex() -> CSSearchableIndex {
+        CSSearchableIndex(name: "Unpaged")
+    }
+
     init(
-        index: CSSearchableIndex = .default(),
+        index: CSSearchableIndex = SpotlightIndexingService.makeIndex(),
         stateURL: URL = SpotlightIndexingService.defaultStateURL()
     ) {
         self.index = index
