@@ -690,7 +690,6 @@ private struct SettingsInlinePicker<Option: Identifiable & RawRepresentable>: Vi
                             .lineSpacing(1)
                             .multilineTextAlignment(.leading)
                     }
-                    .layoutPriority(1)
                     Spacer(minLength: 8)
                     Text(currentTitle)
                         .font(.subheadline.weight(isExpanded ? .semibold : .regular))
