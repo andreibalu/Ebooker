@@ -55,9 +55,11 @@ test('live LibriVox search resolves real tracks and adds a streaming book', {
   // the same task in Library immediately, bounding transferred audio.
   await device.back();
   await tapVisibleCenter(screen.getByTestId('libraryTab'));
-  await expect(screen.getByRole('button', 'Cancel download')).toBeVisible();
-  await tapVisibleCenter(screen.getByRole('button', 'Cancel download'));
-  await expect(screen.getByRole('button', 'Cancel download')).toBeHidden({ timeout: 30_000 });
+  // The book's Library card carries the download ring; its dialog confirms the cancel.
+  await expect(screen.getByRole('button', 'Cancel Download').first()).toBeVisible();
+  await tapVisibleCenter(screen.getByRole('button', 'Cancel Download').first());
+  await tapVisibleCenter(screen.getByRole('button', 'Cancel Download').last());
+  await expect(screen.getByRole('button', 'Cancel Download')).toBeHidden({ timeout: 30_000 });
   await tapVisibleCenter(screen.getByTestId('shelvesTab'));
   await expect(screen.getByText('Pride and Prejudice', { exact: true }).first()).toBeVisible();
   await tapVisibleCenter(screen.getByRole('button', /^\d{2}, Pride and Prejudice, /).first());
