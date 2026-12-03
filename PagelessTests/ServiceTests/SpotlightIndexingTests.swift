@@ -129,4 +129,102 @@ struct SpotlightIndexingTests {
         #expect(plan.deleteDomains == ["moments.\(bookB.uuidString)"])
         #expect(plan.newState.keys.sorted() == [a.uniqueIdentifier])
     }
+
+    /// Fails if a new build wipes the index (a window with nothing findable while thumbnails
+    /// re-render) instead of re-sending over the same ids, or if the ids that left the library
+    /// since the old build then linger in Spotlight.
+    @Test func newBuildResendsEverythingWithoutDroppingTheRemovals() {
+        let bookA = UUID(), bookB = UUID()
+        let a = entry("book.\(bookA.uuidString)", title: "A")
+        let b = entry("book.\(bookB.uuidString)", title: "B")
+        let stored = SpotlightReconcilePlan.make(current: [a, b], stored: [:]).newState
+
+        let plan = SpotlightReconcilePlan.make(current: [a], stored: stored, resendAll: true)
+        #expect(plan.index == [a])
+        #expect(plan.deleteIdentifiers == [b.uniqueIdentifier])
+        #expect(plan.deleteDomains == ["moments.\(bookB.uuidString)"])
+    }
+
+    // MARK: Save filter (F2)
+
+    private func lastSave(of context: ModelContext, _ change: () throws -> Void) throws -> Notification {
+        var captured: Notification?
+        let token = NotificationCenter.default.addObserver(
+            forName: ModelContext.didSave, object: context, queue: nil
+        ) { captured = $0 }
+        defer { NotificationCenter.default.removeObserver(token) }
+        try change()
+        try context.save()
+        return try #require(captured)
+    }
+
+    private func knownRecord(for books: [Audiobook]) -> [String: String] {
+        var entries: [SpotlightEntry] = []
+        for book in books where SpotlightSaveFilter.isVisible(book) {
+            entries.append(SpotlightEntry.book(book))
+            entries += book.moments.compactMap(SpotlightEntry.moment)
+        }
+        return SpotlightReconcilePlan.make(current: entries, stored: [:]).newState
+    }
+
+    /// Fails if a progress-only save (playback writes one every 5 s) schedules a pass, which would
+    /// fetch every book and fault every moment on the main actor throughout a listening session,
+    /// and fails if a change the index shows (rename, archive, new moment, deletion) is ignored.
+    @Test func saveFilterIgnoresProgressAndCatchesIndexedChanges() throws {
+        let container = try makeContainer()
+        let context = container.mainContext
+        let book = Audiobook(title: "Book", author: "Author", folderName: "f", isDownloaded: true)
+        context.insert(book)
+        let moment = Moment(trackIndex: 0, time: 5, label: "Mark", audiobook: book)
+        context.insert(moment)
+        try context.save()
+        let known = knownRecord(for: [book])
+        #expect(known.count == 2)
+
+        // Playback: progress, last played, a reading session. None changes what is indexed.
+        let progress = try lastSave(of: context) {
+            book.progressTime = 120
+            book.lastPlayedAt = .now
+            context.insert(ReadingSession(date: .now, dayKey: "2026-12-03", hour: 9, minutes: 1,
+                                          bookID: book.id, bookTitle: "Book", bookAuthor: "Author",
+                                          isFreeBook: false))
+        }
+        #expect(!SpotlightSaveFilter.shouldReconcile(for: progress, known: known))
+
+        let renamed = try lastSave(of: context) { book.title = "Book, renamed" }
+        #expect(SpotlightSaveFilter.shouldReconcile(for: renamed, known: known))
+
+        let momentRenamed = try lastSave(of: context) { moment.label = "New mark" }
+        #expect(SpotlightSaveFilter.shouldReconcile(for: momentRenamed, known: known))
+
+        let inserted = try lastSave(of: context) {
+            context.insert(Moment(trackIndex: 0, time: 9, label: "Second", audiobook: book))
+        }
+        #expect(SpotlightSaveFilter.shouldReconcile(for: inserted, known: known))
+
+        let archived = try lastSave(of: context) { book.isArchived = true }
+        #expect(SpotlightSaveFilter.shouldReconcile(for: archived, known: known))
+
+        let deleted = try lastSave(of: context) { context.delete(moment) }
+        #expect(SpotlightSaveFilter.shouldReconcile(for: deleted, known: known))
+    }
+
+    /// Fails if a hidden book's progress saves (an archived or cloud-only book) are treated as
+    /// index changes, or if a book that becomes visible again is missed.
+    @Test func saveFilterTracksVisibilityOfUpdatedBooks() throws {
+        let container = try makeContainer()
+        let context = container.mainContext
+        let hidden = Audiobook(title: "Hidden", folderName: "h", isDownloaded: true)
+        hidden.isArchived = true
+        context.insert(hidden)
+        try context.save()
+        let known = knownRecord(for: [hidden])
+        #expect(known.isEmpty)
+
+        let progress = try lastSave(of: context) { hidden.progressTime = 3 }
+        #expect(!SpotlightSaveFilter.shouldReconcile(for: progress, known: known))
+
+        let restored = try lastSave(of: context) { hidden.isArchived = false }
+        #expect(SpotlightSaveFilter.shouldReconcile(for: restored, known: known))
+    }
 }

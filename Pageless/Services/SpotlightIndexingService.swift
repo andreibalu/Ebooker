@@ -26,6 +26,10 @@ final class SpotlightIndexingService {
     /// Becoming active only re-checks when no pass ran this recently.
     private static let activeThrottle: TimeInterval = 60
     private static let thumbnailSide: CGFloat = 180
+    /// The launch pass waits, so the first seconds after opening the app go to the UI.
+    private static let launchDelay: Duration = .seconds(5)
+    /// Generated covers render on the main actor (`ImageRenderer`), so they go a few at a time.
+    private static let generatedCoverChunk = 6
 
     private let index: CSSearchableIndex
     private let stateURL: URL
@@ -35,6 +39,10 @@ final class SpotlightIndexingService {
     private var isReconciling = false
     private var needsAnotherPass = false
     private var lastPassAt: Date?
+    /// True from `start` until the launch pass begins, so a save during the delay doesn't pull it forward.
+    private var isLaunchPassPending = false
+    /// The id → hash record of what Spotlight holds, for judging whether a save changed anything.
+    private var knownHashes: [String: String]?
 
     /// A named index, not `.default()`: only a named index supports batches (`beginIndexBatch`
     /// on the default one raises "Batching not supported" and kills the app).
@@ -64,8 +72,8 @@ final class SpotlightIndexingService {
         guard CSSearchableIndex.isIndexingAvailable() else { return }
 
         let center = NotificationCenter.default
-        observers.append(center.addObserver(forName: ModelContext.didSave, object: nil, queue: .main) { _ in
-            MainActor.assumeIsolated { SpotlightIndexingService.shared.scheduleReconcile() }
+        observers.append(center.addObserver(forName: ModelContext.didSave, object: nil, queue: .main) { notification in
+            MainActor.assumeIsolated { SpotlightIndexingService.shared.contextDidSave(notification) }
         })
         observers.append(center.addObserver(
             forName: NSPersistentCloudKitContainer.eventChangedNotification,
@@ -85,7 +93,16 @@ final class SpotlightIndexingService {
         ) { _ in
             MainActor.assumeIsolated { SpotlightIndexingService.shared.applicationDidBecomeActive() }
         })
-        scheduleReconcile(after: .zero)
+        knownHashes = loadRecord().hashes
+        isLaunchPassPending = true
+        scheduleReconcile(after: Self.launchDelay)
+    }
+
+    /// Only a save that touched a book or moment, in a way the index shows, earns a pass. Playback
+    /// saves progress every few seconds and must not.
+    private func contextDidSave(_ notification: Notification) {
+        guard SpotlightSaveFilter.shouldReconcile(for: notification, known: knownHashes) else { return }
+        scheduleReconcile()
     }
 
     private func applicationDidBecomeActive() {
@@ -95,12 +112,15 @@ final class SpotlightIndexingService {
 
     func scheduleReconcile(after delay: Duration = SpotlightIndexingService.debounce) {
         guard container != nil else { return }
+        // The launch pass already covers anything saved while it waits.
+        if isLaunchPassPending, delay == Self.debounce { return }
         pending?.cancel()
         pending = Task { [weak self] in
             if delay > .zero {
                 try? await Task.sleep(for: delay)
                 guard !Task.isCancelled else { return }
             }
+            self?.isLaunchPassPending = false
             await self?.reconcile()
         }
     }
@@ -145,34 +165,56 @@ final class SpotlightIndexingService {
             }
         }
 
-        let stored = loadState()
-        let plan = SpotlightReconcilePlan.make(current: current, stored: stored ?? [:])
-        if stored != nil, plan.isEmpty { return }
-
-        var thumbnails: [String: Data] = [:]
-        let items = plan.index.map { entry -> CSSearchableItem in
-            let key = entry.coverTitle + "|" + String(entry.coverFingerprint ?? -1)
-            if thumbnails[key] == nil, let book = coverSources[entry.uniqueIdentifier] {
-                thumbnails[key] = Self.thumbnail(for: book)
-            }
-            return entry.searchableItem(thumbnailData: thumbnails[key])
+        let record = loadRecord()
+        let plan = SpotlightReconcilePlan.make(
+            current: current,
+            stored: record.hashes ?? [:],
+            resendAll: record.isFromOtherBuild
+        )
+        if record.hashes != nil, plan.isEmpty {
+            knownHashes = plan.newState
+            return
         }
 
+        // Cover bytes are captured here (model access is main-actor) and decoded and re-encoded
+        // off it; only generated covers, which need `ImageRenderer`, render on the main actor.
+        var coverData: [String: Data] = [:]
+        var coverTitles: [String: String] = [:]
+        for entry in plan.index {
+            let key = Self.thumbnailKey(entry)
+            guard coverData[key] == nil, coverTitles[key] == nil, let book = coverSources[entry.uniqueIdentifier]
+            else { continue }
+            if let data = book.coverArtData { coverData[key] = data }
+            coverTitles[key] = book.title
+        }
+        var thumbnails = await Self.downscaledThumbnails(coverData)
+        let missing = coverTitles.filter { thumbnails[$0.key] == nil }
+        var rendered = 0
+        for (key, title) in missing {
+            thumbnails[key] = Self.generatedThumbnail(title: title)
+            rendered += 1
+            if rendered % Self.generatedCoverChunk == 0 { await Task.yield() }
+        }
+        let items = plan.index.map { $0.searchableItem(thumbnailData: thumbnails[Self.thumbnailKey($0)]) }
+
         do {
-            // No record (first run, purged Caches, new build): clear whatever an earlier pass or
-            // install left, so nothing stale survives. Otherwise one batch carries the whole diff.
-            if stored == nil {
+            // No record at all (first run, purged Caches): clear whatever an earlier install left, so
+            // nothing stale survives. A record from an older build re-sends over the same ids and
+            // deletes only the ids that left. Otherwise one batch carries the whole diff.
+            if record.hashes == nil {
                 try await index.deleteAllSearchableItems()
             }
-            Self.queueBatch(on: index, plan: plan, items: items, hasRecord: stored != nil)
+            Self.queueBatch(on: index, plan: plan, items: items, hasRecord: record.hashes != nil)
             try await index.endBatch(withClientState: Data(plan.newState.count.description.utf8))
             saveState(plan.newState)
+            knownHashes = plan.newState
             Self.logger.info(
                 "Spotlight reconciled: \(items.count) indexed, \(plan.deleteIdentifiers.count) removed"
             )
         } catch {
             // Forget the record so the next pass starts clean.
             try? FileManager.default.removeItem(at: stateURL)
+            knownHashes = nil
             Self.logger.error("Spotlight indexing failed: \(error.localizedDescription, privacy: .public)")
         }
     }
@@ -201,13 +243,27 @@ final class SpotlightIndexingService {
 
     // MARK: - Thumbnails
 
-    private static func thumbnail(for book: Audiobook) -> Data? {
-        if let data = book.coverArtData, let scaled = downscaled(data) { return scaled }
-        return GeneratedCoverView.renderImage(title: book.title, side: thumbnailSide / UIScreen.main.scale)?
+    private static func thumbnailKey(_ entry: SpotlightEntry) -> String {
+        entry.coverTitle + "|" + String(entry.coverFingerprint ?? -1)
+    }
+
+    /// Decodes and re-encodes each cover off the main actor. A cover that can't be decoded is left
+    /// out, and the caller falls back to a generated one.
+    @concurrent
+    private static func downscaledThumbnails(_ covers: [String: Data]) async -> [String: Data] {
+        var result: [String: Data] = [:]
+        for (key, data) in covers {
+            if let scaled = downscaled(data) { result[key] = scaled }
+        }
+        return result
+    }
+
+    private static func generatedThumbnail(title: String) -> Data? {
+        GeneratedCoverView.renderImage(title: title, side: thumbnailSide / UIScreen.main.scale)?
             .jpegData(compressionQuality: 0.8)
     }
 
-    private static func downscaled(_ data: Data) -> Data? {
+    nonisolated private static func downscaled(_ data: Data) -> Data? {
         guard let source = CGImageSourceCreateWithData(data as CFData, nil) else { return nil }
         let options: [CFString: Any] = [
             kCGImageSourceCreateThumbnailFromImageAlways: true,
@@ -229,14 +285,19 @@ final class SpotlightIndexingService {
         Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? ""
     }
 
-    /// Nil when there is no usable record. A new build starts over, in case the system dropped
-    /// the index during the update.
-    private func loadState() -> [String: String]? {
+    /// What this device last sent. `hashes` is nil when there is no usable record (first run, purged
+    /// Caches). A record from an older build keeps its hashes, to know which ids left, but is
+    /// flagged so every item is re-sent in case the system dropped the index during the update.
+    private struct Record {
+        var hashes: [String: String]?
+        var isFromOtherBuild = false
+    }
+
+    private func loadRecord() -> Record {
         guard let data = try? Data(contentsOf: stateURL),
-              let state = try? JSONDecoder().decode(State.self, from: data),
-              state.build == Self.currentBuild
-        else { return nil }
-        return state.hashes
+              let state = try? JSONDecoder().decode(State.self, from: data)
+        else { return Record(hashes: nil) }
+        return Record(hashes: state.hashes, isFromOtherBuild: state.build != Self.currentBuild)
     }
 
     private func saveState(_ hashes: [String: String]) {

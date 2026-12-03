@@ -6,6 +6,7 @@
 import CoreSpotlight
 import CryptoKit
 import Foundation
+import SwiftData
 import UniformTypeIdentifiers
 
 /// What one book or moment puts into the on-device Spotlight index, built from the model with no
@@ -119,6 +120,87 @@ struct SpotlightEntry: Equatable, Sendable {
     }
 }
 
+/// Decides whether a `ModelContext.didSave` can have changed what Spotlight shows. Playback saves
+/// the book's progress every 5 seconds; running a full pass for each (fetch every book, fault
+/// moments, hash, read the record) would tax the main actor for the whole time someone listens.
+enum SpotlightSaveFilter {
+    private static let indexedEntities: Set<String> = [
+        String(describing: Audiobook.self), String(describing: Moment.self), String(describing: AudioTrack.self),
+    ]
+
+    static func isIndexed(_ id: PersistentIdentifier) -> Bool {
+        indexedEntities.contains(id.entityName)
+    }
+
+    private static func isIndexedRecord(_ id: PersistentIdentifier) -> Bool {
+        id.entityName != String(describing: AudioTrack.self) && isIndexed(id)
+    }
+
+    /// Inserting or deleting a book or moment always matters (a track insert or delete rides on its
+    /// book's). A track update counts only through its book: a finished download rewrites the track's
+    /// file name, and whether the book has audio on this device decides if it is indexed.
+    ///
+    /// Inserting or deleting a book or moment always matters. Updating one matters only when its
+    /// entry, or whether it is in the index at all, differs from what was last sent.
+    static func shouldReconcile(
+        inserted: [PersistentIdentifier],
+        updated: [PersistentIdentifier],
+        deleted: [PersistentIdentifier],
+        updateChangesIndex: (PersistentIdentifier) -> Bool
+    ) -> Bool {
+        if inserted.contains(where: isIndexedRecord) || deleted.contains(where: isIndexedRecord) { return true }
+        return updated.contains { isIndexed($0) && updateChangesIndex($0) }
+    }
+
+    /// Whether `model` would be indexed differently from the `known` id → hash record.
+    @MainActor
+    static func differsFromIndex(_ model: any PersistentModel, known: [String: String]) -> Bool {
+        if let track = model as? AudioTrack {
+            guard let book = track.audiobook else { return false }
+            return differsFromIndex(book, known: known)
+        }
+        if let book = model as? Audiobook {
+            let id = SpotlightEntry.bookIdentifier(book.id)
+            guard isVisible(book) else { return known[id] != nil }
+            return known[id] != SpotlightEntry.book(book).contentHash
+        }
+        if let moment = model as? Moment {
+            let id = SpotlightEntry.momentIdentifier(moment.id)
+            guard let book = moment.audiobook, isVisible(book), let entry = SpotlightEntry.moment(moment) else {
+                return known[id] != nil
+            }
+            return known[id] != entry.contentHash
+        }
+        return false
+    }
+
+    @MainActor
+    static func isVisible(_ book: Audiobook) -> Bool {
+        LibraryBookVisibility.includes(book, tab: .allBooks, downloadEntry: nil)
+    }
+
+    /// Reads a `didSave` notification. A save that can't be read, or that invalidated everything,
+    /// counts as relevant.
+    @MainActor
+    static func shouldReconcile(for notification: Notification, known: [String: String]?) -> Bool {
+        guard let userInfo = notification.userInfo,
+              let context = notification.object as? ModelContext
+        else { return true }
+        func ids(_ key: ModelContext.NotificationKey) -> [PersistentIdentifier] {
+            userInfo[key.rawValue] as? [PersistentIdentifier] ?? []
+        }
+        if userInfo[ModelContext.NotificationKey.invalidatedAllIdentifiers.rawValue] != nil { return true }
+        return shouldReconcile(
+            inserted: ids(.insertedIdentifiers),
+            updated: ids(.updatedIdentifiers),
+            deleted: ids(.deletedIdentifiers)
+        ) { id in
+            guard let known else { return true }
+            return differsFromIndex(context.model(for: id), known: known)
+        }
+    }
+}
+
 /// What a reconcile pass sends to Spotlight, given what is indexed now and what this device
 /// recorded sending last time.
 struct SpotlightReconcilePlan: Equatable {
@@ -133,13 +215,20 @@ struct SpotlightReconcilePlan: Equatable {
 
     var isEmpty: Bool { index.isEmpty && deleteIdentifiers.isEmpty && deleteDomains.isEmpty }
 
-    static func make(current: [SpotlightEntry], stored: [String: String]) -> SpotlightReconcilePlan {
+    /// `resendAll` re-sends every current entry whatever `stored` says, for a new build (the system
+    /// may have dropped the index during the update). Unique ids replace in place, so nothing is
+    /// wiped first, and `stored` still tells which ids left.
+    static func make(
+        current: [SpotlightEntry],
+        stored: [String: String],
+        resendAll: Bool = false
+    ) -> SpotlightReconcilePlan {
         var newState: [String: String] = [:]
         var index: [SpotlightEntry] = []
         for entry in current where newState[entry.uniqueIdentifier] == nil {
             let hash = entry.contentHash
             newState[entry.uniqueIdentifier] = hash
-            if stored[entry.uniqueIdentifier] != hash { index.append(entry) }
+            if resendAll || stored[entry.uniqueIdentifier] != hash { index.append(entry) }
         }
         let stale = stored.keys.filter { newState[$0] == nil }.sorted()
         let staleBookDomains = stale.compactMap { id -> String? in
