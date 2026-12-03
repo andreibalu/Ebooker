@@ -1,0 +1,132 @@
+//
+//  SpotlightIndexingTests.swift
+//  PagelessTests
+//
+//  Isolated on purpose (slice 10, decision 5). E2E can't read the Spotlight index, so two rules
+//  live here: no private value reaches an indexed attribute, and a reconcile pass sends only what
+//  changed and removes what left.
+//
+
+import CoreSpotlight
+import Foundation
+import SwiftData
+import Testing
+@testable import Pageless
+
+@MainActor
+struct SpotlightIndexingTests {
+    private func makeContainer() throws -> ModelContainer {
+        let schema = Schema([Audiobook.self, AudioTrack.self, Moment.self, ReadingSession.self])
+        let config = ModelConfiguration(schema: schema, isStoredInMemoryOnly: true, cloudKitDatabase: .none)
+        return try ModelContainer(for: schema, configurations: [config])
+    }
+
+    private let transcriptMarker = "Zanzibar-transcript-words"
+
+    /// Fails when any attribute carries a transcript, an Audiobookshelf item id, a server or
+    /// track URL, a token or a file path: the leak the privacy decision forbids.
+    @Test func attributesCarryNoPrivateValues() throws {
+        let container = try makeContainer()
+        let context = container.mainContext
+        let book = Audiobook(
+            title: "The Long Voyage",
+            author: "Ada Example",
+            folderName: "Long Voyage Folder",
+            coverArtData: Data(repeating: 1, count: 64),
+            absItemID: "li_private_item_42",
+            isDownloaded: false
+        )
+        book.seriesName = "Sea Tales"
+        book.seriesSequence = "2"
+        context.insert(book)
+        let track = AudioTrack(title: "Part 1", originalFileName: "part1.m4b", storedFileName: "stored-part1.m4b",
+                               orderIndex: 0, duration: 60, audiobook: book)
+        track.remoteURLString = "http://abs.local:13378/api/items/li_private_item_42/file/1?token=secret-token"
+        context.insert(track)
+        let moment = Moment(trackIndex: 0, time: 12, label: "Storm warning", audiobook: book,
+                            transcript: "\(transcriptMarker) about the storm", notes: "Read again")
+        moment.quoteLine = "The sea was angry"
+        context.insert(moment)
+        try context.save()
+
+        let entries = [SpotlightEntry.book(book), try #require(SpotlightEntry.moment(moment))]
+        for entry in entries {
+            let attributes = entry.attributeSet(thumbnailData: nil)
+            #expect(attributes.contentURL == nil)
+            #expect(attributes.url == nil)
+            let values = entry.attributeValues + [attributes.title, attributes.displayName,
+                                                  attributes.contentDescription].compactMap { $0 }
+                + (attributes.keywords ?? []) + (attributes.authorNames ?? [])
+            for value in values {
+                let lowered = value.lowercased()
+                #expect(!lowered.contains("http"), "\(value)")
+                #expect(!lowered.contains("token"), "\(value)")
+                #expect(!lowered.contains("li_private_item_42"), "\(value)")
+                #expect(!value.contains(transcriptMarker), "\(value)")
+                #expect(!value.contains("/"), "path-like value: \(value)")
+                #expect(!value.contains("Long Voyage Folder") && !value.contains("stored-part1"), "\(value)")
+            }
+        }
+        // What is meant to be there is there, so the check above isn't passing on empty entries.
+        #expect(entries[1].contentDescription?.contains("The sea was angry") == true)
+        #expect(entries[0].contentDescription?.contains("Sea Tales #2") == true)
+    }
+
+    /// Ids and domains match what the router parses back. A mismatch makes a Spotlight tap land
+    /// on the Library instead of the item.
+    @Test func identifiersRoundTripThroughTheRoute() throws {
+        let container = try makeContainer()
+        let context = container.mainContext
+        let book = Audiobook(title: "Book", folderName: "f")
+        context.insert(book)
+        let moment = Moment(trackIndex: 0, time: 1, label: "M", audiobook: book)
+        context.insert(moment)
+
+        let bookEntry = SpotlightEntry.book(book)
+        let momentEntry = try #require(SpotlightEntry.moment(moment))
+        #expect(UnpagedRoute(spotlightIdentifier: bookEntry.uniqueIdentifier) == .book(book.id))
+        #expect(UnpagedRoute(spotlightIdentifier: momentEntry.uniqueIdentifier) == .moment(moment.id))
+        #expect(bookEntry.domainIdentifier == "books")
+        #expect(momentEntry.domainIdentifier == "moments.\(book.id.uuidString)")
+    }
+
+    private func entry(_ id: String, title: String, kind: SpotlightEntry.Kind = .book) -> SpotlightEntry {
+        SpotlightEntry(kind: kind, uniqueIdentifier: id, domainIdentifier: "books", title: title,
+                       contentDescription: nil, authorNames: [], keywords: [], coverFingerprint: nil,
+                       coverTitle: title)
+    }
+
+    /// Fails if an unchanged library is re-sent on every pass (each save would rewrite the whole
+    /// index), or if a changed item is skipped.
+    @Test func reconcileSendsOnlyNewAndChangedItems() {
+        let bookA = UUID(), bookB = UUID()
+        let a = entry("book.\(bookA.uuidString)", title: "A")
+        let b = entry("book.\(bookB.uuidString)", title: "B")
+        let first = SpotlightReconcilePlan.make(current: [a, b], stored: [:])
+        #expect(first.index == [a, b])
+        #expect(first.deleteIdentifiers.isEmpty)
+
+        let unchanged = SpotlightReconcilePlan.make(current: [a, b], stored: first.newState)
+        #expect(unchanged.isEmpty)
+
+        let renamed = entry(b.uniqueIdentifier, title: "B, renamed")
+        let changed = SpotlightReconcilePlan.make(current: [a, renamed], stored: first.newState)
+        #expect(changed.index == [renamed])
+        #expect(changed.deleteIdentifiers.isEmpty)
+    }
+
+    /// Fails if an archived or deleted book, or its moments, stays findable in Spotlight.
+    @Test func reconcileDeletesStaleBooksAndTheirMomentDomain() {
+        let bookA = UUID(), bookB = UUID(), momentB = UUID()
+        let a = entry("book.\(bookA.uuidString)", title: "A")
+        let b = entry("book.\(bookB.uuidString)", title: "B")
+        let m = entry("moment.\(momentB.uuidString)", title: "M", kind: .moment(bookID: bookB))
+        let stored = SpotlightReconcilePlan.make(current: [a, b, m], stored: [:]).newState
+
+        let plan = SpotlightReconcilePlan.make(current: [a], stored: stored)
+        #expect(plan.index.isEmpty)
+        #expect(Set(plan.deleteIdentifiers) == [b.uniqueIdentifier, m.uniqueIdentifier])
+        #expect(plan.deleteDomains == ["moments.\(bookB.uuidString)"])
+        #expect(plan.newState.keys.sorted() == [a.uniqueIdentifier])
+    }
+}

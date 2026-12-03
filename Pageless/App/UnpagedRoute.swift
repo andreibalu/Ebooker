@@ -6,6 +6,7 @@
 import CoreSpotlight
 import Foundation
 import Observation
+import SwiftData
 
 enum UnpagedRoute: Equatable, Sendable {
     case downloads
@@ -162,5 +163,45 @@ final class UnpagedRouter {
     /// arrive: that file is fresh.
     func sweepLeftoverInboxFiles() {
         AppInbox.sweep()
+    }
+}
+
+/// Where a book or moment route lands (slice 10, decision 6). Lookups go by the model's UUID and
+/// skip a row already marked deleted, so a link to a book iCloud just removed lands on the Library
+/// instead of trapping on a dead model.
+enum UnpagedRouteDestination: Equatable {
+    /// The book's detail screen, with an optional moment to highlight.
+    case bookDetail(Audiobook, highlightMomentID: UUID?)
+    /// The search sheet's Moments scope showing this one moment: its book is not in the Library.
+    case momentSearch(UUID)
+    /// Unknown, deleted or hidden: the Library tab, no error.
+    case library
+
+    @MainActor
+    static func resolve(
+        _ route: UnpagedRoute,
+        in context: ModelContext,
+        downloadEntry: (Audiobook) -> LibriVoxDownloadManager.Entry? = { _ in nil }
+    ) -> UnpagedRouteDestination? {
+        func isVisible(_ book: Audiobook) -> Bool {
+            LibraryBookVisibility.includes(book, tab: .allBooks, downloadEntry: downloadEntry(book))
+        }
+        switch route {
+        case .book(let id):
+            var descriptor = FetchDescriptor<Audiobook>(predicate: #Predicate { $0.id == id })
+            descriptor.fetchLimit = 1
+            guard let book = (try? context.fetch(descriptor))?.first, !book.isDeleted, isVisible(book)
+            else { return .library }
+            return .bookDetail(book, highlightMomentID: nil)
+        case .moment(let id):
+            var descriptor = FetchDescriptor<Moment>(predicate: #Predicate { $0.id == id })
+            descriptor.fetchLimit = 1
+            guard let moment = (try? context.fetch(descriptor))?.first, !moment.isDeleted,
+                  let book = moment.audiobook, !book.isDeleted
+            else { return .library }
+            return isVisible(book) ? .bookDetail(book, highlightMomentID: id) : .momentSearch(id)
+        case .downloads, .resume, .library:
+            return nil
+        }
     }
 }

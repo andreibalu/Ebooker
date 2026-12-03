@@ -10,6 +10,9 @@ import SwiftUI
 struct AudiobookDetailView: View {
     let audiobook: Audiobook
     let openPlayer: () -> Void
+    /// A moment to show on arrival (`unpaged://moment/<uuid>`, a Spotlight tap): the list opens,
+    /// scrolls to it and marks it for a moment. Never starts playback.
+    let highlightMomentID: UUID?
 
     @EnvironmentObject private var player: AudioPlayerManager
     @EnvironmentObject private var plusEntitlement: PlusEntitlementStore
@@ -28,6 +31,9 @@ struct AudiobookDetailView: View {
     @State private var showFilterSheet = false
     @State private var tracksExpanded = false
     @State private var momentsExpanded = false
+    @State private var highlightedMomentID: UUID?
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var didApplyMomentHighlight = false
     @State private var folderSizeMB: Int?
     @State private var showMatchSheet = false
     @State private var hasCloudCandidates = false
@@ -60,9 +66,10 @@ struct AudiobookDetailView: View {
             && freeBackup != nil
     }
 
-    init(audiobook: Audiobook, openPlayer: @escaping () -> Void) {
+    init(audiobook: Audiobook, openPlayer: @escaping () -> Void, highlightMomentID: UUID? = nil) {
         self.audiobook = audiobook
         self.openPlayer = openPlayer
+        self.highlightMomentID = highlightMomentID
         self._viewModel = State(initialValue: AudiobookDetailViewModel(audiobook: audiobook))
     }
 
@@ -101,6 +108,7 @@ struct AudiobookDetailView: View {
     }
 
     var body: some View {
+        ScrollViewReader { scrollProxy in
         ScrollView {
             VStack(alignment: .leading, spacing: 24) {
                 WelcomeBackRecapCard(audiobook: audiobook,
@@ -125,6 +133,8 @@ struct AudiobookDetailView: View {
                 }
             }
             .padding(20)
+        }
+        .task { await applyMomentHighlight(scrollProxy) }
         }
         .background(Color.cream.ignoresSafeArea())
         .navigationTitle(audiobook.title)
@@ -527,6 +537,16 @@ struct AudiobookDetailView: View {
                                     modelContext.delete(moment)
                                     try? modelContext.save()
                                 }
+                                .overlay {
+                                    if highlightedMomentID == moment.id {
+                                        RoundedRectangle(cornerRadius: 16, style: .continuous)
+                                            .strokeBorder(Color.amber, lineWidth: 2)
+                                            .allowsHitTesting(false)
+                                            .accessibilityIdentifier("audiobookDetail.highlightedMoment")
+                                            .transition(.opacity)
+                                    }
+                                }
+                                .id(moment.id)
                             }
                         }
                         .padding(.top, 6)
@@ -710,6 +730,25 @@ struct AudiobookDetailView: View {
                 }
             }
         }
+    }
+
+    /// Opens the moments list on the routed moment once per screen. A filter hiding it is
+    /// cleared first, so the moment the user tapped in Spotlight is always the one shown.
+    private func applyMomentHighlight(_ proxy: ScrollViewProxy) async {
+        guard !didApplyMomentHighlight, let id = highlightMomentID,
+              audiobook.moments.contains(where: { $0.id == id })
+        else { return }
+        didApplyMomentHighlight = true
+        if !sortedFilteredMoments.contains(where: { $0.id == id }) { viewModel.clearFilters() }
+        momentsExpanded = true
+        highlightedMomentID = id
+        // Let the disclosure lay out its rows before scrolling to one.
+        try? await Task.sleep(for: .milliseconds(350))
+        withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.3)) {
+            proxy.scrollTo(id, anchor: .center)
+        }
+        try? await Task.sleep(for: .seconds(4))
+        withAnimation(.easeOut(duration: 0.4)) { highlightedMomentID = nil }
     }
 
     // MARK: - Moments / filters

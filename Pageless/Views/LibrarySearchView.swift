@@ -15,16 +15,36 @@ struct LibrarySearchView: View {
     @Environment(\.dismiss) private var dismiss
     @AppStorage(LibrarySettingsKey.searchScope) private var scopeRaw = LibrarySearchScope.books.rawValue
     @State private var query = ""
+    /// One moment to show alone in the Moments scope: a link or Spotlight tap to a moment whose
+    /// book the Library hides (archived). Typing or switching scope drops it. The stored scope
+    /// preference is left alone.
+    @State private var focusedMomentID: UUID?
     @FocusState private var searchFocused: Bool
 
+    init(focusMomentID: UUID? = nil, onOpenPlayer: @escaping () -> Void) {
+        self.onOpenPlayer = onOpenPlayer
+        _focusedMomentID = State(initialValue: focusMomentID)
+    }
+
     private var scope: LibrarySearchScope {
-        LibrarySearchScope(rawValue: scopeRaw) ?? .books
+        if focusedMomentID != nil { return .moments }
+        return LibrarySearchScope(rawValue: scopeRaw) ?? .books
+    }
+
+    private var scopeSelection: Binding<String> {
+        Binding(
+            get: { scope.rawValue },
+            set: { newValue in
+                focusedMomentID = nil
+                scopeRaw = newValue
+            }
+        )
     }
 
     var body: some View {
         NavigationStack {
             VStack(spacing: 0) {
-                Picker("Search in", selection: $scopeRaw) {
+                Picker("Search in", selection: scopeSelection) {
                     Text("Books").tag(LibrarySearchScope.books.rawValue)
                         .accessibilityIdentifier("librarySearch.scope.books")
                     Text("Moments").tag(LibrarySearchScope.moments.rawValue)
@@ -40,7 +60,8 @@ struct LibrarySearchView: View {
                 case .books:
                     BookSearchResults(query: query, onOpenPlayer: onOpenPlayer)
                 case .moments:
-                    MomentSearchResults(query: query, onOpenPlayer: onOpenPlayer)
+                    MomentSearchResults(query: query, onOpenPlayer: onOpenPlayer,
+                                        focusMomentID: focusedMomentID) { focusedMomentID = nil }
                 }
             }
             .background(Color.cream.ignoresSafeArea())
@@ -52,7 +73,11 @@ struct LibrarySearchView: View {
                 prompt: scope == .books ? "Search books" : "Search saved moments"
             )
             .searchFocused($searchFocused)
-            .task { searchFocused = true }
+            // A focused moment is the content: the keyboard would cover it.
+            .task { searchFocused = focusedMomentID == nil }
+            .onChange(of: query) { _, newValue in
+                if !newValue.isEmpty { focusedMomentID = nil }
+            }
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) {
                     Button("Done") { dismiss() }.accessibilityIdentifier("momentSearch.done")

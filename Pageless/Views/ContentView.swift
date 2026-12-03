@@ -165,6 +165,10 @@ struct ContentView: View {
     /// rebuild is the only way to pop every pushed screen.
     @State private var navigationStackID = 0
     @State private var selectedLibraryDownloadBook: LibriVoxBook?
+    /// A book pushed by `unpaged://book|moment/<uuid>` or a Spotlight tap.
+    @State private var routedBook: RoutedBookDetail?
+    /// The moment the search sheet opens on, for a moment whose book the Library hides.
+    @State private var searchFocusMomentID: UUID?
     private let gridColumns = [GridItem(.adaptive(minimum: 160, maximum: 260), spacing: 16)]
     private let screenHeight = UIScreen.main.bounds.height
 
@@ -202,6 +206,10 @@ struct ContentView: View {
                     // the lazy pager are dropped, and view-destination links there pop on reuse.
                     .navigationDestination(for: LibraryBookRoute.self) { route in
                         AudiobookDetailView(audiobook: route.book, openPlayer: openPlayer)
+                    }
+                    .navigationDestination(item: $routedBook) { route in
+                        AudiobookDetailView(audiobook: route.book, openPlayer: openPlayer,
+                                            highlightMomentID: route.highlightMomentID)
                     }
                     .navigationDestination(for: ABSGroupRoute.self) { route in
                         ABSBookGroupView(libraryID: route.libraryID, kind: route.kind, title: route.title,
@@ -304,6 +312,7 @@ struct ContentView: View {
         // The player sits under the sheet, so opening it waits for the sheet to close. Every way
         // the sheet opens the player (a moment, a book's Play, the pushed detail screen) comes here.
         .sheet(isPresented: $isLibrarySearchPresented, onDismiss: {
+            searchFocusMomentID = nil
             if openPlayerAfterSearch {
                 openPlayerAfterSearch = false
                 openPlayer()
@@ -312,7 +321,7 @@ struct ContentView: View {
             // A request keeps the token of the sheet it came from: a task started in this sheet
             // holds this closure, and the router's reset moves the token on.
             let requestToken = searchPlayRequestToken
-            LibrarySearchView {
+            LibrarySearchView(focusMomentID: searchFocusMomentID) {
                 if isLibrarySearchPresented {
                     openPlayerAfterSearch = true
                     isLibrarySearchPresented = false
@@ -326,6 +335,8 @@ struct ContentView: View {
             }
             .environmentObject(player)
             .environmentObject(plusEntitlementStore)
+            // A moment route while the sheet is up rebuilds it on the new moment.
+            .id(searchFocusMomentID)
         }
         .onChange(of: isLibrarySearchPresented) { _, isPresented in
             if isPresented { openPlayerAfterSearch = false }
@@ -546,6 +557,7 @@ struct ContentView: View {
         }
         .onChange(of: onboarding.isComplete) { _, _ in
             drainImportHandoff()
+            openPendingContentRoute()
         }
         .onChange(of: router.pendingRoute) { _, route in
             guard route == .downloads || route == .library else { return }
@@ -553,9 +565,34 @@ struct ContentView: View {
             isDownloadScrollPending = route == .downloads
             if let route { router.consume(route) }
         }
+        // Initial too: a Spotlight tap or link that cold-launched the app is already pending.
+        .onChange(of: router.pendingRoute, initial: true) { _, _ in
+            openPendingContentRoute()
+        }
     }
 
     // MARK: - Routing
+
+    /// Book and moment links (slice 10, decision 6). Never starts playback. Waits for onboarding,
+    /// whose finish picks the home tab and would otherwise cover the book.
+    private func openPendingContentRoute() {
+        guard onboarding.isComplete, let route = router.pendingRoute,
+              let destination = UnpagedRouteDestination.resolve(route, in: modelContext, downloadEntry: { book in
+                  book.catalogId.flatMap(downloadManager.entry(for:))
+              })
+        else { return }
+        router.consume(route)
+        resetToLibraryRoot()
+        switch destination {
+        case .bookDetail(let book, let momentID):
+            routedBook = RoutedBookDetail(book: book, highlightMomentID: momentID)
+        case .momentSearch(let momentID):
+            searchFocusMomentID = momentID
+            isLibrarySearchPresented = true
+        case .library:
+            break
+        }
+    }
 
     /// Closes the player and every root sheet, pops the stack and shows the Library tab.
     private func resetToLibraryRoot() {
@@ -573,6 +610,8 @@ struct ContentView: View {
         // The download Live Activity opens this link, often while the book's detail screen
         // that started the download is still pushed on top of the library.
         selectedLibraryDownloadBook = nil
+        routedBook = nil
+        searchFocusMomentID = nil
         // The stats screen is a boolean destination: leave it set and the rebuilt stack pushes it again.
         isReadingStatsPresented = false
         navigationStackID &+= 1
@@ -1398,4 +1437,10 @@ struct ContentView: View {
             }
         }
     }
+}
+
+/// A routed book detail: by value, so the screen stays if the book leaves the grid behind it.
+private struct RoutedBookDetail: Hashable {
+    let book: Audiobook
+    let highlightMomentID: UUID?
 }
