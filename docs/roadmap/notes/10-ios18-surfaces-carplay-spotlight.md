@@ -170,3 +170,17 @@ background `AudioPlaybackIntent`):
    appears in the book; Sleep Timer control arms, then cancels on second tap.
 6. Siri: "Play <book title> in Unpaged"; Shortcuts lists "Play Audiobook" with the book picker.
 7. AirPods stem click / car play-pause key toggles playback (`togglePlayPauseCommand`).
+
+## Layer 3 (CarPlay & downloads)
+
+Decisions filling gaps:
+
+- **CarPlay search & cache.** `CarPlaySearch.rank` (`Pageless/Services/CarPlaySearch.swift`) is a pure ranking function: visible library matches (from `LibraryBookVisibility` + `LibrarySearch.results`) first, then cached Audiobookshelf browse pages read directly from `Caches/Audiobookshelf/<sha256(baseURL\nusername)>/` via `CarPlayABSCache` (zero network calls), then legacy seed catalog, then local `LibriVoxBook` cache. Duplicates already in the library (`absItemID` / `catalogId`) collapse to the library row. Tapping an unadded ABS result fetches the expanded item and adds it as streaming via `AudiobookshelfLibraryService.addToLibrary`.
+- **CarPlay moments, tab order & thumbnails.** `saveCarPlayMoment()` keeps the `audioPlayer.currentAudiobook != nil` guard and delegates to `SaveMomentAction.saveCurrentMoment`, dropping `"CarPlay N"`. `makeRootTemplate()` orders tabs via `LibraryTab.order(startOnFreeBooks:)` and `refreshLibraryTemplates()` references stored template properties rather than hardcoded indices. Library and library-search rows render 96pt thumbnails (cover data downscaled off-main-actor via `preparingThumbnail(of:)`, else `GeneratedCoverView.renderImage(title:side:)`) cached in `NSCache`.
+- **Download Live Activity hub.** `DownloadLiveActivityHub` (`Pageless/Downloads/DownloadLiveActivityHub.swift`) is the single `@MainActor` owner of the activity keyed by `DownloadActivitySource` (`.librivox`, `.audiobookshelf`). `DownloadActivitySnapshot.aggregate` is generalized over `DownloadActivityEntry`; `LibriVoxDownloadRuntime` configures `DownloadLiveActivityHub.shared` and both `LibriVoxDownloadManager` and `ABSDownloadManager` report into it. `ABSDownloadManager.activityEntry(for:fraction:isComplete:)` maps `completed.count / tracks.count`, `.failed` on `error != nil` (sanitizing any URL, server host, or username out of `failureMessage`), and `.complete` for a 2s window on `finalize`. The activity ends only when every source is empty.
+- **Tests.** `CarPlaySearchTests` (source ranking, duplicate collapsing, folded multi-word ABS matching) and `DownloadLiveActivityHubTests` (LibriVox finishing while ABS runs, ABS job-to-entry mapping, credential/URL sanitization).
+
+Physical-device / CarPlay-simulator checks owed (cannot be exercised on standard iOS Simulator):
+
+1. CarPlay simulator / head unit: verify tab order follows `startOnFreeBooks`, library rows populate thumbnails without stutter, voice search returns Library -> ABS -> LibriVox order with no duplicates, and Save Moment creates a chapter/timestamp-named moment.
+2. Physical iPhone Lock Screen / Dynamic Island: start a LibriVox and an ABS download together, let LibriVox finish first, and confirm the Live Activity stays alive with ABS progress until ABS completes.
