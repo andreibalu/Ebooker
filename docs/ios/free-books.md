@@ -47,7 +47,7 @@ Check `NetworkMonitor.shared.isConnected` before sample playback, sync and strea
 
 ## Downloads
 
-- One session-wide `LibriVoxDownloadManager`, built by `LibriVoxDownloadRuntime`, owns progress, cancel, retry, failure and completion. Shelves, Library's pinned downloads and the detail screen all show its state; detail screens observe and request work, never own it.
+- One session-wide `LibriVoxDownloadManager`, built by `LibriVoxDownloadRuntime`, owns progress, cancel, retry, failure and completion. Shelves' downloads list, the Library grid's cards (`library.md` → Downloads on the cards) and the detail screen all show its state; detail screens observe and request work, never own it.
 - Transfers run on a background `URLSession` in `LibriVoxBackgroundDownloadCoordinator`, with per-job manifests on disk (`LibriVoxDownloadManifestStore`), so work survives suspension and relaunch. `AppDelegate` routes background-session events to it. The manager's `executor` initializer and `LibriVoxDownloadService.downloadAndImport` are reached only from tests; the coordinator is what ships.
 - One track transfers at a time per job. Any track error fails the whole job with no automatic retry; Retry resumes a failed job from the tracks whose files still exist. On relaunch, background tasks with no manifest are cancelled.
 - `didFinishDownloadingTo` moves the file synchronously; URLSession deletes it when the callback returns, so a move inside a `Task` loses the file. The system completion handler fires only after queued events drain (`BackgroundEventDrain`).

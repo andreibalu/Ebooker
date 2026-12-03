@@ -32,9 +32,9 @@ The catalog is saved gradually in the background. Search and filters stay availa
 
 Tap the bookmark button on any LibriVox book's details to add it to **Saved for Later**, a rail at the top of the Shelves tab. Your Saved for Later list stays on this iPhone and is not synced or restored by iCloud.
 
-Download progress stays visible in both **Shelves** and **Library**, even if you navigate away from the book. Downloads continue while Unpaged is suspended in the background and reconnect to their saved progress if iOS relaunches the app. You can cancel an active download or retry/dismiss a failed one from either tab.
+Download progress stays visible in both **Shelves** and **Library**, even if you navigate away from the book. In **Library**, a downloading book's cover dims and shows a progress ring, like an app downloading on the Home Screen; a book that isn't in your library yet appears at the start of the grid until it finishes. Downloads continue while Unpaged is suspended in the background and reconnect to their saved progress if iOS relaunches the app. Tap the ring to cancel a download, or to retry or remove a failed one; in Shelves, use the buttons in the downloads list.
 
-On supported iOS versions, Unpaged also shows one download Live Activity on the Lock Screen. Compatible iPhones show the same progress in the Dynamic Island. Multiple book downloads are combined into one activity; tap it to open **Library → Downloads**. You can disable Live Activities in **Settings → Unpaged → Live Activities** without disabling background downloads.
+On supported iOS versions, Unpaged also shows one download Live Activity on the Lock Screen. Compatible iPhones show the same progress in the Dynamic Island. Multiple book downloads are combined into one activity; tap it to open **Library** at your downloading books. You can disable Live Activities in **Settings → Unpaged → Live Activities** without disabling background downloads.
 
 At the top of the tab, **Collections** are hand-picked shelves of classics grouped by theme — for example Gothic & Horror, Detective & Mystery, or Short Listens you can finish in an afternoon. Every collection book streams, downloads, and samples exactly like the rest of the free catalog.
 
