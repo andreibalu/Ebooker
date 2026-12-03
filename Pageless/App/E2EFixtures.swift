@@ -400,6 +400,9 @@ enum E2EFixtures {
         if ProcessInfo.processInfo.arguments.contains("-e2e-library-mix") {
             try seedLibraryMix(context)
         }
+        if downloadCardsEnabled {
+            try seedDownloadCardBooks(context)
+        }
         let calendar = Calendar.current
         if ProcessInfo.processInfo.arguments.contains("-e2e-reading-streak-yesterday") {
             // Three-day streak ending yesterday with no rows today, exercising the streak grace copy.
@@ -522,6 +525,113 @@ enum E2EFixtures {
         serverTrack.remoteURLString = "http://127.0.0.1:9/api/items/e2e-shelf-server/file/1"
         context.insert(serverTrack)
         server.tracks.append(serverTrack)
+    }
+
+    // MARK: - Download cards (`-e2e-download-cards`)
+
+    /// `-e2e-download-cards` puts every Library download state on screen without a network: a
+    /// scripted LibriVox coordinator replaces the background one, and an Audiobookshelf job is held.
+    /// - `Treasure Island` (449): a streaming free book downloading, 42 %.
+    /// - `Frankenstein, or The Modern Prometheus` (381): a streaming free book whose download
+    ///   failed. Retry runs to completion in about three seconds.
+    /// - `War of the Worlds` (436): a fresh download with no book yet, 18 %, so a placeholder card.
+    /// - `Dracula` (271): a fresh download still preparing, a placeholder with a spinning arc.
+    /// - `E2E Download Server Book`: an Audiobookshelf book downloading, 63 %, held there.
+    /// `-e2e-download-cards-finish <seconds>` runs Treasure Island and War of the Worlds to 100 %
+    /// that long after launch; War of the Worlds then becomes a book and its placeholder leaves.
+    static var downloadCardsEnabled: Bool {
+        enabled && ProcessInfo.processInfo.arguments.contains("-e2e-download-cards")
+    }
+
+    enum DownloadCards {
+        static let downloadingID = "449"
+        static let failingID = "381"
+        static let freshID = "436"
+        static let preparingID = "271"
+        static let serverBookID = UUID(uuidString: "E2E00000-0000-4000-8000-000000000004")!
+        static let serverJobID = UUID(uuidString: "E2E00000-0000-4000-8000-000000000204")!
+        static let failureMessage = "Couldn't reach LibriVox. Check your connection and try again."
+
+        /// Where each scripted download starts: (completed tracks, total tracks, current fraction).
+        static let startingPoints: [String: (completed: Int, total: Int, fraction: Double)] = [
+            downloadingID: (1, 3, 0.26),
+            freshID: (0, 5, 0.9),
+            failingID: (0, 2, 0),
+        ]
+    }
+
+    static func downloadCardsCoordinator(modelContext: ModelContext) -> LibriVoxDownloadCoordinating? {
+        downloadCardsEnabled ? E2EDownloadCardsCoordinator(modelContext: modelContext) : nil
+    }
+
+    private static func seedDownloadCardBooks(_ context: ModelContext) throws {
+        func streamingFreeBook(_ catalogID: String, title: String, author: String, seconds: Int,
+                               tracks: Int, folder: String) {
+            let book = Audiobook(title: title, author: author, folderName: folder,
+                                 totalDuration: Double(seconds), isFreeBook: true,
+                                 catalogId: catalogID, isDownloaded: false)
+            context.insert(book)
+            for index in 0..<tracks {
+                let track = AudioTrack(title: "\(title) Chapter \(index + 1)",
+                                       originalFileName: "\(folder)-\(index).mp3", storedFileName: "",
+                                       orderIndex: index, duration: Double(seconds / tracks), audiobook: book)
+                track.remoteURLString = "http://127.0.0.1:9/e2e-download-\(catalogID)-\(index).mp3"
+                context.insert(track)
+                book.tracks.append(track)
+            }
+        }
+        streamingFreeBook(DownloadCards.downloadingID, title: "Treasure Island", author: "Robert Louis Stevenson",
+                          seconds: 25200, tracks: 3, folder: "E2E-Download-Treasure-Island")
+        streamingFreeBook(DownloadCards.failingID, title: "Frankenstein, or The Modern Prometheus",
+                          author: "Mary Shelley", seconds: 30600, tracks: 2, folder: "E2E-Download-Frankenstein")
+
+        let server = Audiobook(title: "E2E Download Server Book", author: "Server Author",
+                               folderName: "E2E-Download-Server-Book", totalDuration: 480,
+                               absItemID: "e2e-download-server", isDownloaded: false)
+        server.id = DownloadCards.serverBookID
+        context.insert(server)
+        for index in 0..<4 {
+            let track = AudioTrack(title: "E2E Download Server Chapter \(index + 1)",
+                                   originalFileName: "\(index).mp3", storedFileName: "\(index).mp3",
+                                   orderIndex: index, duration: 120, audiobook: server)
+            track.remoteURLString = "http://127.0.0.1:9/api/items/e2e-download-server/file/\(index)"
+            context.insert(track)
+            server.tracks.append(track)
+        }
+    }
+
+    /// Starts the scripted downloads. Runs on every launch with the flag, after the managers exist.
+    static func startDownloadCards(libriVox manager: LibriVoxDownloadManager, context: ModelContext) {
+        guard downloadCardsEnabled else { return }
+        let books = (try? context.fetch(FetchDescriptor<Audiobook>())) ?? []
+        func existing(_ catalogID: String) -> LibriVoxDownloadManager.Target? {
+            books.first { $0.catalogId == catalogID }.map { .existing(audiobookID: $0.id) }
+        }
+        let requests: [(String, String, LibriVoxDownloadManager.Target?)] = [
+            (DownloadCards.downloadingID, "Treasure Island", existing(DownloadCards.downloadingID)),
+            (DownloadCards.failingID, "Frankenstein, or The Modern Prometheus", existing(DownloadCards.failingID)),
+            (DownloadCards.freshID, "War of the Worlds", .fresh),
+            (DownloadCards.preparingID, "Dracula", .fresh),
+        ]
+        for (catalogID, title, target) in requests {
+            guard let target else { continue }
+            manager.start(request: .init(catalogID: catalogID, metadata: .init(title: title), target: target))
+        }
+
+        guard let server = books.first(where: { $0.id == DownloadCards.serverBookID }),
+              let host = URL(string: "http://127.0.0.1:9") else { return }
+        var job = ABSDownloadJob(
+            id: DownloadCards.serverJobID,
+            bookID: server.id,
+            title: server.title,
+            server: host,
+            username: "e2e-reader",
+            tracks: server.sortedTracks.enumerated().compactMap { index, track in
+                track.remoteURL.map { .init(id: track.id, url: $0, name: "\(index).mp3") }
+            }
+        )
+        job.completed = [0, 1]
+        ABSDownloadManager.shared.e2eHold(job, fraction: 0.52)
     }
 
     /// Another device's sync, as CloudKit would deliver it. The synced record still carries the
@@ -823,4 +933,111 @@ struct E2EWelcomeTranscriber: SegmentTranscribing {
         text
     }
 }
+
+/// The LibriVox coordinator `-e2e-download-cards` runs instead of the background one. Each catalog
+/// id follows a script (`E2EFixtures.DownloadCards`), so the cards' states are deterministic.
+@MainActor
+final class E2EDownloadCardsCoordinator: LibriVoxDownloadCoordinating {
+    struct ScriptedFailure: LocalizedError {
+        var errorDescription: String? { E2EFixtures.DownloadCards.failureMessage }
+    }
+
+    private let modelContext: ModelContext
+    private var sink: (@MainActor (LibriVoxDownloadCoordinatorEvent) -> Void)?
+    private var sweeps: [String: Task<Void, Never>] = [:]
+
+    init(modelContext: ModelContext) {
+        self.modelContext = modelContext
+    }
+
+    var restoredJobs: [LibriVoxDownloadJob] { [] }
+
+    func setEventSink(_ sink: @escaping @MainActor (LibriVoxDownloadCoordinatorEvent) -> Void) {
+        self.sink = sink
+    }
+
+    func start(_ request: LibriVoxDownloadManager.Request, attemptID: UUID) async throws {
+        typealias Cards = E2EFixtures.DownloadCards
+        switch request.catalogID {
+        case Cards.preparingID:
+            // Preparing until cancelled; the manager's cancel cancels this task.
+            try await Task.sleep(for: .seconds(86_400))
+        case Cards.failingID:
+            try await Task.sleep(for: .milliseconds(300))
+            throw ScriptedFailure()
+        default:
+            guard let point = Cards.startingPoints[request.catalogID] else { return }
+            emit(request.catalogID, attemptID, progress: Self.progress(of: point), total: point.total)
+            if let delay = E2EFixtures.argument("-e2e-download-cards-finish").flatMap(Double.init) {
+                sweep(request, attemptID: attemptID, from: Self.progress(of: point), total: point.total,
+                      after: delay)
+            }
+        }
+    }
+
+    func cancel(catalogID: String, attemptID: UUID) async {
+        sweeps.removeValue(forKey: catalogID)?.cancel()
+    }
+
+    func retry(_ request: LibriVoxDownloadManager.Request, attemptID: UUID) async throws {
+        let total = E2EFixtures.DownloadCards.startingPoints[request.catalogID]?.total ?? 2
+        sweep(request, attemptID: attemptID, from: 0, total: total, after: 0.6)
+    }
+
+    func reconcile() async {}
+
+    private static func progress(of point: (completed: Int, total: Int, fraction: Double)) -> Double {
+        (Double(point.completed) + point.fraction) / Double(point.total)
+    }
+
+    private func emit(_ catalogID: String, _ attemptID: UUID, progress: Double, total: Int) {
+        let done = Double(total) * min(1, max(0, progress))
+        let completed = min(total, Int(done.rounded(.down)))
+        sink?(.progress(catalogID: catalogID, attemptID: attemptID, completed: completed, total: total,
+                        currentTrackFraction: completed == total ? 0 : done - Double(completed)))
+    }
+
+    /// Climbs to 100 % in uneven steps, as a real transfer does, then completes. A fresh download
+    /// becomes a streaming free book first, as finishing one adds the book.
+    private func sweep(_ request: LibriVoxDownloadManager.Request, attemptID: UUID, from start: Double,
+                       total: Int, after delay: Double) {
+        sweeps[request.catalogID]?.cancel()
+        sweeps[request.catalogID] = Task { [weak self] in
+            do {
+                try await Task.sleep(for: .seconds(delay))
+                var progress = start
+                let steps = [0.07, 0.11, 0.05, 0.13, 0.09, 0.12, 0.06, 0.14, 0.1, 0.08, 0.15, 0.12]
+                var index = 0
+                while progress < 1 {
+                    try await Task.sleep(for: .milliseconds(260))
+                    progress = min(1, progress + steps[index % steps.count])
+                    index += 1
+                    self?.emit(request.catalogID, attemptID, progress: progress, total: total)
+                }
+                try await Task.sleep(for: .milliseconds(200))
+                if request.target == .fresh { self?.addFinishedFreshBook(request) }
+                self?.sink?(.completed(catalogID: request.catalogID, attemptID: attemptID))
+            } catch {}
+        }
+    }
+
+    private func addFinishedFreshBook(_ request: LibriVoxDownloadManager.Request) {
+        let catalogID = request.catalogID
+        var descriptor = FetchDescriptor<LibriVoxBook>(predicate: #Predicate { $0.id == catalogID })
+        descriptor.fetchLimit = 1
+        let catalog = try? modelContext.fetch(descriptor).first
+        let book = Audiobook(title: request.metadata.title, author: catalog?.authorDisplay ?? "",
+                             folderName: "E2E-Download-\(catalogID)",
+                             totalDuration: Double(catalog?.totalTimeSecs ?? 0), isFreeBook: true,
+                             catalogId: catalogID, isDownloaded: false)
+        modelContext.insert(book)
+        let track = AudioTrack(title: "\(request.metadata.title) Chapter 1", originalFileName: "1.mp3",
+                               storedFileName: "", orderIndex: 0, duration: book.totalDuration, audiobook: book)
+        track.remoteURLString = "http://127.0.0.1:9/e2e-download-\(catalogID)-0.mp3"
+        modelContext.insert(track)
+        book.tracks.append(track)
+        try? modelContext.save()
+    }
+}
+
 #endif
