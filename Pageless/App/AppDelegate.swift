@@ -185,6 +185,7 @@ final class AppDelegate: NSObject, UIApplicationDelegate {
         )
         super.init()
         AppDelegate.shared = self
+        installIntentBridge()
 
         #if DEBUG
         if E2EFixtures.enabled {
@@ -204,6 +205,9 @@ final class AppDelegate: NSObject, UIApplicationDelegate {
         FingerprintBackfillService.runIfNeeded(modelContainer: modelContainer)
         OrphanDetectionService.runIfNeeded(modelContainer: modelContainer)
         CloudAudioStore.shared.start(modelContainer: modelContainer)
+        SpotlightIndexingService.shared.start(container: modelContainer)
+        // A snapshot left `isPlaying` from before a kill must not leave Control Center showing Pause.
+        ContinueListeningSnapshotWriter.shared.playbackStateChanged(isPlaying: false)
 
         // Re-run orphan detection whenever CloudKit finishes an import: records that just arrived
         // need this device's download answer from their files, and a book whose files went away
@@ -225,6 +229,54 @@ final class AppDelegate: NSObject, UIApplicationDelegate {
             }
         }
 
+    }
+
+    // MARK: - Intents
+
+    func libraryDownloadEntry(_ book: Audiobook) -> LibriVoxDownloadManager.Entry? {
+        book.catalogId.flatMap(libriVoxDownloadRuntime.manager.entry(for:))
+    }
+
+    /// The one play-latest entry: the flag path (`unpaged://resume`), the intents and the controls.
+    func playLatestBook() async throws {
+        try await PlayLatestBookEngine.playLatest(
+            player: audioPlayer,
+            context: modelContainer.mainContext,
+            isConnected: NetworkMonitor.shared.isConnected,
+            downloadEntry: libraryDownloadEntry
+        )
+    }
+
+    /// Hands the app-side behavior to the intents that are also compiled into the widget extension.
+    /// Only the app process runs this, so out of process the closures stay nil and those intents do
+    /// nothing.
+    private func installIntentBridge() {
+        IntentBridge.playLatestBook = { [weak self] in
+            try await self?.playLatestBook()
+        }
+        IntentBridge.togglePlayback = { [weak self] target in
+            guard let self else { return }
+            try await PlayLatestBookEngine.setPlayback(
+                target: target,
+                player: audioPlayer,
+                context: modelContainer.mainContext,
+                isConnected: NetworkMonitor.shared.isConnected,
+                downloadEntry: libraryDownloadEntry
+            )
+        }
+        IntentBridge.saveMoment = { [weak self] in
+            guard let self else { return }
+            try PlayLatestBookEngine.requireUnlocked()
+            guard SaveMomentAction.saveCurrentMoment(
+                player: audioPlayer,
+                modelContext: modelContainer.mainContext
+            ) != nil else { throw PlaybackIntentError.nothingPlaying }
+        }
+        IntentBridge.toggleSleepTimer = { [weak self] in
+            guard let self else { return }
+            try PlayLatestBookEngine.requireUnlocked()
+            try PlayLatestBookEngine.toggleSleepTimer(player: audioPlayer)
+        }
     }
 
     nonisolated func application(

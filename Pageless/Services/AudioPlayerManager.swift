@@ -123,7 +123,12 @@ final class AudioPlayerManager: NSObject, ObservableObject {
     @Published private(set) var currentTrackIndex = 0
     @Published private(set) var currentTime: Double = 0
     @Published private(set) var duration: Double = 1
-    @Published private(set) var isPlaying = false
+    @Published private(set) var isPlaying = false {
+        // Every play, pause, interruption and remote command lands here. The widget and the Play/Pause control read it.
+        didSet {
+            if isPlaying != oldValue { ContinueListeningSnapshotWriter.shared.playbackStateChanged(isPlaying: isPlaying) }
+        }
+    }
     @Published private(set) var playbackRate: Double = 1
     @Published private(set) var loadingPlaybackBookID: UUID?
     @Published var sleepTimerEndsAt: Date?
@@ -2116,6 +2121,7 @@ final class AudioPlayerManager: NSObject, ObservableObject {
         nowPlaying.configureCommands(
             play: { [weak self] in Task { @MainActor in self?.play() } },
             pause: { [weak self] in Task { @MainActor in self?.pause() } },
+            togglePlayPause: { [weak self] in Task { @MainActor in self?.togglePlayback() } },
             skipForwardInterval: skipForwardSeconds,
             skipForward: { [weak self] in Task { @MainActor in self?.skipForward() } },
             skipBackwardInterval: skipBackSeconds,

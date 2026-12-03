@@ -4,6 +4,7 @@
 //
 
 import AppIntents
+import CoreSpotlight
 import SwiftData
 import SwiftUI
 
@@ -82,19 +83,9 @@ struct PagelessApp: App {
             || sharedDefaults?.bool(forKey: "intent.playLatestBook") == true else { return }
         sharedDefaults?.removeObject(forKey: "intent.playLatestBook")
         UserDefaults.standard.removeObject(forKey: "intent.playLatestBook")
-        let context = appDelegate.modelContainer.mainContext
-        let descriptor = FetchDescriptor<Audiobook>(
-            sortBy: [SortDescriptor(\.lastPlayedAt, order: .reverse)]
-        )
-        // Pick the most-recently-played book that's actually in the library on this device —
-        // skip cloud-only own orphans and archived (removed) free books. The flags are computed
-        // over private backing fields, so they can't be expressed in #Predicate; filter in memory.
-        guard let latest = try? context.fetch(descriptor).first(where: {
-            $0.isInActiveLibrary
-        }) else { return }
-        let player = appDelegate.audioPlayer
+        // The flag path has no one to show an error to; the intents report theirs.
         Task { @MainActor in
-            await player.startPlaybackFromSavedProgress(for: latest)
+            try? await appDelegate.playLatestBook()
         }
     }
 }
@@ -125,6 +116,8 @@ private struct PagelessRootView: View {
             .onChange(of: scenePhase) { _, phase in
                 if phase == .active { downloadManager.applicationDidBecomeActive() }
             }
+            // A Spotlight result for a book or moment. `pendingRoute` keeps it through a cold launch.
+            .onContinueUserActivity(CSSearchableItemActionType) { router.open(userActivity: $0) }
             .task { router.sweepLeftoverInboxFiles() }
             #if DEBUG
             .task { E2EFixtures.openInFiles().forEach(router.receiveFile) }

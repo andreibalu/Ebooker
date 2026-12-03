@@ -28,5 +28,14 @@ struct UnpagedAppShortcuts: AppShortcutsProvider {
             shortTitle: "Save Moment",
             systemImageName: "bookmark.fill"
         )
+        AppShortcut(
+            intent: PlayAudiobookIntent(),
+            phrases: [
+                "Play \(\.$book) in \(.applicationName)",
+                "Listen to \(\.$book) in \(.applicationName)",
+            ],
+            shortTitle: "Play a Book",
+            systemImageName: "play.circle.fill"
+        )
     }
 }

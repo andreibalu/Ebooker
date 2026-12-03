@@ -120,3 +120,53 @@ alone for this gate.
    `Application Support/ABSDownloads` staging. Plus spec items: semantic Dynamic Type with caps for
    chrome, `.isSelected` on `HomeTabRow`, onboarding sync art iPhone-to-iPhone,
    `togglePlayPauseCommand` in `NowPlayingUpdater`.
+
+## Layer 1 (system surfaces)
+
+Decisions filling gaps:
+
+- **Files.** Shared into the widget extension (explicit pbxproj Sources entries): `IntentBridge.swift`
+  (bridge closures, `PlaybackIntentError`, `logProcess`), `ControlIntents.swift` (`TogglePlaybackIntent`,
+  `SaveMomentControlIntent`, `SetSleepTimerIntent`) and the existing `PlayLatestBookIntent.swift`. App-only:
+  `PlayLatestBookEngine`, `PlayAudiobookIntent` + `AudiobookEntity`. Controls live in
+  `PagelessDownloadActivity/PlaybackControls.swift`, registered in `DownloadActivityWidgetBundle`.
+- **Engine.** `AppDelegate.playLatestBook()` is the one entry (flag path, `unpaged://resume`, intents).
+  Playing while already playing does nothing (the old flag path reloaded the book); a loaded paused
+  latest book resumes with `play()`, any other loads via `startPlaybackFromSavedProgress`. Streaming
+  books reuse `BookPlayAvailability.streamingReason` (offline, ABS disconnected) as the thrown message.
+  The flag path swallows errors; intents surface them. Errors: locked, nothing to play, nothing playing.
+- **Toggle semantics.** `TogglePlaybackIntent.value` is the requested state, so a stale control is a
+  no-op, never an inversion. The medium widget passes `!isPlaying` from its entry for the same reason.
+- **Sleep Timer control.** Cancels an active timer (minute or end of chapter). Otherwise arms
+  `lastSleepTimerSeconds`, falling back to 15 minutes when unset, and throws "nothing playing" unless
+  audio is playing (a timer on a paused book would start counting at the next Play). The control shows
+  no on/off state: the snapshot carries only `isPlaying`.
+- **Snapshot `isPlaying`.** `Bool?` in both copies (older files lack it). Written from
+  `AudioPlayerManager.isPlaying`'s `didSet`, so interruptions, route loss and remote commands all
+  count, with a 250 ms trailing coalesce so buffering flaps don't spend reload budget. `AppDelegate.init`
+  publishes `false`. Each change rewrites the existing JSON in place and calls
+  `WidgetCenter.reloadTimelines` + `ControlCenter.reloadAllControls()`.
+- **Siri phrase.** `"Play \(\.$book) in \(.applicationName)"` and "Listen to …". `refresh(context:)` (called
+  on every library mutation) calls `updateAppShortcutParameters()`. A phrase with only `.applicationName`
+  keeps working beside it.
+- **Wired from Layer 2:** `SpotlightIndexingService.shared.start(container:)` in `AppDelegate.init`;
+  `.onContinueUserActivity(CSSearchableItemActionType)` on `PagelessRootView` calls
+  `router.open(userActivity:)` (the router lives there, not in `PagelessApp`).
+- **Tests.** `PlayLatestBookEngineTests`: book choice through `LibraryBookVisibility` (orphan and
+  archived free book skipped, streaming allowed) and the toggle target table. No test for the
+  controls, bridge or snapshot: they only run on device.
+
+Physical-iPhone checks owed (none run; Simulator can't host Control Center / Lock Screen controls or a
+background `AudioPlaybackIntent`):
+
+1. Filter Console for subsystem `andreibaludev.Pageless`, category `intents`. Tap each control and the
+   medium widget's Play with the app terminated, suspended and playing. `bundlePath` must end in
+   `.app` and `hasBridge=true`; `.appex` means iOS ran it in the extension and nothing happened.
+2. Terminated app: Play from the control starts audio without the app coming forward; the control
+   flips to Pause and the widget shows Pause within a second or two.
+3. Locked device before first unlock: Play shows "Unlock your iPhone to use Unpaged." and no crash.
+4. Pause from AirPods/Lock Screen, a phone call and the sleep timer expiring all flip the control back.
+5. Save Moment control saves at the playing position (with `momentBacktrackSeconds`) and a moment
+   appears in the book; Sleep Timer control arms, then cancels on second tap.
+6. Siri: "Play <book title> in Unpaged"; Shortcuts lists "Play Audiobook" with the book picker.
+7. AirPods stem click / car play-pause key toggles playback (`togglePlayPauseCommand`).

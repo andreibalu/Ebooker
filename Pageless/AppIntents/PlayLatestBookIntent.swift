@@ -2,8 +2,10 @@
 //  PlayLatestBookIntent.swift
 //  Pageless
 //
-//  Compiled into the app and the widget extension (the Continue Listening Play button).
-//  `UnpagedAppShortcuts` stays app-only in AudiobookIntents.swift.
+//  Compiled into the app and the widget extension. `UnpagedAppShortcuts` stays app-only in
+//  AudiobookIntents.swift. An `AudioPlaybackIntent` runs in the app process, so `perform()` calls
+//  the play engine through `IntentBridge` without foregrounding the app; in the extension the bridge
+//  is empty and nothing happens.
 //
 
 import AppIntents
@@ -11,12 +13,12 @@ import AppIntents
 struct PlayLatestBookIntent: AppIntent, AudioPlaybackIntent {
     static let title: LocalizedStringResource = "Play Latest Book"
     static let description = IntentDescription("Plays your most recently listened audiobook in Unpaged.")
-    static var openAppWhenRun: Bool = true
+    static var openAppWhenRun: Bool = false
 
+    @MainActor
     func perform() async throws -> some IntentResult {
-        UserDefaults.standard.set(true, forKey: "intent.playLatestBook")
-        UserDefaults(suiteName: "group.andreibaludev.Pageless")?.set(true, forKey: "intent.playLatestBook")
-        NotificationCenter.default.post(name: Notification.Name("UnpagedPlayLatestBook"), object: nil)
+        IntentBridge.logProcess("PlayLatestBookIntent")
+        try await IntentBridge.playLatestBook?()
         return .result()
     }
 }
