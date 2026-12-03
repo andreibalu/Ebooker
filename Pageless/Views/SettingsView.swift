@@ -3,7 +3,6 @@
 //  Pageless
 //
 
-import AppIntents
 import SwiftData
 import SwiftUI
 import UIKit
@@ -938,7 +937,11 @@ private struct SettingsAdaptiveRow<Trailing: View>: View {
             if !dynamicTypeSize.isAccessibilitySize {
                 Spacer(minLength: 8)
             }
+            // Values and buttons keep their full width; the label wraps instead.
             trailing
+                .fixedSize()
+                // Stacked under the label, it lines up with the label, past the icon column.
+                .padding(.leading, dynamicTypeSize.isAccessibilitySize ? 36 : 0)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(.horizontal, 14)
@@ -946,8 +949,11 @@ private struct SettingsAdaptiveRow<Trailing: View>: View {
     }
 }
 
-/// Opens the Shortcuts app on Unpaged's actions; the note names the two that matter most.
+/// Opens the Shortcuts app; the note names the two actions that matter most. A plain button
+/// rather than `ShortcutsLink`, whose system label uses the bundle name ("Pageless shortcuts").
 private struct SettingsShortcutsRow: View {
+    @Environment(\.openURL) private var openURL
+
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             SettingsAdaptiveRow(
@@ -958,9 +964,19 @@ private struct SettingsShortcutsRow: View {
                 EmptyView()
             }
             .padding(.bottom, -4)
-            ShortcutsLink()
-                .shortcutsLinkStyle(.automaticOutline)
-                .accessibilityIdentifier("settings.shortcuts.link")
+            Button {
+                guard let url = URL(string: "shortcuts://") else { return }
+                openURL(url)
+            } label: {
+                Label("Open Shortcuts", systemImage: "square.2.layers.3d")
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(.primary)
+                    .padding(.horizontal, 14)
+                    .padding(.vertical, 7)
+                    .background(SettingsDesign.pillFill, in: Capsule())
+            }
+            .buttonStyle(.plain)
+            .accessibilityIdentifier("settings.shortcuts.link")
                 .padding(.leading, 50)
                 .padding(.trailing, 14)
                 .padding(.bottom, 14)
