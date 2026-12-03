@@ -25,7 +25,7 @@ final class SpotlightIndexingService {
     nonisolated private static let debounce: Duration = .seconds(2)
     /// Becoming active only re-checks when no pass ran this recently.
     private static let activeThrottle: TimeInterval = 60
-    private static let thumbnailSide: CGFloat = 180
+    nonisolated private static let thumbnailSide: CGFloat = 180
     /// The launch pass waits, so the first seconds after opening the app go to the UI.
     private static let launchDelay: Duration = .seconds(5)
     /// Generated covers render on the main actor (`ImageRenderer`), so they go a few at a time.
@@ -103,7 +103,9 @@ final class SpotlightIndexingService {
     private func contextDidSave(_ notification: Notification) {
         guard SpotlightSaveFilter.shouldReconcile(
             for: notification,
-            known: knownHashes,
+            // Mid-pass the record is about to change, so an edit that reverts to it would
+            // compare equal and be dropped: any indexed save then earns the follow-up pass.
+            known: isReconciling ? nil : knownHashes,
             mainContext: container?.mainContext
         ) else { return }
         scheduleReconcile()

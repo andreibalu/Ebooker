@@ -47,8 +47,8 @@ final class ABSDownloadManager: NSObject {
         return URLSession(configuration: config, delegate: self, delegateQueue: queue)
     }()
 
-    init(activityHub: DownloadLiveActivityHub = .shared) {
-        self.activityHub = activityHub
+    init(activityHub: DownloadLiveActivityHub? = nil) {
+        self.activityHub = activityHub ?? .shared
         super.init()
     }
 

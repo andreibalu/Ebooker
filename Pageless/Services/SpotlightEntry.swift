@@ -174,6 +174,18 @@ enum SpotlightSaveFilter {
         return false
     }
 
+    /// The live model for an indexed id, or nil when the row is gone. `existingModel` never
+    /// returns a model for a deleted row, which `model(for:)` does.
+    @MainActor
+    static func existingIndexedModel(_ id: PersistentIdentifier, in context: ModelContext) -> (any PersistentModel)? {
+        switch id.entityName {
+        case String(describing: Audiobook.self): context.existingModel(Audiobook.self, id: id)
+        case String(describing: Moment.self): context.existingModel(Moment.self, id: id)
+        case String(describing: AudioTrack.self): context.existingModel(AudioTrack.self, id: id)
+        default: nil
+        }
+    }
+
     @MainActor
     static func isVisible(_ book: Audiobook) -> Bool {
         LibraryBookVisibility.includes(book, tab: .allBooks, downloadEntry: nil)
@@ -204,7 +216,10 @@ enum SpotlightSaveFilter {
             deleted: ids(.deletedIdentifiers)
         ) { id in
             guard let known, let mainContext, context === mainContext else { return true }
-            return differsFromIndex(mainContext.model(for: id), known: known)
+            // Delivered after the save: a later save may already have deleted the row, and
+            // `model(for:)` would hand back a dead model. A missing one counts as a change.
+            guard let model: any PersistentModel = existingIndexedModel(id, in: mainContext) else { return true }
+            return differsFromIndex(model, known: known)
         }
     }
 }
