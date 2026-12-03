@@ -134,7 +134,8 @@ test('large text with Button Shapes and Bold Text keeps the iCloud screens reada
   await device.openApp(bundle, { relaunch: true, launchArguments: iCloudFixture });
 
   await screen.getByTestId('settingsButton').tap();
-  await screen.scrollUntilVisible(screen.getByTestId('settings.icloud'));
+  // Settings follows Dynamic Type, so at this size the page runs past scrollUntilVisible's budget.
+  await dragUntilVisible(screen, screen.getByTestId('settings.icloud'));
   await expectReadable(screen, 'iCloud Sync');
   await app.screenshot('a11y-layout-settings-icloud-section');
   await tapVisibleCenter(screen.getByTestId('settings.icloud'));
@@ -184,7 +185,8 @@ test('large text with Button Shapes and Bold Text keeps the Plus notice and left
       '-e2e-icloud-account', '-e2e-icloud-drive', '-e2e-cloud-audio', '-e2e-ai-unsupported-device'],
   });
   await screen.getByTestId('settingsButton').tap();
-  await screen.scrollUntilVisible(screen.getByTestId('settings.icloud'));
+  // Settings follows Dynamic Type, so at this size the page runs past scrollUntilVisible's budget.
+  await dragUntilVisible(screen, screen.getByTestId('settings.icloud'));
   await tapVisibleCenter(screen.getByTestId('settings.icloud'));
   const remove = screen.getByTestId('icloud.removeLeftoverAudio');
   await screen.scrollUntilVisible(remove);
@@ -542,7 +544,7 @@ test('large text with Button Shapes and Bold Text keeps the Settings System sect
   await app.screenshot('a11y-layout-settings-shortcuts');
 
   await dragUntilVisible(screen, screen.getByTestId('settings.permissions.speech'));
-  await expectReadable(screen, 'Permissions');
+  await expectReadable(screen, 'Speech Recognition');
   for (const id of ['settings.permissions.microphone', 'settings.permissions.speech', 'settings.permissions.openSettings']) {
     const box = await screen.getByTestId(id).boundingBox();
     if (!box) throw new Error(`${id} has no bounds`);
@@ -556,10 +558,14 @@ test('large text with Button Shapes and Bold Text keeps the Settings System sect
   await expectReadable(screen, 'Downloaded audio');
   await app.screenshot('a11y-layout-settings-storage');
 
+  // Support is a link (a button), not text: check its own bounds.
+  await dragUntilVisible(screen, screen.getByTestId('settings.support'));
+  const support = await screen.getByTestId('settings.support').boundingBox();
+  if (!support) throw new Error('Support link has no bounds');
+  expect(support.width).toBeGreaterThan(support.height);
   await dragUntilVisible(screen, screen.getByTestId('settings.version'));
   const version = await screen.getByTestId('settings.version').boundingBox();
   if (!version) throw new Error('Version line has no bounds');
   expect(version.x + version.width).toBeLessThanOrEqual(screenWidth);
-  await expectReadable(screen, 'Support');
   await app.screenshot('a11y-layout-settings-about');
 });
