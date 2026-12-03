@@ -3,6 +3,7 @@
 //  Pageless
 //
 
+import CoreSpotlight
 import Foundation
 import Observation
 
@@ -10,9 +11,20 @@ enum UnpagedRoute: Equatable, Sendable {
     case downloads
     case resume
     case library
+    /// `unpaged://book/<uuid>`: that book's detail screen. Never starts playback.
+    case book(UUID)
+    /// `unpaged://moment/<uuid>`: the moment's book with the moment highlighted. Never starts playback.
+    case moment(UUID)
 
     init?(url: URL) {
         guard url.scheme?.lowercased() == "unpaged" else { return nil }
+        let host = url.host?.lowercased()
+        if host == "book" || host == "moment" {
+            let parts = url.pathComponents.filter { $0 != "/" }
+            guard parts.count == 1, let id = UUID(uuidString: parts[0]) else { return nil }
+            self = host == "book" ? .book(id) : .moment(id)
+            return
+        }
         if url.host?.lowercased() == "resume", url.path.isEmpty || url.path == "/" {
             self = .resume
             return
@@ -25,6 +37,35 @@ enum UnpagedRoute: Equatable, Sendable {
               url.pathComponents == ["/", "downloads"]
         else { return nil }
         self = .downloads
+    }
+
+    /// A Spotlight result tap. The searchable item's unique id is `book.<uuid>` or `moment.<uuid>`
+    /// (`SpotlightIndexingService`); anything else is not ours.
+    init?(userActivity: NSUserActivity) {
+        guard userActivity.activityType == CSSearchableItemActionType,
+              let identifier = userActivity.userInfo?[CSSearchableItemActivityIdentifier] as? String
+        else { return nil }
+        self.init(spotlightIdentifier: identifier)
+    }
+
+    init?(spotlightIdentifier identifier: String) {
+        guard let dot = identifier.firstIndex(of: ".") else { return nil }
+        let kind = identifier[..<dot]
+        guard let id = UUID(uuidString: String(identifier[identifier.index(after: dot)...])) else { return nil }
+        switch kind {
+        case "book": self = .book(id)
+        case "moment": self = .moment(id)
+        default: return nil
+        }
+    }
+
+    /// The `unpaged://` link for a book or moment route; nil for the other routes.
+    var url: URL? {
+        switch self {
+        case .book(let id): URL(string: "unpaged://book/\(id.uuidString)")
+        case .moment(let id): URL(string: "unpaged://moment/\(id.uuidString)")
+        default: nil
+        }
     }
 }
 
@@ -59,6 +100,13 @@ final class UnpagedRouter {
 
     func open(_ url: URL) {
         pendingRoute = UnpagedRoute(url: url)
+    }
+
+    /// Spotlight taps. Held in `pendingRoute` like a link, so a cold launch keeps it until
+    /// `ContentView` can show it.
+    func open(userActivity: NSUserActivity) {
+        guard let route = UnpagedRoute(userActivity: userActivity) else { return }
+        pendingRoute = route
     }
 
     func consume(_ route: UnpagedRoute) {
