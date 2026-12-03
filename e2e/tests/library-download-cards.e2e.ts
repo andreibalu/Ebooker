@@ -8,6 +8,8 @@ import { bundle, setSystemAppearance, terminate } from '../support/simulator.js'
 const fixture = [
   '-e2e-fixture', '-e2e-reset-fixture', '-onboardingComplete', 'YES', '-startOnFreeBooks', 'NO',
   '-e2e-download-cards',
+  // Follow the simulator's appearance, whatever an earlier test stored in Settings → Appearance.
+  '-appAppearance', 'system',
 ];
 
 const ring = (screen: Screen, key: string) => screen.getByTestId(`library.download.ring.${key}`);
@@ -65,7 +67,7 @@ test('Library cards show each download on the cover, and the ring cancels and re
   await expect(treasure).toHaveAccessibleName(/Stream$/);
 
   // A failed download offers Retry and Remove; Retry runs it to completion and the overlay fades.
-  await revealInGrid(screen, frankenstein);
+  await revealInGrid(screen, ring(screen, 'E2E-Download-Frankenstein'));
   await tapVisibleCenter(ring(screen, 'E2E-Download-Frankenstein'));
   await expect(screen.getByText('Download Failed').first()).toBeVisible();
   await app.screenshot('download-cards-failed-dialog');
@@ -74,13 +76,14 @@ test('Library cards show each download on the cover, and the ring cancels and re
   await expect(frankenstein).toHaveAccessibleName(/Stream$/);
 
   // Audiobookshelf downloads cancel through the same ring.
-  await revealInGrid(screen, server);
+  await revealInGrid(screen, ring(screen, 'E2E-Download-Server-Book'));
   await tapVisibleCenter(ring(screen, 'E2E-Download-Server-Book'));
   await tapVisibleCenter(dialogButton(screen, 'Cancel Download'));
   await expect(ring(screen, 'E2E-Download-Server-Book')).toBeHidden({ timeout: 15_000 });
 
-  // A cancelled fresh download takes its placeholder with it.
-  await revealInGrid(screen, war);
+  // A cancelled fresh download takes its placeholder with it. Reveal the ring, not the card: a card
+  // half under the filter bar is visible while its cover is not.
+  await revealInGrid(screen, ring(screen, '436'));
   await tapVisibleCenter(ring(screen, '436'));
   await tapVisibleCenter(dialogButton(screen, 'Cancel Download'));
   await expect(war).toBeHidden({ timeout: 15_000 });
