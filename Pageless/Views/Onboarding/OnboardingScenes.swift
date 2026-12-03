@@ -1092,7 +1092,7 @@ struct OBCloudScene: View {
                         OBEyebrow(text: "iCloud Sync")
                     }
                     OBHeadline(text: "Everything in sync.", size: 31).padding(.top, 10)
-                    OBSub(text: "Pick up on another iPhone, right where you stopped.").padding(.top, 9)
+                    OBSub(text: "Pick up on any iPhone, right where you stopped.").padding(.top, 9)
                 }
                 .obReveal(active: isActive)
 
