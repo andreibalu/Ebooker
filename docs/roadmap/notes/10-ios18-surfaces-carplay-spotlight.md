@@ -245,3 +245,56 @@ accepting "Open" the way `resume-widget.e2e.ts` does. It asserts the detail titl
 `miniPlayer.title` is hidden, `audiobookDetail.highlightedMoment` and `momentSearch.focused`. Fixture ids
 are random, so either add a DEBUG hook that writes the seeded ids to a file in the fixture folder, or
 seed known UUIDs.
+
+## Layer 4 (Settings & onboarding)
+
+What shipped (`SettingsDesign.swift`, `SettingsView.swift`, `AISettingsView.swift`,
+`ICloudSettingsView.swift`, `OnboardingScenes.swift`, `LegalURLs.swift`, new
+`Utilities/SettingsEssentials.swift`, `e2e/tests/settings.e2e.ts`, `accessibility-layout.e2e.ts`):
+
+- **Dynamic Type.** Every fixed `.system(size:)` in the four Settings files is now a semantic style
+  (11 → `caption2`, 12 → `caption`, 13 → `footnote`, 14/15 → `subheadline`, 16 → `callout`,
+  section title 20 → `title3`, sheet title 26 → `title`, subview title 18 → `headline`).
+  `SettingsDesign.displayFont` stays for its other callers (Plus card, coffee page). Caps on fixed
+  geometry: sheet header `...xxxLarge` (one row: title, back, Done), section headers `...accessibility1`
+  (also `.isHeader`), the Open To / Appearance pills `...xxxLarge` with `lineLimit(1)`, glyphs in
+  44pt circles `...xLarge`, the iCloud checkmark in its 18pt circle `...large`. Legal links stack
+  through `ViewThatFits`. `HomeTabRow` segments carry `.isSelected`.
+- **System section** ("Shortcuts & storage.") sits after Plus, before Support, so the iCloud and
+  Plus rows keep their place. Rows use `SettingsAdaptiveRow`: icon + label beside the value or
+  button, stacked at accessibility sizes, trailing content never truncates.
+  - Shortcuts & Action Button: note names Save Moment and Play Latest Book; an "Open Shortcuts"
+    pill opens `shortcuts://` (`settings.shortcuts.link`). **Deviation:** not `ShortcutsLink`,
+    whose system label reads "Pageless shortcuts" (it uses `CFBundleName`), breaking the Unpaged
+    copy rule. If `CFBundleName` ever becomes Unpaged, `ShortcutsLink` can come back.
+  - Permissions: Microphone and Speech Recognition as Allowed / Off / Not asked
+    (`PermissionDisplayState`), re-read on appear and on `scenePhase` active; never prompts;
+    "Open Settings" opens `UIApplication.openSettingsURLString`. Ids
+    `settings.permissions.microphone|speech|openSettings` (status in the accessibility value).
+  - Downloaded audio: `DownloadedAudioStorage.totalBytes()` (`@concurrent`, allocated size of
+    `Application Support/Audiobooks` + `ABSDownloads`), `ByteCountFormatter` `.file`, "None" at
+    zero. Id `settings.storage`, value in the accessibility value.
+- **Inline pickers** (On Resume, Skip, Default Speed…) stack their value under the title at
+  accessibility sizes; at default size they lay out exactly as before.
+- **About:** Support (`LegalURLs.support`, `/support/`), Privacy, Terms (now `/terms/`), then
+  "Unpaged <CFBundleShortVersionString> (<CFBundleVersion>)" (`settings.version`).
+- **Onboarding iCloud scene:** two iPhone glyphs ("This iPhone", "Another iPhone", with a Dynamic
+  Island mark) replace iPhone/iPad/Mac; sub reads "Pick up on another iPhone…", the on-state
+  caption "…syncs across your iPhones." The sub-line ("Pick up on any iPhone, right where you
+  stopped.") stays one line like the original, so the scene height is unchanged.
+- **Test consequences:** at accessibility-XXXL the Settings page is ~19 screens, past
+  `scrollUntilVisible`'s budget, so the iCloud a11y tests `dragUntilVisible` to `settings.icloud`,
+  and to the iCloud page's audio switch (now below its label). The onboarding step of that test
+  waits for the iCloud toggle instead of swiping: the swipe raced the toggle's reveal and paged to
+  the Done scene, on the base build `bcc5340` as well (1 of 2 runs failed there).
+
+Docs owed at fold time: `docs/ios/onboarding.md` (sync art), `support.md` (version line now
+real, Permissions row, Downloaded audio), AGENTS.md "Large text" note about Settings caps.
+
+Verification: `xcodebuild … build` of the shared tree at `a82df05` (all layers) succeeded once
+the other layers' errors were fixed. E2E ran on an isolated worktree build (base `bcc5340` + Layer 4 commits only), because
+the shared tree failed in Layer 2/3 files (`CarPlayCoordinator.swift`, `DownloadLiveActivityHub.swift`)
+earlier in this run; no compile error in Layer 4 files in either build. Simulator `Unpaged e2e`
+(iPhone 18 Pro, iOS 27). Evidence: `scratchpad/s10/l4/` (screenshots, `e2e-final.log`, `report.json`).
+Final run: `tests/settings.e2e.ts` + `tests/accessibility-layout.e2e.ts`, 16/16 passed (worktree
+build at Layer 4 HEAD `44769f4`). Not run: the full E2E suite; anything on a physical iPhone.
