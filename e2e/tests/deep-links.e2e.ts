@@ -44,8 +44,8 @@ test('a moment of a book the Library hides opens moment search focused on it', a
   await device.openApp(bundle, { relaunch: true, launchArguments: launch });
   await expect(screen.getByTestId('librarySearchButton')).toBeVisible();
   await openLink(screen, `unpaged://moment/${fixtureIDs.orphanMoment}`);
-  // The header's id also reaches its Show All button, so take the header itself.
-  await expect(screen.getByTestId('momentSearch.focused').first()).toBeVisible();
+  await expect(screen.getByTestId('momentSearch.focused')).toBeVisible();
+  await expect(screen.getByTestId('momentSearch.showAll')).toBeVisible();
   await expect(screen.getByTestId('momentSearch.row.E2E Orphan')).toBeVisible();
   await expect(screen.getByTestId('momentSearch.row.E2E Harbor')).toBeHidden();
   await expect(screen.getByTestId('book.play')).toBeHidden();

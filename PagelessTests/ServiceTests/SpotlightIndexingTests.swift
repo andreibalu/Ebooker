@@ -189,24 +189,24 @@ struct SpotlightIndexingTests {
                                           bookID: book.id, bookTitle: "Book", bookAuthor: "Author",
                                           isFreeBook: false))
         }
-        #expect(!SpotlightSaveFilter.shouldReconcile(for: progress, known: known))
+        #expect(!SpotlightSaveFilter.shouldReconcile(for: progress, known: known, mainContext: context))
 
         let renamed = try lastSave(of: context) { book.title = "Book, renamed" }
-        #expect(SpotlightSaveFilter.shouldReconcile(for: renamed, known: known))
+        #expect(SpotlightSaveFilter.shouldReconcile(for: renamed, known: known, mainContext: context))
 
         let momentRenamed = try lastSave(of: context) { moment.label = "New mark" }
-        #expect(SpotlightSaveFilter.shouldReconcile(for: momentRenamed, known: known))
+        #expect(SpotlightSaveFilter.shouldReconcile(for: momentRenamed, known: known, mainContext: context))
 
         let inserted = try lastSave(of: context) {
             context.insert(Moment(trackIndex: 0, time: 9, label: "Second", audiobook: book))
         }
-        #expect(SpotlightSaveFilter.shouldReconcile(for: inserted, known: known))
+        #expect(SpotlightSaveFilter.shouldReconcile(for: inserted, known: known, mainContext: context))
 
         let archived = try lastSave(of: context) { book.isArchived = true }
-        #expect(SpotlightSaveFilter.shouldReconcile(for: archived, known: known))
+        #expect(SpotlightSaveFilter.shouldReconcile(for: archived, known: known, mainContext: context))
 
         let deleted = try lastSave(of: context) { context.delete(moment) }
-        #expect(SpotlightSaveFilter.shouldReconcile(for: deleted, known: known))
+        #expect(SpotlightSaveFilter.shouldReconcile(for: deleted, known: known, mainContext: context))
     }
 
     /// Fails if a hidden book's progress saves (an archived or cloud-only book) are treated as
@@ -222,9 +222,28 @@ struct SpotlightIndexingTests {
         #expect(known.isEmpty)
 
         let progress = try lastSave(of: context) { hidden.progressTime = 3 }
-        #expect(!SpotlightSaveFilter.shouldReconcile(for: progress, known: known))
+        #expect(!SpotlightSaveFilter.shouldReconcile(for: progress, known: known, mainContext: context))
 
         let restored = try lastSave(of: context) { hidden.isArchived = false }
-        #expect(SpotlightSaveFilter.shouldReconcile(for: restored, known: known))
+        #expect(SpotlightSaveFilter.shouldReconcile(for: restored, known: known, mainContext: context))
+    }
+
+    /// Fails if the filter resolves a save from a context other than the main one: the
+    /// fingerprint backfill saves tracks from a detached context, and reading its models from the
+    /// main thread is a Core Data threading violation. Such a save must count as relevant unread.
+    @Test func saveFilterNeverReadsAnotherContextsModels() throws {
+        let container = try makeContainer()
+        let main = container.mainContext
+        let book = Audiobook(title: "Book", author: "Author", folderName: "f", isDownloaded: true)
+        main.insert(book)
+        try main.save()
+        let known = knownRecord(for: [book])
+
+        let background = ModelContext(container)
+        let backgroundBook = try #require(background.model(for: book.persistentModelID) as? Audiobook)
+        // Progress only: resolved through the main context this would be ignored.
+        let progress = try lastSave(of: background) { backgroundBook.progressTime = 42 }
+        #expect(SpotlightSaveFilter.shouldReconcile(for: progress, known: known, mainContext: main))
+        #expect(!SpotlightSaveFilter.shouldReconcile(for: progress, known: known, mainContext: background))
     }
 }

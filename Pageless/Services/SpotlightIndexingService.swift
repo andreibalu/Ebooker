@@ -101,7 +101,11 @@ final class SpotlightIndexingService {
     /// Only a save that touched a book or moment, in a way the index shows, earns a pass. Playback
     /// saves progress every few seconds and must not.
     private func contextDidSave(_ notification: Notification) {
-        guard SpotlightSaveFilter.shouldReconcile(for: notification, known: knownHashes) else { return }
+        guard SpotlightSaveFilter.shouldReconcile(
+            for: notification,
+            known: knownHashes,
+            mainContext: container?.mainContext
+        ) else { return }
         scheduleReconcile()
     }
 

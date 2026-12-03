@@ -181,8 +181,16 @@ enum SpotlightSaveFilter {
 
     /// Reads a `didSave` notification. A save that can't be read, or that invalidated everything,
     /// counts as relevant.
+    ///
+    /// Updated ids are resolved only in `mainContext`. Another context (the fingerprint backfill's
+    /// detached one, say) may be in use on its own thread, so reading models through it from here
+    /// would be a Core Data threading violation; an indexed update from it just counts as relevant.
     @MainActor
-    static func shouldReconcile(for notification: Notification, known: [String: String]?) -> Bool {
+    static func shouldReconcile(
+        for notification: Notification,
+        known: [String: String]?,
+        mainContext: ModelContext?
+    ) -> Bool {
         guard let userInfo = notification.userInfo,
               let context = notification.object as? ModelContext
         else { return true }
@@ -195,8 +203,8 @@ enum SpotlightSaveFilter {
             updated: ids(.updatedIdentifiers),
             deleted: ids(.deletedIdentifiers)
         ) { id in
-            guard let known else { return true }
-            return differsFromIndex(context.model(for: id), known: known)
+            guard let known, let mainContext, context === mainContext else { return true }
+            return differsFromIndex(mainContext.model(for: id), known: known)
         }
     }
 }
