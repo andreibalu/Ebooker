@@ -222,8 +222,8 @@ struct UnpagedPlusCard: View {
                 Image(systemName: "arrow.up.right")
                     .font(.system(size: 10, weight: .semibold))
             }
-            .font(.system(size: 12, weight: .medium))
-            .foregroundStyle(SettingsDesign.systemBlue)
+            .font(.system(size: 12, weight: .semibold))
+            .foregroundStyle(.primary)
         }
         .padding(.leading, 27)
     }
@@ -328,21 +328,20 @@ struct UnpagedPlusCard: View {
         } label: {
             HStack(spacing: 8) {
                 if store.isPurchasing && store.purchasingProductID == product.id {
-                    ProgressView().tint(.white)
+                    ProgressView().tint(SettingsDesign.onAmber)
                 } else {
                     Text(offer.map { "Try \($0)" } ?? "Subscribe")
                         .font(.system(size: 15, weight: .semibold))
-                        .foregroundStyle(.white)
+                        .foregroundStyle(SettingsDesign.onAmber)
                 }
             }
             .frame(maxWidth: .infinity)
             .padding(.vertical, 12)
-            .background(
-                Color.amber.opacity(store.canMakePayments ? 1 : 0.5),
-                in: RoundedRectangle(cornerRadius: 10, style: .continuous)
-            )
+            .background(Color.amber, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+            .opacity(store.canMakePayments ? 1 : 0.45)
+            .contentShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
         }
-        .buttonStyle(.plain)
+        .buttonStyle(SettingsPressButtonStyle())
         .disabled(store.isPurchasing || !store.canMakePayments)
     }
 
@@ -367,11 +366,12 @@ struct UnpagedPlusCard: View {
         Button(action: retryProducts) {
             Text("Retry")
                 .font(.system(size: 15, weight: .semibold))
-                .foregroundStyle(.white)
+                .foregroundStyle(SettingsDesign.onAmber)
                 .frame(maxWidth: .infinity)
                 .padding(.vertical, 12)
                 .background(Color.amber, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                .contentShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
         }
-        .buttonStyle(.plain)
+        .buttonStyle(SettingsPressButtonStyle())
     }
 }
