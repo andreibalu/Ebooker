@@ -327,8 +327,10 @@ final class CarPlayCoordinator: NSObject {
         presentNowPlayingIfNeeded()
     }
 
+    /// From the main context, which the player saves through: a book fetched from a throwaway
+    /// context never had its progress saved, and its context was freed under the player.
     private func fetchAudiobook(id: UUID) -> Audiobook? {
-        let context = ModelContext(modelContainer)
+        let context = modelContainer.mainContext
         let bookID = id
         var descriptor = FetchDescriptor<Audiobook>(
             predicate: #Predicate<Audiobook> { $0.id == bookID }

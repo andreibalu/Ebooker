@@ -218,9 +218,10 @@ final class SpotlightIndexingService {
                 "Spotlight reconciled: \(items.count) indexed, \(plan.deleteIdentifiers.count) removed"
             )
         } catch {
-            // Forget the record so the next pass starts clean.
+            // Forget the stored record so the next pass starts clean, but keep the in-memory
+            // hashes: dropped, every save (playback progress every 5 s) would count as relevant
+            // and wipe and re-send the whole index each time.
             try? FileManager.default.removeItem(at: stateURL)
-            knownHashes = nil
             Self.logger.error("Spotlight indexing failed: \(error.localizedDescription, privacy: .public)")
         }
     }

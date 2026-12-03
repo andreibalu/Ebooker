@@ -215,7 +215,11 @@ enum SpotlightSaveFilter {
             updated: ids(.updatedIdentifiers),
             deleted: ids(.deletedIdentifiers)
         ) { id in
-            guard let known, let mainContext, context === mainContext else { return true }
+            guard let known, let mainContext, context === mainContext else {
+                // Unread. A track update from another context is the fingerprint backfill (no
+                // indexed field); track inserts and deletes already arrive through their book.
+                return id.entityName != String(describing: AudioTrack.self)
+            }
             // Delivered after the save: a later save may already have deleted the row, and
             // `model(for:)` would hand back a dead model. A missing one counts as a change.
             guard let model: any PersistentModel = existingIndexedModel(id, in: mainContext) else { return true }

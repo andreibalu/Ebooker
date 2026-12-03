@@ -246,4 +246,23 @@ struct SpotlightIndexingTests {
         #expect(SpotlightSaveFilter.shouldReconcile(for: progress, known: known, mainContext: main))
         #expect(!SpotlightSaveFilter.shouldReconcile(for: progress, known: known, mainContext: background))
     }
+
+    /// Fails if a track-only update from another context (the fingerprint backfill, every 5
+    /// tracks) counts as relevant: each would start a full main-actor pass that finds nothing.
+    @Test func saveFilterIgnoresTrackUpdatesFromOtherContexts() throws {
+        let container = try makeContainer()
+        let main = container.mainContext
+        let book = Audiobook(title: "Book", author: "Author", folderName: "f", isDownloaded: true)
+        main.insert(book)
+        let track = AudioTrack(title: "One", originalFileName: "1.mp3", storedFileName: "1.mp3",
+                               orderIndex: 0, duration: 10, audiobook: book)
+        main.insert(track)
+        try main.save()
+        let known = knownRecord(for: [book])
+
+        let background = ModelContext(container)
+        let backgroundTrack = try #require(background.model(for: track.persistentModelID) as? AudioTrack)
+        let fingerprint = try lastSave(of: background) { backgroundTrack.contentFingerprint = "abc" }
+        #expect(!SpotlightSaveFilter.shouldReconcile(for: fingerprint, known: known, mainContext: main))
+    }
 }
