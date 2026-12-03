@@ -298,3 +298,47 @@ earlier in this run; no compile error in Layer 4 files in either build. Simulato
 (iPhone 18 Pro, iOS 27). Evidence: `scratchpad/s10/l4/` (screenshots, `e2e-final.log`, `report.json`).
 Final run: `tests/settings.e2e.ts` + `tests/accessibility-layout.e2e.ts`, 16/16 passed (worktree
 build at Layer 4 HEAD `44769f4`). Not run: the full E2E suite; anything on a physical iPhone.
+
+## Review round 1 fixes
+
+PR #120 review findings F1–F5, fixed in this order. Durable rules for `docs/ios/system-surfaces.md`
+and `docs/ios/free-books.md` at fold time.
+
+- **F1, background intent launch.** An `AudioPlaybackIntent` with `openAppWhenRun = false` launches a
+  terminated app with no scene, so `ContentView.onAppear` never ran and the player had no
+  `modelContext`: `PlaybackPersistence` saved nothing and skip/resume intervals ignored Settings.
+  `AppDelegate.init` now calls `AudioPlayerManager.configureFromStorage(modelContext:)` (new, in
+  `PlaybackSettings.swift`, with `StoredPlaybackDefaults.read`) before `installIntentBridge()`.
+  CarPlay uses the same helper (its private copy is gone). `ContentView`'s `configure` and
+  `applyPlaybackDefaults` stay: they are idempotent and run with the live `@AppStorage` values, and
+  its `onChange` handlers still apply every later change. Verified by build and reasoning only: a
+  background `AudioPlaybackIntent` launch can't run on a Simulator. Physical-iPhone check (add to the
+  list above): with the app terminated, play from a control, pause, relaunch: the book's progress
+  and a reading session are saved, and a changed skip interval applies to the lock-screen buttons.
+- **F2, Spotlight on every save.** `ModelContext.didSave` goes through `SpotlightSaveFilter`: a pass is
+  scheduled only for an insert or delete of an `Audiobook` or `Moment`, or an update (of a book,
+  moment or one of its tracks) whose entry hash, or whether it is visible, differs from the record of
+  what Spotlight holds (`knownHashes`, loaded at `start`, refreshed after each pass). Progress,
+  `lastPlayedAt` and `ReadingSession` inserts match none of these. Trade-off, accepted:
+  `isDownloaded` lives in `DeviceDownloadState`, not in SwiftData, so a flip with no model change
+  (for example an own book whose files vanish) is seen at the next foreground (60 s throttle), CloudKit
+  import, or relevant save. Track updates count because a finished download rewrites `storedFileName`.
+  An unreadable save or `invalidatedAllIdentifiers` counts as relevant.
+- **F3, launch cost.** The launch pass waits 5 s (`launchDelay`); a save in that window doesn't
+  pull it forward. Cover bytes are captured on the main actor and decoded, downscaled and JPEG-encoded
+  in a `@concurrent` function; generated fallback covers (`ImageRenderer`, main-actor only) render
+  in chunks of 6 with `Task.yield()`. A record from an older `CFBundleVersion` no longer wipes the
+  index: `SpotlightReconcilePlan.make(…, resendAll: true)` re-sends every current id over itself and
+  still deletes ids that left. With no record at all (first run, purged Caches) the pass still calls
+  `deleteAllSearchableItems` first, since nothing is known.
+- **F4, stale ABS failure.** `ABSDownloadManager.activityEntries` leaves out a job whose `error` was
+  restored from the manifest; only failures raised this launch (`jobsFailedThisSession`) reach the
+  hub, so an old failure can't outrank a later `.complete` and pin the activity. A retried job
+  (error cleared) is reported again. The job still shows its failure and Retry in the app.
+- **F5, ABS progress gate.** `lastReportedFractions[bookID]` holds the last value handed to the
+  activity; `shouldReportFraction(next:lastReported:)` opens at 2 points past it, or at the end of
+  the track once. Cleared on start, retry, cancel, track completion and finalize.
+- **Tests.** `SpotlightIndexingTests` (save filter: progress ignored, rename/archive/moment
+  insert/delete caught, hidden-book progress ignored then unarchive caught; build change re-sends
+  without wiping) and `DownloadLiveActivityHubTests` (restored failure + LibriVox completion ends
+  the activity; session failure and retried job still report; the progress gate).
