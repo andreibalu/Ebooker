@@ -184,3 +184,64 @@ Physical-device / CarPlay-simulator checks owed (cannot be exercised on standard
 
 1. CarPlay simulator / head unit: verify tab order follows `startOnFreeBooks`, library rows populate thumbnails without stutter, voice search returns Library -> ABS -> LibriVox order with no duplicates, and Save Moment creates a chapter/timestamp-named moment.
 2. Physical iPhone Lock Screen / Dynamic Island: start a LibriVox and an ABS download together, let LibriVox finish first, and confirm the Live Activity stays alive with ABS progress until ABS completes.
+
+## Layer 2 (Spotlight & routes)
+
+**Files.** `Pageless/Services/SpotlightEntry.swift` (pure attribute builder and
+`SpotlightReconcilePlan`), `Pageless/Services/SpotlightIndexingService.swift`,
+`Pageless/App/UnpagedRoute.swift` (`.book` / `.moment`, `init?(userActivity:)`,
+`init?(spotlightIdentifier:)`, `UnpagedRouter.open(userActivity:)`, `UnpagedRouteDestination.resolve`),
+`Pageless/Views/ContentView.swift`, `AudiobookDetailView.swift` (`highlightMomentID:`),
+`LibrarySearchView.swift` (`focusMomentID:`), `MomentSearchView.swift`. Tests:
+`PagelessTests/ServiceTests/SpotlightIndexingTests.swift`, `PagelessTests/UnpagedRouteContentTests.swift`.
+
+**Durable rules for `docs/ios/system-surfaces.md`:**
+- The index is a **named** `CSSearchableIndex(name: "Unpaged")`. `.default()` raises "Batching not
+  supported" from `beginIndexBatch` and crashed the app at launch (found on the simulator, fixed in
+  `eaafb80`).
+- Each pass indexes `LibraryBookVisibility.visibleBooks` (no download-entry exception) and their
+  moments. Unique ids `book.<uuid>` / `moment.<uuid>`, domains `books` / `moments.<bookUUID>`. The
+  id → SHA-256 record of what was sent lives in `Caches/Spotlight/index-state.json`: local, never
+  synced, never backed up. With no record (first run, purged Caches, a new `CFBundleVersion`) the pass
+  deletes the whole index first and re-sends everything. A failed send deletes the record.
+- The cover's change marker is its byte count, so a recrop to the identical size keeps the old
+  thumbnail until the next rebuild. Accepted.
+- Attributes are title, display name, description (author · series, or quote — note — book title),
+  author and keywords (series, or book title), plus a 180px JPEG thumbnail (cover, else a generated cover).
+  Never `contentURL`/`url`, transcripts, ABS ids, server URLs, tokens or file paths
+  (`SpotlightEntry.attributeValues` is what the privacy test checks; add any new attribute there).
+- Triggers: `start` runs one pass at once, then debounced (2 s) passes on `ModelContext.didSave` and
+  finished CloudKit imports, and on `didBecomeActive` when no pass ran in the last 60 s. It skips
+  while protected data is unavailable. A save during a pass queues exactly one more pass.
+- Routes never autoplay. A visible book opens `AudiobookDetailView` (pushed with
+  `navigationDestination(item:)` after `resetToLibraryRoot`). A moment of a visible book opens the
+  book with the moments list expanded and filters cleared if they hid the moment. The list scrolls to
+  the moment and outlines it in amber for about 4 s (`audiobookDetail.highlightedMoment`). A moment
+  whose book is hidden (archived, cloud-only) opens the search sheet's Moments scope showing that one
+  moment ("Saved Moment", "Show All"; `momentSearch.focused`). Typing or changing scope drops the
+  focus, and the stored scope preference doesn't change. Unknown or deleted ids land on the Library.
+  Content routes wait for `onboarding.isComplete` and are read with `initial: true`, so a cold
+  launch keeps them.
+
+**Verification.**
+- Unit: `xcodebuild … test -parallel-testing-enabled NO -only-testing:PagelessTests/SpotlightIndexingTests
+  -only-testing:PagelessTests/UnpagedRouteContentTests -only-testing:PagelessTests/UnpagedRouterImportTests`
+  on `5B2A867C…` (iOS sim "Unpaged e2e s09-core"): 13/13 passed, both on Layer 2 alone and on
+  `0d9ac7e` + `eaafb80`. A mutation (transcript added to the moment description) made
+  `attributesCarryNoPrivateValues` fail as intended.
+- Simulator, fixture `-e2e-fixture -e2e-reset-fixture -e2e-moment-search -onboardingComplete YES`,
+  `xcrun simctl openurl`: book link → detail, no mini player; moment link → expanded list with the amber
+  outline; moment of `E2E Missing Audio` → search sheet on that moment; zero UUID → Library tab. After
+  the fix the log read "Spotlight reconciled: 12 indexed" (4 visible books + 8 moments; the hidden
+  book's moment left out), and a relaunch with no changes sent nothing. Screenshots are outside the
+  repo (`…/scratchpad/s10/l2/01-book-link.png`, `03-moment-highlight-2.png`, `04-hidden-moment-search.png`,
+  `05-unknown-library.png`).
+- Not run: a real Spotlight search and tap (`onContinueUserActivity`) on a simulator or device. The mapping
+  is unit-tested and the route path is the same one `openurl` exercised.
+
+**For the E2E layer to add** (I didn't edit `e2e/` or `E2EFixtures.swift`): a test that reads a fixture
+book's id, then opens `unpaged://book/<id>`, `unpaged://moment/<id>` and an archived book's moment link,
+accepting "Open" the way `resume-widget.e2e.ts` does. It asserts the detail title, that
+`miniPlayer.title` is hidden, `audiobookDetail.highlightedMoment` and `momentSearch.focused`. Fixture ids
+are random, so either add a DEBUG hook that writes the seeded ids to a file in the fixture folder, or
+seed known UUIDs.
