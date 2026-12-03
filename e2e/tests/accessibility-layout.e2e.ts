@@ -550,15 +550,16 @@ test('large text with Button Shapes and Bold Text keeps the Settings System sect
   await dragUntilVisible(screen, screen.getByTestId('settings.shortcuts.link'));
   await app.screenshot('a11y-layout-settings-shortcuts');
 
-  await dragUntilVisible(screen, screen.getByTestId('settings.permissions.speech'));
-  await expectReadable(screen, 'Speech Recognition');
-  for (const id of ['settings.permissions.microphone', 'settings.permissions.speech', 'settings.permissions.openSettings']) {
+  for (const id of ['settings.permissions.openSettings', 'settings.permissions.microphone', 'settings.permissions.speech']) {
+    // At this size the rows outgrow a screen, so bring each one into view before measuring.
+    await dragUntilVisible(screen, screen.getByTestId(id));
     const box = await screen.getByTestId(id).boundingBox();
     if (!box) throw new Error(`${id} has no bounds`);
     expect(box.x).toBeGreaterThanOrEqual(0);
     expect(box.x + box.width).toBeLessThanOrEqual(screenWidth);
     expect(box.width).toBeGreaterThan(80);
   }
+  await expectReadable(screen, 'Speech Recognition');
   await app.screenshot('a11y-layout-settings-permissions');
 
   await dragUntilVisible(screen, screen.getByTestId('settings.storage'));

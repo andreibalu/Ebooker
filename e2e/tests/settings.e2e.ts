@@ -50,10 +50,11 @@ test('Settings shows Shortcuts, permissions, downloaded audio, Support and the v
   await expect(screen.getByText(/Save Moment or Play Latest Book/).first()).toBeVisible();
   await app.screenshot('settings-shortcuts');
 
-  await openSettingsRow(screen, 'settings.permissions.speech');
+  for (const id of ['settings.permissions.openSettings', 'settings.permissions.microphone', 'settings.permissions.speech']) {
+    await openSettingsRow(screen, id);
+  }
   await expect(screen.getByTestId('settings.permissions.microphone')).toHaveValue(/^(Allowed|Off|Not asked)$/);
   await expect(screen.getByTestId('settings.permissions.speech')).toHaveValue(/^(Allowed|Off|Not asked)$/);
-  await expect(screen.getByTestId('settings.permissions.openSettings')).toBeVisible();
 
   const storage = await openSettingsRow(screen, 'settings.storage');
   await expect(storage).toHaveValue(/^(None|[\d.,]+\s*(bytes|KB|MB|GB))$/);
@@ -82,7 +83,10 @@ test('Permissions show live status without prompting and Open Settings leaves fo
   await expect(screen.getByTestId('settings.permissions.microphone')).toHaveValue('Allowed');
   await expect(screen.getByTestId('settings.permissions.speech')).toHaveValue('Not asked');
 
-  await tapVisibleCenter(screen.getByTestId('settings.permissions.openSettings'));
+  // The button sits above the status lines; scroll back up to it.
+  const openSettings = screen.getByTestId('settings.permissions.openSettings');
+  if (!(await openSettings.isVisible())) await screen.scrollUntilVisible(openSettings, { direction: 'up' });
+  await tapVisibleCenter(openSettings);
   expect(await waitUntilRunning('com.apple.Preferences')).toBe(true);
   terminate('com.apple.Preferences');
   resetPrivacy('all');
