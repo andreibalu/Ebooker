@@ -63,6 +63,7 @@ The installed upstream documentation is available offline at `node_modules/e2e/d
 - `local-import.e2e.ts` builds its own audio through the folder hooks, so it copies no file in. It adds `fixtures/cover.png` to the photo library for its cover case, and takes screenshots outside Git (`/tmp/unpaged-s08-e2e/`). Its two big-copy cases write up to 12 GB into the app's `Audiobooks` folder and delete what they add, so keep about 15 GB free. A Cancel that lands after the copy or the prepare has finished fails the case: the driver needs a few seconds per action, so the sizes in the hook rows are tuned to this Mac.
 - `cover.e2e.ts` adds `fixtures/cover.png` (a 600x400 red and blue split) to the simulator's photo library on every run. It is always the newest photo.
 - `support/simulator.ts` also opens URLs on the simulator (`openURL`) and writes the app's defaults from outside (`writeAppBool`). This stands in for the Play Latest Book App Intent.
+- `support/fixture-ids.ts` holds the fixed UUIDs the DEBUG seed gives `E2E The Listening Book`, its `E2E First Moment`, and with `-e2e-moment-search` the hidden `E2E Missing Audio` book and its `E2E Orphan` moment (`E2EFixtures.FixtureID`; keep the two in step). Every other seeded row still gets a random id. `deep-links.e2e.ts` builds `unpaged://book/<id>` and `unpaged://moment/<id>` links from them.
 
 DEBUG-only launch hooks:
 

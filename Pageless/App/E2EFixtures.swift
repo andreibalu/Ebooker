@@ -170,6 +170,16 @@ enum E2EFixtures {
         return directory
     }
 
+    /// Fixed ids for the rows `unpaged://book/<id>` and `unpaged://moment/<id>` tests open.
+    /// `e2e/support/fixture-ids.ts` holds the same values.
+    enum FixtureID {
+        static let listeningBook = UUID(uuidString: "E2E00000-0000-4000-8000-000000000001")!
+        static let firstMoment = UUID(uuidString: "E2E00000-0000-4000-8000-000000000101")!
+        /// `-e2e-moment-search` only: the orphan book (hidden from the Library) and its moment.
+        static let missingAudioBook = UUID(uuidString: "E2E00000-0000-4000-8000-000000000003")!
+        static let orphanMoment = UUID(uuidString: "E2E00000-0000-4000-8000-000000000103")!
+    }
+
     static func seedIfNeeded(_ context: ModelContext) throws {
         // Audiobookshelf books as saved before the local progress timestamp existed.
         if ProcessInfo.processInfo.arguments.contains("-e2e-abs-legacy-progress") {
@@ -204,6 +214,7 @@ enum E2EFixtures {
         let book = Audiobook(title: "E2E The Listening Book", author: "Fixture Author",
                              folderName: "E2E-Listening-Book", totalDuration: 600,
                              isFavorite: true)
+        book.id = FixtureID.listeningBook
         context.insert(book)
         let audioDirectory = LibraryMutationTransaction.defaultAudiobooksRoot()
             .appendingPathComponent(book.folderName, isDirectory: true)
@@ -250,6 +261,7 @@ enum E2EFixtures {
         }
         let moment = Moment(trackIndex: 0, time: 30, label: "E2E First Moment",
                             audiobook: book, notes: "A saved fixture note", categories: [.dialogue])
+        moment.id = FixtureID.firstMoment
         context.insert(moment)
         book.moments.append(moment)
         // The first moment stays sparse (a note and one category, no quote, mood or cast): the
@@ -332,6 +344,7 @@ enum E2EFixtures {
             let orphan = Audiobook(title: "E2E Missing Audio", author: "Fixture Author",
                                    folderName: "E2E-Missing-Audio", totalDuration: 300)
             orphan.isDownloaded = false
+            orphan.id = FixtureID.missingAudioBook
             context.insert(orphan)
             // Local audio for track 1 only: the missing track 2 file keeps the book downloaded, as
             // a synced row looks before orphan detection checks this device.
@@ -368,7 +381,11 @@ enum E2EFixtures {
                        characters: ["Ariadne"]),
                 Moment(trackIndex: 0, time: 120, label: "E2E Café", audiobook: secondBook),
                 Moment(trackIndex: 0, time: 150, label: "E2E Unrelated", audiobook: secondBook),
-                Moment(trackIndex: 0, time: 30, label: "E2E Orphan", audiobook: orphan),
+                {
+                    let entry = Moment(trackIndex: 0, time: 30, label: "E2E Orphan", audiobook: orphan)
+                    entry.id = FixtureID.orphanMoment
+                    return entry
+                }(),
                 Moment(trackIndex: 0, time: 60, label: "E2E Server Moment", audiobook: serverBook),
                 Moment(trackIndex: 1, time: 20, label: "E2E Missing Track", audiobook: partial),
             ]
