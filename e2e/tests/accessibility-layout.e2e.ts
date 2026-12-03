@@ -528,3 +528,38 @@ for (const [label, rootWidth, large] of [
     await app.screenshot(`library-search-rows-${slug}`);
   });
 }
+
+// Slice 10: the Settings System section (Shortcuts, Permissions, Downloaded audio) and the About
+// footer stack their labels above values and buttons instead of squeezing them.
+test('large text with Button Shapes and Bold Text keeps the Settings System section and version readable', async ({ device, screen, app }) => {
+  setAccessibility(true);
+  await device.openApp(bundle, { relaunch: true, launchArguments: fixture.filter((arg) => arg !== '-e2e-import') });
+  await screen.getByTestId('settingsButton').tap();
+  await expect(dismissButton(screen)).toBeVisible();
+
+  await dragUntilVisible(screen, screen.getByTestId('settings.shortcuts.link'));
+  await expectReadable(screen, 'Shortcuts & Action Button');
+  await app.screenshot('a11y-layout-settings-shortcuts');
+
+  await dragUntilVisible(screen, screen.getByTestId('settings.permissions.speech'));
+  await expectReadable(screen, 'Permissions');
+  for (const id of ['settings.permissions.microphone', 'settings.permissions.speech', 'settings.permissions.openSettings']) {
+    const box = await screen.getByTestId(id).boundingBox();
+    if (!box) throw new Error(`${id} has no bounds`);
+    expect(box.x).toBeGreaterThanOrEqual(0);
+    expect(box.x + box.width).toBeLessThanOrEqual(screenWidth);
+    expect(box.width).toBeGreaterThan(80);
+  }
+  await app.screenshot('a11y-layout-settings-permissions');
+
+  await dragUntilVisible(screen, screen.getByTestId('settings.storage'));
+  await expectReadable(screen, 'Downloaded audio');
+  await app.screenshot('a11y-layout-settings-storage');
+
+  await dragUntilVisible(screen, screen.getByTestId('settings.version'));
+  const version = await screen.getByTestId('settings.version').boundingBox();
+  if (!version) throw new Error('Version line has no bounds');
+  expect(version.x + version.width).toBeLessThanOrEqual(screenWidth);
+  await expectReadable(screen, 'Support');
+  await app.screenshot('a11y-layout-settings-about');
+});

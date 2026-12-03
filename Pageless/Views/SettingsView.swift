@@ -104,9 +104,9 @@ struct SettingsView: View {
                     sourcesSection
                     playbackSection
                     appSection
-                    systemSection
                     iCloudSection
                     plusSection
+                    systemSection
                     supportSection
                     aboutSection
                     #if DEBUG
@@ -965,8 +965,6 @@ private struct SettingsShortcutsRow: View {
                 .padding(.trailing, 14)
                 .padding(.bottom, 14)
         }
-        .accessibilityElement(children: .contain)
-        .accessibilityIdentifier("settings.shortcuts")
     }
 }
 

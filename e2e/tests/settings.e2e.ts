@@ -12,7 +12,8 @@ const stagingFile = (): string => join(appDataPath(), 'Library', 'Application Su
 
 async function openSettingsRow(screen: Screen, id: string): Promise<Locator> {
   const row = screen.getByTestId(id);
-  if (!(await row.isVisible())) {
+  // Open the sheet only from the library; inside Settings the row may just be below the fold.
+  if (await screen.getByTestId('settingsButton').isVisible()) {
     await tapVisibleCenter(screen.getByTestId('settingsButton'));
     await expect(screen.getByTestId('settings.readingActivity')).toBeVisible();
   }
@@ -44,12 +45,9 @@ test('Settings shows Shortcuts, permissions, downloaded audio, Support and the v
   await expect(screen.getByTestId('settings.home.Library')).toBeSelected();
   await expect(screen.getByTestId('settings.home.Shelves')).not.toBeSelected();
 
-  const shortcuts = await openSettingsRow(screen, 'settings.shortcuts');
+  await openSettingsRow(screen, 'settings.shortcuts.link');
   await expect(screen.getByText('Shortcuts & Action Button').first()).toBeVisible();
   await expect(screen.getByText(/Save Moment or Play Latest Book/).first()).toBeVisible();
-  await screen.scrollUntilVisible(screen.getByTestId('settings.shortcuts.link'));
-  await expect(screen.getByTestId('settings.shortcuts.link')).toBeVisible();
-  await expect(shortcuts).toBeAttached();
   await app.screenshot('settings-shortcuts');
 
   await openSettingsRow(screen, 'settings.permissions.speech');
