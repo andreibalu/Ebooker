@@ -3,16 +3,29 @@
 //  Pageless
 //
 
+import CoreSpotlight
 import Foundation
 import Observation
+import SwiftData
 
 enum UnpagedRoute: Equatable, Sendable {
     case downloads
     case resume
     case library
+    /// `unpaged://book/<uuid>`: that book's detail screen. Never starts playback.
+    case book(UUID)
+    /// `unpaged://moment/<uuid>`: the moment's book with the moment highlighted. Never starts playback.
+    case moment(UUID)
 
     init?(url: URL) {
         guard url.scheme?.lowercased() == "unpaged" else { return nil }
+        let host = url.host?.lowercased()
+        if host == "book" || host == "moment" {
+            let parts = url.pathComponents.filter { $0 != "/" }
+            guard parts.count == 1, let id = UUID(uuidString: parts[0]) else { return nil }
+            self = host == "book" ? .book(id) : .moment(id)
+            return
+        }
         if url.host?.lowercased() == "resume", url.path.isEmpty || url.path == "/" {
             self = .resume
             return
@@ -25,6 +38,35 @@ enum UnpagedRoute: Equatable, Sendable {
               url.pathComponents == ["/", "downloads"]
         else { return nil }
         self = .downloads
+    }
+
+    /// A Spotlight result tap. The searchable item's unique id is `book.<uuid>` or `moment.<uuid>`
+    /// (`SpotlightIndexingService`); anything else is not ours.
+    init?(userActivity: NSUserActivity) {
+        guard userActivity.activityType == CSSearchableItemActionType,
+              let identifier = userActivity.userInfo?[CSSearchableItemActivityIdentifier] as? String
+        else { return nil }
+        self.init(spotlightIdentifier: identifier)
+    }
+
+    init?(spotlightIdentifier identifier: String) {
+        guard let dot = identifier.firstIndex(of: ".") else { return nil }
+        let kind = identifier[..<dot]
+        guard let id = UUID(uuidString: String(identifier[identifier.index(after: dot)...])) else { return nil }
+        switch kind {
+        case "book": self = .book(id)
+        case "moment": self = .moment(id)
+        default: return nil
+        }
+    }
+
+    /// The `unpaged://` link for a book or moment route; nil for the other routes.
+    var url: URL? {
+        switch self {
+        case .book(let id): URL(string: "unpaged://book/\(id.uuidString)")
+        case .moment(let id): URL(string: "unpaged://moment/\(id.uuidString)")
+        default: nil
+        }
     }
 }
 
@@ -59,6 +101,13 @@ final class UnpagedRouter {
 
     func open(_ url: URL) {
         pendingRoute = UnpagedRoute(url: url)
+    }
+
+    /// Spotlight taps. Held in `pendingRoute` like a link, so a cold launch keeps it until
+    /// `ContentView` can show it.
+    func open(userActivity: NSUserActivity) {
+        guard let route = UnpagedRoute(userActivity: userActivity) else { return }
+        pendingRoute = route
     }
 
     func consume(_ route: UnpagedRoute) {
@@ -114,5 +163,45 @@ final class UnpagedRouter {
     /// arrive: that file is fresh.
     func sweepLeftoverInboxFiles() {
         AppInbox.sweep()
+    }
+}
+
+/// Where a book or moment route lands (slice 10, decision 6). Lookups go by the model's UUID and
+/// skip a row already marked deleted, so a link to a book iCloud just removed lands on the Library
+/// instead of trapping on a dead model.
+enum UnpagedRouteDestination: Equatable {
+    /// The book's detail screen, with an optional moment to highlight.
+    case bookDetail(Audiobook, highlightMomentID: UUID?)
+    /// The search sheet's Moments scope showing this one moment: its book is not in the Library.
+    case momentSearch(UUID)
+    /// Unknown, deleted or hidden: the Library tab, no error.
+    case library
+
+    @MainActor
+    static func resolve(
+        _ route: UnpagedRoute,
+        in context: ModelContext,
+        downloadEntry: (Audiobook) -> LibriVoxDownloadManager.Entry? = { _ in nil }
+    ) -> UnpagedRouteDestination? {
+        func isVisible(_ book: Audiobook) -> Bool {
+            LibraryBookVisibility.includes(book, tab: .allBooks, downloadEntry: downloadEntry(book))
+        }
+        switch route {
+        case .book(let id):
+            var descriptor = FetchDescriptor<Audiobook>(predicate: #Predicate { $0.id == id })
+            descriptor.fetchLimit = 1
+            guard let book = (try? context.fetch(descriptor))?.first, !book.isDeleted, isVisible(book)
+            else { return .library }
+            return .bookDetail(book, highlightMomentID: nil)
+        case .moment(let id):
+            var descriptor = FetchDescriptor<Moment>(predicate: #Predicate { $0.id == id })
+            descriptor.fetchLimit = 1
+            guard let moment = (try? context.fetch(descriptor))?.first, !moment.isDeleted,
+                  let book = moment.audiobook, !book.isDeleted
+            else { return .library }
+            return isVisible(book) ? .bookDetail(book, highlightMomentID: id) : .momentSearch(id)
+        case .downloads, .resume, .library:
+            return nil
+        }
     }
 }

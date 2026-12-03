@@ -37,7 +37,7 @@ dependencies are satisfied, or name a slice explicitly (e.g., `$ship-feature 03`
 
 | Status | Slice | Summary | Effort | Depends on | PR |
 | --- | --- | --- | --- | --- | --- |
-| [ ] | [10 — iOS 18 Controls, CarPlay Library Search, Spotlight & Settings Polish](slices/10-ios18-surfaces-carplay-spotlight.md) | Control Center / Lock Screen `ControlWidget`s, silent widget Play/Pause, CarPlay library voice search & moment naming, CoreSpotlight, ABS download Live Activity, Settings Dynamic Type & essentials | L | — | — |
+| [x] | [10 — iOS 18 Controls, CarPlay Library Search, Spotlight & Settings Polish](slices/10-ios18-surfaces-carplay-spotlight.md) | Control Center / Lock Screen `ControlWidget`s, silent widget Play/Pause, CarPlay library voice search & moment naming, CoreSpotlight, ABS download Live Activity, Settings Dynamic Type & essentials | L | — | [#120](https://github.com/andreibalu/Ebooker/pull/120) |
 
 ## Conventions
 

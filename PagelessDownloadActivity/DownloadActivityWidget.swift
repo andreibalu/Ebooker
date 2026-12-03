@@ -12,6 +12,9 @@ struct DownloadActivityWidgetBundle: WidgetBundle {
     var body: some Widget {
         DownloadActivityWidget()
         ContinueListeningWidget()
+        PlayPauseControl()
+        SaveMomentControl()
+        SleepTimerControl()
     }
 }
 

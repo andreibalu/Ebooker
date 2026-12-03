@@ -1,6 +1,6 @@
 # Unpaged — Support
 
-_Last updated: December 2, 2026_
+_Last updated: December 3, 2026_
 
 Unpaged is a free, private audiobook player for iPhone and CarPlay, built for iOS 18 and later, and for Android 8.0 and later. Android users: see [Unpaged for Android](#unpaged-for-android) first. This page is the support hub — start here if something isn't working or if you have a question.
 
@@ -47,16 +47,18 @@ Yes. If you run [Audiobookshelf](https://www.audiobookshelf.org) (or someone sha
 - **API keys** are created in Audiobookshelf under **Settings → API Keys**. A new key may need to be switched on there before Unpaged can use it.
 - **Browsing:** Shelves shows your book libraries with **Continue Listening**, **Recently Added**, and the full library with search and sorting (**Title**, **Recently Added**, **Author**, or **Duration**). If your server has several book libraries, tap the library name to switch. Podcast libraries aren't shown.
 - **Browsing:** open Series for books in reading order, including fractional book numbers, or Collections for the order saved on your server. On a book's details, tap an author, narrator, or series name to see those books in the current library, or tap **View in Library** if you've already added it. The progress filter shows All, Not started, In progress, or Finished and works together with search. Browsed series, collections, and person pages remain available from saved data when your server is unreachable.
-- **Listening:** tap **Play** on a book to add it to your Library as a streaming book and start listening. Choose **Download** in Shelves or Library details to save the audio on this iPhone for offline listening. Downloads show progress and support cancel and retry, including after relaunch. Streaming needs a reachable server. Your position is sent back to the server when you pause, leave the app, or finish, so other Audiobookshelf apps pick up where you left off.
+- **Listening:** tap **Play** on a book to add it to your Library as a streaming book and start listening. Choose **Download** in Shelves or Library details to save the audio on this iPhone for offline listening. Downloads show progress — including in the Dynamic Island and Lock Screen Live Activity alongside any free-book downloads — and support cancel and retry, including after relaunch. Streaming needs a reachable server. Your position is sent back to the server when you pause, leave the app, or finish, so other Audiobookshelf apps pick up where you left off.
 - **Bookmark sync (optional):** turn on **Sync Bookmarks** in **Settings → Audiobookshelf Server** (off by default) to sync moments on Audiobookshelf books two-way with your server's bookmarks. Only moment titles and their positions in the book are synced. Notes and transcripts are never sent. Removing an Audiobookshelf book from your Library never deletes bookmarks on your server.
 - **Addresses:** both `https://` and plain `http://` addresses work, including servers on your local network (for example `http://192.168.1.20:13378` or `http://nas.local:13378`) and over a VPN such as Tailscale (for example `http://nas.your-tailnet.ts.net:13378` or `http://100.101.102.103:13378`). iOS will ask to allow **Local Network** access the first time you reach a server on your home network. If you enter a plain `http://` address for a server on the public internet, Unpaged warns you before signing in, because your password and listening activity would travel unencrypted; HTTPS (for example via a reverse proxy or Tailscale HTTPS certificates) is recommended for remote access. If a VPN address stops working, check that the VPN is switched on.
 - **Privacy:** your login stays on this iPhone, in the Keychain. **Settings → Audiobookshelf Server → Disconnect** removes it. Books you added stay in your Library. Disconnect asks whether to keep or remove downloads; kept downloads still play offline. Streaming needs you to reconnect.
 
 Removing an Audiobookshelf book from your Library only removes it from Unpaged; it stays on your server and you can add it again from Shelves. **Remove Download** keeps the book, progress, moments, and EQ and returns to streaming. **Settings → Audiobookshelf Server** shows downloaded audio size and offers **Remove All Downloads**. Downloaded server books support on-device recaps and smart moments when Apple Intelligence is available.
 
-### Can I resume from a widget?
+### Can I resume from a widget or Control Center?
 
-Add Unpaged’s **Continue Listening** widget from the Home Screen or Lock Screen widget gallery. It shows your last played book and listening progress. Tap it to open Unpaged and resume; the medium Home Screen widget also has a **Play** button. After removing that book, the widget shows your next most recently played book. Before you play a book, it opens your library.
+Add Unpaged’s **Continue Listening** widget from the Home Screen or Lock Screen widget gallery. It shows your last played book and listening progress. Tap it to open Unpaged and resume; the medium Home Screen widget also has a **Play / Pause** button that starts or pauses playback without opening the app. After removing that book, the widget shows your next most recently played book. Before you play a book, it opens your library.
+
+On iOS 18 and later, you can also add Unpaged's **Play / Pause**, **Save Moment**, and **Sleep Timer** controls to Control Center or the Lock Screen.
 
 ### How do I navigate chapters?
 
@@ -88,9 +90,9 @@ Yes. In the speed sheet (**Fine-Tune Speed…**) and in the equalizer sheet, tap
 
 **Apply to All Books** changes every book you have, including archived ones, to this book's speed or equalizer setup, and makes it the default too. It asks first and says how many books are in your library; archived books change too. If you use Unpaged on two iPhones, a book that is playing on the other iPhone can write its own speed back, so apply it again there if a book looks unchanged. Defaults stay on the iPhone where you set them.
 
-### Can I save a moment hands-free with Siri or the Action Button?
+### Can I save a moment or play a book with Siri or the Action Button?
 
-Yes. Unpaged includes a **Save Moment** App Shortcut in the Shortcuts app. You can say *"Save a moment in Unpaged"* to Siri, or assign it to your iPhone's **Action Button** or **Back Tap** to bookmark your current position without opening the app. It uses your **Save Moment Offset** setting and can also accept an optional note from a Shortcut.
+Yes. Unpaged includes **Save Moment**, **Play Latest Book**, and **Play a Book** App Shortcuts in the Shortcuts app. You can say *"Save a moment in Unpaged"* or *"Play `<book title>` in Unpaged"* to Siri, or assign **Save Moment** or **Play Latest Book** to your iPhone's **Action Button** or **Back Tap** without opening the app. **Save Moment** uses your **Save Moment Offset** setting and can also accept an optional note from a Shortcut. You can jump straight to the Shortcuts app from **Settings → Shortcuts & Action Button → Open Shortcuts**.
 
 ### Can playback stop at the end of a chapter?
 
@@ -144,7 +146,7 @@ On iPhones running iOS 18–25, or on iOS 26 iPhones without Apple Intelligence,
 
 ### Does Unpaged work in CarPlay?
 
-Yes. Browse your library, play and pause, skip between tracks, and save bookmarks. Hands-free voice search lets you ask for a book by name while driving — say the title and Unpaged finds the match in your library.
+Yes. Browse your library, play and pause, skip between tracks, and save bookmarks (named with the current chapter and time). Hands-free voice search lets you ask for a book by name while driving — say the title and Unpaged searches your own library first, then your connected Audiobookshelf server, then free books.
 
 ### Does Unpaged work offline?
 
@@ -216,6 +218,18 @@ Tap the magnifying glass at the top of **My Library**. The sheet has two parts, 
 
 - **Books** finds books in your library by title, author, series or list name. Every word you type must match, and spelling works without accents, so "muller" finds "Müller". With nothing typed you see the books you played most recently. Tap a book to open its page, or tap its **Play** button to start listening. Books you've only streamed are included; a streaming book can't play while you're offline, and its Play button says so.
 - **Moments** searches your saved moments across every book. Search by moment name, note, quote, character, category, mood, book title, author, or words from the spoken transcript saved with a moment. When only the transcript matches, the result shows a short snippet around the match. Multiple words must all match. With no search text, you see your recent moments. Tap a result to play from its saved track and time. Moments from removed books or books whose audio is missing remain searchable; restore the audio before playing them. Streaming results need an internet connection.
+
+Your library books (title, author, series) and saved moments (name, quote, note) also appear in **iPhone Spotlight search**. Tap a result to open the book or highlight the moment in Unpaged. You can turn Spotlight indexing off in **iOS Settings → Unpaged → Search**.
+
+### Where do I check permissions and downloaded audio size?
+
+In Unpaged's **Settings** sheet under **System**:
+
+- **Shortcuts & Action Button** — opens the Shortcuts app (**Open Shortcuts**) to wire up **Save Moment** or **Play Latest Book**.
+- **Permissions** — shows your current **Microphone** and **Speech Recognition** status and links to **iOS Settings** (**Open Settings**) if you want to change them.
+- **Downloaded audio** — shows the total storage used on this iPhone by your imported, LibriVox, and Audiobookshelf downloads.
+
+The app version and build number appear at the bottom of the Settings sheet.
 
 ### How do I filter and sort my library?
 

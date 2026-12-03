@@ -29,6 +29,14 @@ final class ABSDownloadManager: NSObject {
     @ObservationIgnored private var context: ModelContext?
     @ObservationIgnored private var scheduling: Set<UUID> = []
     @ObservationIgnored private var preparing: Set<UUID> = []
+    @ObservationIgnored private var completedActivityEntries: [UUID: DownloadActivityItem] = [:]
+    /// Jobs that failed during this launch. A failure restored from the manifest stays out of the
+    /// Live Activity: reported, it would outrank a later `.complete` and pin the activity.
+    @ObservationIgnored private var jobsFailedThisSession: Set<UUID> = []
+    /// The fraction last handed to the Live Activity, per book, so the update gate compares against
+    /// what was reported rather than the previous callback.
+    @ObservationIgnored private var lastReportedFractions: [UUID: Double] = [:]
+    @ObservationIgnored private let activityHub: DownloadLiveActivityHub
     @ObservationIgnored nonisolated private let drain = BackgroundEventDrain()
     @ObservationIgnored private lazy var session: URLSession = {
         let config = URLSessionConfiguration.background(withIdentifier: Self.sessionIdentifier)
@@ -38,6 +46,86 @@ final class ABSDownloadManager: NSObject {
         queue.maxConcurrentOperationCount = 1
         return URLSession(configuration: config, delegate: self, delegateQueue: queue)
     }()
+
+    init(activityHub: DownloadLiveActivityHub? = nil) {
+        self.activityHub = activityHub ?? .shared
+        super.init()
+    }
+
+    static func activityEntry(
+        for job: ABSDownloadJob,
+        fraction: Double,
+        isComplete: Bool = false
+    ) -> DownloadActivityItem {
+        if isComplete {
+            return DownloadActivityItem(
+                activityTitle: job.title,
+                activityPhase: .complete,
+                completedTracks: job.tracks.count,
+                totalTracks: job.tracks.count,
+                currentTrackFraction: 0,
+                errorMessage: nil
+            )
+        }
+        if let error = job.error {
+            return DownloadActivityItem(
+                activityTitle: job.title,
+                activityPhase: .failed,
+                completedTracks: job.completed.count,
+                totalTracks: job.tracks.count,
+                currentTrackFraction: 0,
+                errorMessage: DownloadActivityItem.sanitizedFailureMessage(
+                    error,
+                    server: job.server,
+                    username: job.username
+                )
+            )
+        }
+        return DownloadActivityItem(
+            activityTitle: job.title,
+            activityPhase: .downloading,
+            completedTracks: job.completed.count,
+            totalTracks: job.tracks.count,
+            currentTrackFraction: fraction,
+            errorMessage: nil
+        )
+    }
+
+    /// Entries for the hub. A job whose failure was restored from disk is left out until the user
+    /// retries it, so an old failure can't outrank another source's completion.
+    static func activityEntries(
+        jobs: [ABSDownloadJob],
+        fractions: [UUID: Double],
+        completed: [UUID: DownloadActivityItem],
+        failedThisSession: Set<UUID>
+    ) -> [DownloadActivityItem] {
+        var entries = jobs.compactMap { job -> DownloadActivityItem? in
+            if job.error != nil, !failedThisSession.contains(job.id) { return nil }
+            return activityEntry(for: job, fraction: fractions[job.bookID] ?? 0)
+        }
+        for (bookID, entry) in completed where !jobs.contains(where: { $0.bookID == bookID }) {
+            entries.append(entry)
+        }
+        return entries
+    }
+
+    /// Whether a progress callback is worth a Live Activity update: 2 points past the last value
+    /// *reported*, or the end of the track once. Gating on the previous callback instead never
+    /// opens with small chunks, so the bar would sit still until the track ended.
+    nonisolated static func shouldReportFraction(next: Double, lastReported: Double?) -> Bool {
+        if next >= 1 { return lastReported != 1 }
+        return abs(next - (lastReported ?? 0)) >= 0.02
+    }
+
+    private func reportActivity() {
+        let entries = Self.activityEntries(
+            jobs: Array(jobs.values),
+            fractions: fractions,
+            completed: completedActivityEntries,
+            failedThisSession: jobsFailedThisSession
+        )
+        activityHub.update(source: .audiobookshelf, entries: entries)
+    }
 
     private var root: URL {
         FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
@@ -61,6 +149,7 @@ final class ABSDownloadManager: NSObject {
                 jobs[job.bookID] = job
             }
         } catch { storageError = "Unpaged couldn't restore saved downloads. Try again." }
+        reportActivity()
         Task { await reconcile() }
     }
 
@@ -92,8 +181,11 @@ final class ABSDownloadManager: NSObject {
             let job = ABSDownloadJob(id: UUID(), bookID: book.id, title: book.title,
                                      server: connection.baseURL, username: connection.username, tracks: tracks)
             try persist(job)
+            completedActivityEntries.removeValue(forKey: book.id)
+            lastReportedFractions[book.id] = nil
             jobs[book.id] = job
             storageError = nil
+            reportActivity()
             await schedule(job, client: client)
         } catch { storageError = ABSBookDetailViewModel.message(for: error) }
     }
@@ -101,6 +193,7 @@ final class ABSDownloadManager: NSObject {
     func retry(_ bookID: UUID) async {
         guard var job = jobs[bookID] else { return }
         job.error = nil
+        lastReportedFractions[bookID] = nil
         if let book = book(id: bookID),
            let folder = try? LibriVoxDownloadService.storageFolderURL(named: book.folderName),
            !job.tracks.allSatisfy({ FileManager.default.fileExists(atPath: folder.appendingPathComponent($0.name).path) }) {
@@ -111,13 +204,20 @@ final class ABSDownloadManager: NSObject {
         do {
             try persist(job)
             jobs[bookID] = job
+            reportActivity()
             await schedule(job)
         } catch { fail(job, message: "Couldn't save this download. Free some storage and retry.") }
     }
 
     func cancel(_ bookID: UUID) async {
-        guard let job = jobs.removeValue(forKey: bookID) else { return }
+        completedActivityEntries.removeValue(forKey: bookID)
+        guard let job = jobs.removeValue(forKey: bookID) else {
+            reportActivity()
+            return
+        }
         fractions[bookID] = nil
+        lastReportedFractions[bookID] = nil
+        reportActivity()
         let tasks = await session.allTasks
         for task in tasks where task.taskDescription?.hasPrefix(job.id.uuidString + "|") == true { task.cancel() }
         do {
@@ -220,8 +320,10 @@ final class ABSDownloadManager: NSObject {
     private func fail(_ job: ABSDownloadJob, message: String) {
         guard var current = jobs[job.bookID], current.id == job.id else { return }
         current.error = message
+        jobsFailedThisSession.insert(current.id)
         jobs[job.bookID] = current
         do { try persist(current) } catch { storageError = "Couldn't save download recovery information." }
+        reportActivity()
     }
 
     private func receive(_ temporary: URL, description: String?, status: Int?) async {
@@ -241,6 +343,8 @@ final class ABSDownloadManager: NSObject {
             try persist(job)
             jobs[job.bookID] = job
             fractions[job.bookID] = 0
+            lastReportedFractions[job.bookID] = nil
+            reportActivity()
             await schedule(job)
         } catch { fail(job, message: "Couldn't store this audio. Free some storage and retry.") }
     }
@@ -274,8 +378,17 @@ final class ABSDownloadManager: NSObject {
                 throw error
             }
             try FileManager.default.removeItem(at: manifest(job))
+            completedActivityEntries[job.bookID] = Self.activityEntry(for: job, fraction: 0, isComplete: true)
             jobs[job.bookID] = nil
             fractions[job.bookID] = nil
+            lastReportedFractions[job.bookID] = nil
+            reportActivity()
+            let finishedBookID = job.bookID
+            Task { @MainActor [weak self] in
+                try? await Task.sleep(for: .seconds(2))
+                guard let self, self.completedActivityEntries.removeValue(forKey: finishedBookID) != nil else { return }
+                self.reportActivity()
+            }
         } catch { fail(job, message: "Couldn't finish this download. Free some storage and retry.") }
     }
 
@@ -299,8 +412,13 @@ extension ABSDownloadManager: URLSessionDownloadDelegate {
         let description = downloadTask.taskDescription
         Task { @MainActor in
             guard let description, let (job, _) = matching(description) else { return }
-            fractions[job.bookID] = totalBytesExpectedToWrite > 0
+            let nextFraction = totalBytesExpectedToWrite > 0
                 ? min(1, Double(totalBytesWritten) / Double(totalBytesExpectedToWrite)) : 0
+            fractions[job.bookID] = nextFraction
+            if Self.shouldReportFraction(next: nextFraction, lastReported: lastReportedFractions[job.bookID]) {
+                lastReportedFractions[job.bookID] = nextFraction
+                reportActivity()
+            }
         }
     }
 

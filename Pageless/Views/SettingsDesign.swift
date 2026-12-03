@@ -53,17 +53,21 @@ struct SettingsSectionHeader: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 2) {
             Text(eyebrow.uppercased())
-                .font(.system(size: 10.5, weight: .semibold))
+                .font(.caption2.weight(.semibold))
                 .tracking(1.5)
                 .foregroundStyle(SettingsDesign.secondaryLabel)
             Text(title)
-                .font(SettingsDesign.displayFont(20, weight: .bold))
+                .font(.title3.weight(.bold))
                 .tracking(-0.2)
                 .foregroundStyle(.primary)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(.horizontal, 4)
         .padding(.bottom, 10)
+        // Section headings are chrome: they grow with text size, short of the largest sizes.
+        .dynamicTypeSize(...DynamicTypeSize.accessibility1)
+        .accessibilityElement(children: .combine)
+        .accessibilityAddTraits(.isHeader)
     }
 }
 
@@ -102,7 +106,7 @@ struct SettingsCardFooter: View {
         VStack(spacing: 0) {
             SettingsHairline()
             Text(text)
-                .font(.system(size: 11, weight: .regular).italic())
+                .font(.caption2.italic())
                 .foregroundStyle(SettingsDesign.secondaryLabel)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(.horizontal, 16)
@@ -131,31 +135,38 @@ struct SettingsSheetHeader: View {
                 Button(action: onBack) {
                     HStack(spacing: 2) {
                         Image(systemName: "chevron.left")
-                            .font(.system(size: 16, weight: .semibold))
+                            .font(.callout.weight(.semibold))
                         Text(backLabel)
-                            .font(.system(size: 15))
+                            .font(.subheadline)
                             .opacity(0.7)
+                            .lineLimit(1)
                     }
                     .foregroundStyle(.primary)
                 }
             } else {
                 Text(title)
-                    .font(SettingsDesign.displayFont(26, weight: .bold))
+                    .font(.title.weight(.bold))
                     .tracking(-0.4)
                     .foregroundStyle(.primary)
+                    .lineLimit(1)
+                    .layoutPriority(1)
             }
             Spacer()
             if titleStyle == .subview {
                 Text(title)
-                    .font(SettingsDesign.displayFont(18, weight: .semibold))
+                    .font(.headline)
                     .tracking(-0.2)
                     .foregroundStyle(.primary)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.8)
+                    .layoutPriority(1)
                 Spacer()
             }
             if let onDone {
                 Button(action: onDone) {
                     Text("Done")
-                        .font(.system(size: 13, weight: .semibold))
+                        .font(.footnote.weight(.semibold))
+                        .lineLimit(1)
                         .foregroundStyle(Color.cream)
                         .padding(.horizontal, 16)
                         .padding(.vertical, 7)
@@ -167,6 +178,8 @@ struct SettingsSheetHeader: View {
         .padding(.horizontal, 16)
         .padding(.top, 18)
         .padding(.bottom, 14)
+        // Fixed one-row chrome: the title, back label and Done pill share the width.
+        .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
     }
 }
 
@@ -271,7 +284,7 @@ struct SettingsPrimaryButton: View {
                         .tint(.white)
                 } else {
                     Text(title)
-                        .font(.system(size: 16, weight: .semibold))
+                        .font(.callout.weight(.semibold))
                         .foregroundStyle(.white)
                 }
             }
@@ -297,7 +310,7 @@ struct SettingsTextLinkButton: View {
     var body: some View {
         Button(action: action) {
             Text(title)
-                .font(.system(size: 14))
+                .font(.subheadline)
                 .foregroundStyle(SettingsDesign.systemBlue)
                 .frame(maxWidth: .infinity)
                 .padding(.vertical, 8)
@@ -310,13 +323,21 @@ struct SettingsTextLinkButton: View {
 
 struct SettingsLegalLinks: View {
     var body: some View {
-        HStack(spacing: 6) {
-            Link("Privacy Policy", destination: LegalURLs.privacyPolicy)
-            Text("·").foregroundStyle(SettingsDesign.tertiaryLabel)
-            Link("Terms of Use", destination: LegalURLs.termsOfUse)
-            Spacer()
+        // At large text sizes the two links stack instead of wrapping mid-word.
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: 6) {
+                Link("Privacy Policy", destination: LegalURLs.privacyPolicy)
+                Text("·").foregroundStyle(SettingsDesign.tertiaryLabel)
+                Link("Terms of Use", destination: LegalURLs.termsOfUse)
+                Spacer(minLength: 0)
+            }
+            VStack(alignment: .leading, spacing: 6) {
+                Link("Privacy Policy", destination: LegalURLs.privacyPolicy)
+                Link("Terms of Use", destination: LegalURLs.termsOfUse)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
         }
-        .font(.system(size: 11))
+        .font(.caption2)
         .foregroundStyle(SettingsDesign.systemBlue)
     }
 }
@@ -345,10 +366,10 @@ struct SettingsRowLabel: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 3) {
             Text(title)
-                .font(.system(size: 16))
+                .font(.callout)
                 .foregroundStyle(.primary)
             Text(caption)
-                .font(.system(size: 11))
+                .font(.caption2)
                 .foregroundStyle(SettingsDesign.secondaryLabel)
                 .lineSpacing(1)
                 .multilineTextAlignment(.leading)

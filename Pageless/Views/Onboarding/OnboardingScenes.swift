@@ -1092,7 +1092,7 @@ struct OBCloudScene: View {
                         OBEyebrow(text: "iCloud Sync")
                     }
                     OBHeadline(text: "Everything in sync.", size: 31).padding(.top, 10)
-                    OBSub(text: "Pick up on any device, right where you stopped.").padding(.top, 9)
+                    OBSub(text: "Pick up on any iPhone, right where you stopped.").padding(.top, 9)
                 }
                 .obReveal(active: isActive)
 
@@ -1155,7 +1155,7 @@ struct OBCloudScene: View {
         switch (syncEnabled, active) {
         case (true, false): return "Starts the next time you open Unpaged."
         case (false, true): return "Stops the next time you open Unpaged."
-        case (true, true): return "On. Your library syncs across devices."
+        case (true, true): return "On. Your library syncs across your iPhones."
         case (false, false): return "Off. You can turn it on in Settings anytime."
         }
     }
@@ -1176,7 +1176,7 @@ struct OBCloudScene: View {
     }
 }
 
-/// Three device glyphs across the top, a central pulsing iCloud badge, dotted accent connectors.
+/// Two iPhone glyphs across the top, a central pulsing iCloud badge, dotted accent connectors.
 /// Requirement C: captions sit *above* each glyph and connectors run from the glyph's bottom edge
 /// down to the cloud, so a line never crosses a device box or its caption.
 private struct OBSyncGraphic: View {
@@ -1188,12 +1188,13 @@ private struct OBSyncGraphic: View {
 
     // Device glyph centers and box sizes. Tops aligned so all captions share one row above them.
     private struct Device { let center: CGPoint; let size: CGSize; let cornerRadius: CGFloat; let label: String }
+    // Unpaged is iPhone-only, so the art shows one iPhone syncing with another.
     private var devices: [Device] {
         let topY: CGFloat = 30
+        let size = CGSize(width: 34, height: 60)
         return [
-            Device(center: CGPoint(x: 56, y: topY + 23), size: CGSize(width: 30, height: 46), cornerRadius: 7, label: "iPhone"),
-            Device(center: CGPoint(x: canvasW / 2, y: topY + 19), size: CGSize(width: 52, height: 38), cornerRadius: 6, label: "iPad"),
-            Device(center: CGPoint(x: canvasW - 56, y: topY + 19), size: CGSize(width: 60, height: 38), cornerRadius: 6, label: "Mac")
+            Device(center: CGPoint(x: 78, y: topY + size.height / 2), size: size, cornerRadius: 9, label: "This iPhone"),
+            Device(center: CGPoint(x: canvasW - 78, y: topY + size.height / 2), size: size, cornerRadius: 9, label: "Another iPhone")
         ]
     }
     private var cloudCenter: CGPoint { CGPoint(x: canvasW / 2, y: 122) }
@@ -1228,6 +1229,13 @@ private struct OBSyncGraphic: View {
                         RoundedRectangle(cornerRadius: d.cornerRadius, style: .continuous)
                             .strokeBorder(OB.fill(0.10), lineWidth: 1.5)
                     )
+                    .overlay(alignment: .top) {
+                        // Dynamic Island, so the glyph reads as an iPhone.
+                        Capsule()
+                            .fill(OB.fill(0.16))
+                            .frame(width: 11, height: 3.5)
+                            .padding(.top, 5)
+                    }
                     .shadow(color: .black.opacity(0.12), radius: 6, y: 4)
                     .position(d.center)
                     .opacity(drawn ? 1 : 0)

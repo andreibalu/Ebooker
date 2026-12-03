@@ -3,13 +3,28 @@ import SwiftUI
 import UIKit
 import WidgetKit
 
-private struct ListeningSnapshot: Decodable {
+/// Decodes `continue-listening.json`. The app writes it with its own `Snapshot` in
+/// `ContinueListeningSnapshotWriter`: change both together.
+struct ListeningSnapshot: Decodable {
     let bookID: UUID
     let title: String
     let author: String
     let progress: Double
     let timeLeft: Double
     let lastPlayedAt: Date
+    /// Missing in files an older app version wrote.
+    var isPlaying: Bool?
+
+    static let groupID = "group.andreibaludev.Pageless"
+
+    /// What the widget and the Play/Pause control read. Nil when no book has played.
+    static func current() -> ListeningSnapshot? {
+        FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: groupID)
+            .flatMap { try? Data(contentsOf: $0.appendingPathComponent("continue-listening.json")) }
+            .flatMap { try? JSONDecoder().decode(ListeningSnapshot.self, from: $0) }
+    }
+
+    var playing: Bool { isPlaying ?? false }
 }
 
 private struct ListeningEntry: TimelineEntry {
@@ -19,7 +34,7 @@ private struct ListeningEntry: TimelineEntry {
 
     static let preview = ListeningEntry(date: .now, snapshot: ListeningSnapshot(
         bookID: UUID(), title: "Pride and Prejudice", author: "Jane Austen",
-        progress: 0.42, timeLeft: 10800, lastPlayedAt: .now), cover: nil)
+        progress: 0.42, timeLeft: 10800, lastPlayedAt: .now, isPlaying: false), cover: nil)
 }
 
 private struct ListeningProvider: TimelineProvider {
@@ -33,8 +48,7 @@ private struct ListeningProvider: TimelineProvider {
 
     private func load() -> ListeningEntry {
         let container = FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: "group.andreibaludev.Pageless")
-        let snapshot = container.flatMap { try? Data(contentsOf: $0.appendingPathComponent("continue-listening.json")) }
-            .flatMap { try? JSONDecoder().decode(ListeningSnapshot.self, from: $0) }
+        let snapshot = ListeningSnapshot.current()
         let cover = snapshot.flatMap { book in
             container.flatMap { UIImage(contentsOfFile: $0.appendingPathComponent("\(book.bookID.uuidString).jpg").path) }
         }
@@ -87,8 +101,10 @@ private struct ListeningWidgetView: View {
                             HStack {
                                 timeLeft(book)
                                 Spacer(minLength: 0)
-                                Button(intent: PlayLatestBookIntent()) {
-                                    Label("Play", systemImage: "play.fill")
+                                // Runs in the app process without opening it. `value` is the state asked for.
+                                Button(intent: TogglePlaybackIntent(value: !book.playing)) {
+                                    Label(book.playing ? "Pause" : "Play",
+                                          systemImage: book.playing ? "pause.fill" : "play.fill")
                                 }
                                 .buttonStyle(.bordered)
                                 .accessibilityIdentifier("widget.play")

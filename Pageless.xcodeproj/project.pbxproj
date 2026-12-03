@@ -11,6 +11,8 @@
 		A10000000000000000000001 /* PagelessDownloadActivity.appex in Embed App Extensions */ = {isa = PBXBuildFile; fileRef = A10000000000000000000004 /* PagelessDownloadActivity.appex */; settings = {ATTRIBUTES = (CodeSignOnCopy, RemoveHeadersOnCopy, ); }; };
 		A10000000000000000000002 /* Pageless/Downloads/DownloadActivityAttributes.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000005 /* Pageless/Downloads/DownloadActivityAttributes.swift */; };
 		BC744B342F83D03C0007E60E /* StoreKit.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = BC744B332F83D03C0007E60E /* StoreKit.framework */; };
+		B20000000000000000000004 /* Pageless/AppIntents/IntentBridge.swift in Sources */ = {isa = PBXBuildFile; fileRef = B20000000000000000000003 /* Pageless/AppIntents/IntentBridge.swift */; };
+		B20000000000000000000006 /* Pageless/AppIntents/ControlIntents.swift in Sources */ = {isa = PBXBuildFile; fileRef = B20000000000000000000005 /* Pageless/AppIntents/ControlIntents.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -67,6 +69,8 @@
 		BC74D7F52F6986AD0070910C /* PagelessTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = PagelessTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 		BC74D7FF2F6986AD0070910C /* PagelessUITests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = PagelessUITests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 		C30000000000000000000001 /* PagelessStoreKitSetup.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = PagelessStoreKitSetup.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
+		B20000000000000000000003 /* Pageless/AppIntents/IntentBridge.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Pageless/AppIntents/IntentBridge.swift; sourceTree = SOURCE_ROOT; };
+		B20000000000000000000005 /* Pageless/AppIntents/ControlIntents.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Pageless/AppIntents/ControlIntents.swift; sourceTree = SOURCE_ROOT; };
 /* End PBXFileReference section */
 
 /* Begin PBXFileSystemSynchronizedBuildFileExceptionSet section */
@@ -403,6 +407,8 @@
 			files = (
 				A10000000000000000000002 /* Pageless/Downloads/DownloadActivityAttributes.swift in Sources */,
 				B20000000000000000000001 /* Pageless/AppIntents/PlayLatestBookIntent.swift in Sources */,
+				B20000000000000000000006 /* Pageless/AppIntents/ControlIntents.swift in Sources */,
+				B20000000000000000000004 /* Pageless/AppIntents/IntentBridge.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

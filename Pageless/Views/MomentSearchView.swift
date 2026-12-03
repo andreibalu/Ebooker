@@ -30,10 +30,16 @@ struct MomentSearchView: View {
 struct MomentSearchResults: View {
     let query: String
     let onOpenPlayer: () -> Void
+    /// Shows only this moment, with a way back to all of them (`onClearFocus`).
+    var focusMomentID: UUID? = nil
+    var onClearFocus: () -> Void = {}
     @Query(sort: \Moment.createdAt, order: .reverse) private var moments: [Moment]
     @State private var network = NetworkMonitor.shared
 
     private var results: [Moment] {
+        if let focusMomentID {
+            return moments.filter { $0.id == focusMomentID && $0.audiobook != nil }
+        }
         let words = MomentSearch.words(query)
         if words.isEmpty { return Array(moments.filter { $0.audiobook != nil }.prefix(30)) }
         return moments.compactMap { moment -> (Moment, Int)? in
@@ -74,7 +80,21 @@ struct MomentSearchResults: View {
                     .accessibilityElement(children: .combine)
                     .accessibilityIdentifier(moments.isEmpty ? "momentSearch.empty" : "momentSearch.noResults")
                 } else {
-                    if MomentSearch.words(query).isEmpty {
+                    if focusMomentID != nil {
+                        HStack {
+                            Text("Saved Moment").font(.subheadline.weight(.semibold))
+                                .lineLimit(1)
+                                .layoutPriority(1)
+                            Spacer(minLength: 8)
+                            Button("Show All", action: onClearFocus)
+                                .font(.subheadline)
+                                .accessibilityIdentifier("momentSearch.showAll")
+                        }
+                        // `.contain` keeps Show All its own element; without it the header's id
+                        // lands on the button too and `momentSearch.showAll` is unreachable.
+                        .accessibilityElement(children: .contain)
+                        .accessibilityIdentifier("momentSearch.focused")
+                    } else if MomentSearch.words(query).isEmpty {
                         Text("Recent Moments").font(.subheadline.weight(.semibold))
                             .accessibilityIdentifier("momentSearch.recent")
                     }

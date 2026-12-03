@@ -172,6 +172,7 @@ final class LibriVoxDownloadManager {
     private let executor: Executor?
     private let coordinator: LibriVoxDownloadCoordinating?
     private let activityController: DownloadLiveActivityControlling?
+    private let activityHub: DownloadLiveActivityHub?
     private let isAppActive: @MainActor () -> Bool
     private let completionRemoval: CompletionRemoval
     @ObservationIgnored private var tasks: [String: Task<Void, Never>] = [:]
@@ -190,6 +191,7 @@ final class LibriVoxDownloadManager {
         self.executor = executor
         coordinator = nil
         activityController = nil
+        activityHub = nil
         isAppActive = { true }
         self.completionRemoval = completionRemoval
     }
@@ -197,6 +199,7 @@ final class LibriVoxDownloadManager {
     init(
         coordinator: LibriVoxDownloadCoordinating,
         activityController: DownloadLiveActivityControlling,
+        activityHub: DownloadLiveActivityHub? = nil,
         isAppActive: @escaping @MainActor () -> Bool = { true },
         completionRemoval: @escaping CompletionRemoval = { remove in
             try? await Task.sleep(for: .seconds(2))
@@ -206,6 +209,7 @@ final class LibriVoxDownloadManager {
         executor = nil
         self.coordinator = coordinator
         self.activityController = activityController
+        self.activityHub = activityHub
         self.isAppActive = isAppActive
         self.completionRemoval = completionRemoval
 
@@ -560,6 +564,10 @@ final class LibriVoxDownloadManager {
     }
 
     private func synchronizeActivity() {
+        if let activityHub {
+            activityHub.update(source: .librivox, entries: Array(entries.values))
+            return
+        }
         guard let activityController else { return }
         let snapshot = DownloadActivitySnapshot.aggregate(entries: Array(entries.values))
         let appIsActive = isAppActive()

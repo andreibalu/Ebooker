@@ -11,7 +11,7 @@ import UIKit
 
 private let carPlayLog = Logger(subsystem: "andreibaludev.Pageless", category: "CarPlay")
 
-/// CarPlay UI: library tabs (Favorites / Library / Shelves), playback via `CPNowPlayingTemplate`, non-AI moments named "CarPlay N".
+/// CarPlay UI: library tabs (Favorites / Library / Shelves), playback via `CPNowPlayingTemplate`, moments via `SaveMomentAction`.
 @MainActor
 final class CarPlayCoordinator: NSObject {
     enum LegacyCatalogAction: Equatable {
@@ -32,9 +32,11 @@ final class CarPlayCoordinator: NSObject {
     private let libraryViewModel = LibraryViewModel()
     private let freeBookDownloader: FreeBookDownloadService
     private let voiceSearch = CarPlayVoiceSearch()
-    private static let carPlayMomentSequenceKey = "carPlayMomentSequence"
+    private let thumbnailCache = NSCache<NSString, UIImage>()
 
     private var freeBookCatalog: [FreeBookCatalogEntry] = []
+    private weak var favoritesTemplate: CPListTemplate?
+    private weak var allBooksTemplate: CPListTemplate?
     private weak var freeBooksTemplate: CPListTemplate?
     private var voiceTemplate: CPVoiceControlTemplate?
 
@@ -60,7 +62,7 @@ final class CarPlayCoordinator: NSObject {
     func connect(interfaceController: CPInterfaceController) {
         carPlayLog.info("coordinator connect")
         self.interfaceController = interfaceController
-        audioPlayer.configure(modelContext: modelContainer.mainContext)
+        audioPlayer.configureFromStorage(modelContext: modelContainer.mainContext)
         Task { @MainActor [weak self] in
             guard let self else { return }
             _ = await self.freeBookDownloader.restoreBackgroundSession(
@@ -68,7 +70,6 @@ final class CarPlayCoordinator: NSObject {
             )
             self.refreshLibraryTemplates()
         }
-        applyPlaybackDefaultsFromStorage()
         // The Now Playing "Chapters" button follows the playing book's chapter list.
         chaptersSubscription = audioPlayer.$chapters
             .receive(on: RunLoop.main)
@@ -127,16 +128,18 @@ final class CarPlayCoordinator: NSObject {
 
     private func makeRootTemplate() -> CPTemplate {
         let favorites = CPListTemplate(
-            title: "Favorites",
+            title: LibraryTab.favorites.title,
             sections: [CPListSection(items: [], header: nil, sectionIndexTitle: nil)]
         )
         favorites.tabImage = UIImage(systemName: "heart.fill")
+        favoritesTemplate = favorites
 
         let allBooks = CPListTemplate(
             title: LibraryTab.allBooks.title,
             sections: [CPListSection(items: [], header: nil, sectionIndexTitle: nil)]
         )
         allBooks.tabImage = UIImage(systemName: "square.stack.fill")
+        allBooksTemplate = allBooks
 
         let freeBooks = CPListTemplate(
             title: LibraryTab.freeBooks.title,
@@ -145,7 +148,16 @@ final class CarPlayCoordinator: NSObject {
         freeBooks.tabImage = UIImage(systemName: "books.vertical.fill")
         freeBooksTemplate = freeBooks
 
-        let tabBar = CPTabBarTemplate(templates: [favorites, allBooks, freeBooks])
+        let startOnFreeBooks = UserDefaults.standard.bool(forKey: "startOnFreeBooks")
+        let orderedTemplates = LibraryTab.order(startOnFreeBooks: startOnFreeBooks).map { tab -> CPListTemplate in
+            switch tab {
+            case .favorites: favorites
+            case .allBooks: allBooks
+            case .freeBooks: freeBooks
+            }
+        }
+
+        let tabBar = CPTabBarTemplate(templates: orderedTemplates)
         tabBar.delegate = self
         return tabBar
     }
@@ -212,61 +224,16 @@ final class CarPlayCoordinator: NSObject {
     }
 
     private func saveCarPlayMoment() {
-        guard let audiobook = audioPlayer.currentAudiobook else { return }
-        let backtrack = UserDefaults.standard.double(forKey: "momentBacktrackSeconds")
-        let savedTime = max(audioPlayer.currentTime - backtrack, 0)
-        let trackIndex = audioPlayer.currentTrackIndex
-
-        let nextNumber = (UserDefaults.standard.integer(forKey: Self.carPlayMomentSequenceKey) % 999) + 1
-        UserDefaults.standard.set(nextNumber, forKey: Self.carPlayMomentSequenceKey)
-
-        let label = "CarPlay \(nextNumber)"
-        let moment = Moment(
-            trackIndex: trackIndex,
-            time: savedTime,
-            label: label,
-            audiobook: audiobook,
-            transcript: nil,
-            aiGeneratedName: false,
-            notes: nil
-        )
-        modelContainer.mainContext.insert(moment)
-        try? modelContainer.mainContext.save()
-        ABSBookmarkSync.shared.momentDidChange(moment)
-    }
-
-    private func applyPlaybackDefaultsFromStorage() {
-        let defaults = UserDefaults.standard
-        let resume: Double
-        if defaults.object(forKey: "resumeBacktrackSeconds") != nil {
-            resume = defaults.double(forKey: "resumeBacktrackSeconds")
-        } else {
-            resume = ResumeBacktrackOption.oneMinute.rawValue
-        }
-        let skipBack: Double
-        if defaults.object(forKey: "skipBackSeconds") != nil {
-            skipBack = defaults.double(forKey: "skipBackSeconds")
-        } else {
-            skipBack = SkipIntervalOption.thirty.rawValue
-        }
-        let skipForward: Double
-        if defaults.object(forKey: "skipForwardSeconds") != nil {
-            skipForward = defaults.double(forKey: "skipForwardSeconds")
-        } else {
-            skipForward = SkipIntervalOption.thirty.rawValue
-        }
-        audioPlayer.applyPlaybackDefaults(
-            resumeBacktrack: resume,
-            skipBack: skipBack,
-            skipForward: skipForward
+        guard audioPlayer.currentAudiobook != nil else { return }
+        SaveMomentAction.saveCurrentMoment(
+            player: audioPlayer,
+            modelContext: modelContainer.mainContext
         )
     }
 
     private func refreshLibraryTemplates() {
-        guard let tabBar = interfaceController?.rootTemplate as? CPTabBarTemplate,
-              tabBar.templates.count >= 2,
-              let favorites = tabBar.templates[0] as? CPListTemplate,
-              let allBooks = tabBar.templates[1] as? CPListTemplate
+        guard let favorites = favoritesTemplate,
+              let allBooks = allBooksTemplate
         else {
             carPlayLog.error("refreshLibraryTemplates aborted: root template not as expected")
             return
@@ -282,8 +249,11 @@ final class CarPlayCoordinator: NSObject {
 
         // Mirror the iPhone grid: only books playable on this device — never cloud-only own
         // orphans or archived (user-removed) free books that live solely in the iCloud Library.
-        let library = all.filter { $0.isInActiveLibrary }
-        let favoriteBooks = libraryViewModel.sorted(library.filter(\.isFavorite), by: sortRaw)
+        let library = LibraryBookVisibility.visibleBooks(in: all, tab: .allBooks) { _ in nil }
+        let favoriteBooks = libraryViewModel.sorted(
+            LibraryBookVisibility.visibleBooks(in: all, tab: .favorites) { _ in nil },
+            by: sortRaw
+        )
         let sortedAll = libraryViewModel.sorted(library, by: sortRaw)
 
         carPlayLog.info("refresh: favorites=\(favoriteBooks.count, privacy: .public) all=\(sortedAll.count, privacy: .public)")
@@ -294,16 +264,13 @@ final class CarPlayCoordinator: NSObject {
 
     private func listItems(for books: [Audiobook]) -> [CPListItem] {
         books.map { book in
-            let detail: String
-            if book.hasProgressPosition, let idx = book.progressTrackIndex, let time = book.progressTime {
-                let tracks = book.sortedTracks
-                let trackLabel = tracks.indices.contains(idx) ? tracks[idx].title : "Track"
-                detail = "\(trackLabel) · \(TimeFormatter.clockString(seconds: time))"
-            } else {
-                detail = book.displayAuthor
+            let detail = libraryDetailText(for: book)
+            let cacheKey = thumbnailCacheKey(bookID: book.id, title: book.title, coverData: book.coverArtData)
+            let cachedImage = thumbnailCache.object(forKey: cacheKey)
+            let item = CPListItem(text: book.title, detailText: detail, image: cachedImage)
+            if cachedImage == nil {
+                scheduleThumbnail(for: item, cacheKey: cacheKey, title: book.title, coverData: book.coverArtData)
             }
-
-            let item = CPListItem(text: book.title, detailText: detail)
             let bookID = book.id
             item.handler = { [weak self] _, completion in
                 guard let self else { completion(); return }
@@ -316,14 +283,54 @@ final class CarPlayCoordinator: NSObject {
         }
     }
 
+    private func libraryDetailText(for book: Audiobook) -> String {
+        if book.hasProgressPosition, let idx = book.progressTrackIndex, let time = book.progressTime {
+            let tracks = book.sortedTracks
+            let trackLabel = tracks.indices.contains(idx) ? tracks[idx].title : "Track"
+            return "\(trackLabel) · \(TimeFormatter.clockString(seconds: time))"
+        }
+        return book.displayAuthor
+    }
+
+    private func thumbnailCacheKey(bookID: UUID, title: String, coverData: Data?) -> NSString {
+        "\(bookID.uuidString)-\(title)-\(coverData?.count ?? 0)" as NSString
+    }
+
+    private func scheduleThumbnail(for item: CPListItem, cacheKey: NSString, title: String, coverData: Data?) {
+        let side: CGFloat = 96
+        Task(priority: .utility) { @MainActor [weak self, weak item] in
+            guard let self, let item else { return }
+            if let existing = self.thumbnailCache.object(forKey: cacheKey) {
+                item.setImage(existing)
+                return
+            }
+
+            let rendered: UIImage?
+            if let coverData {
+                rendered = await Task.detached(priority: .utility) {
+                    UIImage(data: coverData)?.preparingThumbnail(of: CGSize(width: side, height: side))
+                }.value ?? GeneratedCoverView.renderImage(title: title, side: side)
+            } else {
+                await Task.yield()
+                rendered = GeneratedCoverView.renderImage(title: title, side: side)
+            }
+
+            guard let rendered else { return }
+            self.thumbnailCache.setObject(rendered, forKey: cacheKey)
+            item.setImage(rendered)
+        }
+    }
+
     private func playAudiobookFromList(id: UUID) async {
         guard let book = fetchAudiobook(id: id) else { return }
         await audioPlayer.startPlaybackFromSavedProgress(for: book, autoplay: true)
         presentNowPlayingIfNeeded()
     }
 
+    /// From the main context, which the player saves through: a book fetched from a throwaway
+    /// context never had its progress saved, and its context was freed under the player.
     private func fetchAudiobook(id: UUID) -> Audiobook? {
-        let context = ModelContext(modelContainer)
+        let context = modelContainer.mainContext
         let bookID = id
         var descriptor = FetchDescriptor<Audiobook>(
             predicate: #Predicate<Audiobook> { $0.id == bookID }
@@ -563,7 +570,7 @@ final class CarPlayCoordinator: NSObject {
         )
         let thinking = CPVoiceControlState(
             identifier: "thinking",
-            titleVariants: ["Searching free books…"],
+            titleVariants: ["Searching…"],
             image: nil,
             repeats: true
         )
@@ -606,7 +613,7 @@ final class CarPlayCoordinator: NSObject {
 
     private func presentVoiceResults(query: String) {
         guard let interfaceController else { return }
-        let results = searchFreeBooks(matching: query)
+        let results = searchAllSources(matching: query)
 
         let items: [CPListItem]
         if results.isEmpty {
@@ -614,11 +621,26 @@ final class CarPlayCoordinator: NSObject {
             items = [empty]
         } else {
             items = results.map { result in
-                let item = CPListItem(
-                    text: result.title,
-                    detailText: result.subtitle,
-                    image: UIImage(systemName: "book.fill")
-                )
+                let item: CPListItem
+                switch result.source {
+                case .library(let bookID):
+                    let cacheKey = thumbnailCacheKey(bookID: bookID, title: result.title, coverData: result.coverData)
+                    let cached = thumbnailCache.object(forKey: cacheKey)
+                    item = CPListItem(
+                        text: result.title,
+                        detailText: result.subtitle,
+                        image: cached ?? UIImage(systemName: "book.fill")
+                    )
+                    if cached == nil {
+                        scheduleThumbnail(for: item, cacheKey: cacheKey, title: result.title, coverData: result.coverData)
+                    }
+                case .audiobookshelf, .catalog, .librivox:
+                    item = CPListItem(
+                        text: result.title,
+                        detailText: result.subtitle,
+                        image: UIImage(systemName: "book.fill")
+                    )
+                }
                 let captured = result
                 item.handler = { [weak self] _, completion in
                     self?.handleSearchResultTap(result: captured)
@@ -629,10 +651,10 @@ final class CarPlayCoordinator: NSObject {
         }
 
         let section = CPListSection(items: items, header: "Results for “\(query)”", sectionIndexTitle: nil)
-        let resultsTemplate = CPListTemplate(title: LibraryTab.freeBooks.title, sections: [section])
+        let resultsTemplate = CPListTemplate(title: "Search", sections: [section])
 
         // Dismiss the modally-presented voice template before pushing the results
-        // template onto the navigation stack, so the back arrow returns to Shelves.
+        // template onto the navigation stack, so the back arrow returns to the previous tab.
         if interfaceController.presentedTemplate === voiceTemplate {
             interfaceController.dismissTemplate(animated: false) { [weak interfaceController] _, _ in
                 interfaceController?.pushTemplate(resultsTemplate, animated: true) { _, _ in }
@@ -643,76 +665,170 @@ final class CarPlayCoordinator: NSObject {
         voiceTemplate = nil
     }
 
-    private struct FreeBookSearchResult: Sendable {
-        enum Source: Sendable {
-            case catalog(catalogId: String)
-            case librivox(persistentId: PersistentIdentifier)
-        }
-        let title: String
-        let subtitle: String
-        let source: Source
-    }
-
-    private func searchFreeBooks(matching query: String) -> [FreeBookSearchResult] {
+    private func searchAllSources(matching query: String) -> [CarPlaySearch.Result] {
         let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return [] }
-        let needle = trimmed.lowercased()
 
-        var results: [FreeBookSearchResult] = []
+        let context = ModelContext(modelContainer)
+        let allBooks = (try? context.fetch(FetchDescriptor<Audiobook>())) ?? []
+        let visibleBooks = LibraryBookVisibility.visibleBooks(in: allBooks, tab: .allBooks) { _ in nil }
+        let libraryMatches = LibrarySearch.results(query: trimmed, in: visibleBooks).map { book in
+            CarPlaySearch.LibraryMatch(
+                id: book.id,
+                title: book.title,
+                subtitle: libraryDetailText(for: book),
+                coverData: book.coverArtData
+            )
+        }
+        let libraryABSItemIDs = Set(visibleBooks.compactMap(\.absItemID))
+        let libraryCatalogIDs = Set(visibleBooks.compactMap(\.catalogId))
 
-        // 1. Hardcoded catalog (always available)
-        for entry in freeBookCatalog {
-            if entry.title.lowercased().contains(needle) || entry.author.lowercased().contains(needle) {
-                let durationText = TimeFormatter.durationSummary(seconds: entry.totalDurationSeconds)
-                results.append(FreeBookSearchResult(
-                    title: entry.title,
-                    subtitle: "\(entry.author) · \(durationText)",
-                    source: .catalog(catalogId: entry.id)
-                ))
+        let absCandidates: [CarPlaySearch.ABSCandidate]
+        if let summary = ABSAccount.shared.summary {
+            absCandidates = CarPlayABSCache.cachedBookItems(
+                baseURL: summary.baseURL,
+                username: summary.username
+            ).map { item in
+                let metadata = item.media.metadata
+                let seriesNames = (metadata.series?.entries.map(\.name) ?? [])
+                    + (metadata.seriesName.map { [$0] } ?? [])
+                return CarPlaySearch.ABSCandidate(
+                    id: item.id,
+                    title: metadata.displayTitle,
+                    author: metadata.authorName ?? "",
+                    subtitle: metadata.subtitle,
+                    narrator: metadata.narratorName,
+                    seriesNames: seriesNames,
+                    durationSeconds: item.media.duration ?? 0
+                )
             }
+        } else {
+            absCandidates = []
         }
 
-        // 2. Synced LibriVox catalog (large, optional)
-        let context = ModelContext(modelContainer)
+        let catalogCandidates = freeBookCatalog.map { entry in
+            CarPlaySearch.CatalogCandidate(
+                id: entry.id,
+                title: entry.title,
+                author: entry.author,
+                durationSeconds: entry.totalDurationSeconds
+            )
+        }
+
+        let words = MomentSearch.words(trimmed)
+        let firstWord = words.first ?? trimmed
         let predicate = #Predicate<LibriVoxBook> { book in
-            book.title.localizedStandardContains(trimmed) ||
-            book.authorDisplay.localizedStandardContains(trimmed)
+            book.title.localizedStandardContains(firstWord) ||
+            book.authorDisplay.localizedStandardContains(firstWord)
         }
         var descriptor = FetchDescriptor(predicate: predicate)
-        descriptor.fetchLimit = 25
-        if let books = try? context.fetch(descriptor) {
-            let existingTitles = Set(results.map { $0.title.lowercased() })
-            for book in books {
-                guard !existingTitles.contains(book.title.lowercased()) else { continue }
-                let duration = book.totalTimeSecs > 0
-                    ? TimeFormatter.durationSummary(seconds: Double(book.totalTimeSecs))
-                    : "Unknown length"
-                results.append(FreeBookSearchResult(
-                    title: book.title,
-                    subtitle: "\(book.authorDisplay) · \(duration)",
-                    source: .librivox(persistentId: book.persistentModelID)
-                ))
-                if results.count >= 30 { break }
-            }
+        descriptor.fetchLimit = 50
+        let librivoxCandidates = ((try? context.fetch(descriptor)) ?? []).map { book in
+            CarPlaySearch.LibriVoxCandidate(
+                id: book.id,
+                title: book.title,
+                author: book.authorDisplay,
+                durationSeconds: Double(book.totalTimeSecs)
+            )
         }
 
-        return results
+        return CarPlaySearch.rank(
+            query: trimmed,
+            libraryMatches: libraryMatches,
+            libraryABSItemIDs: libraryABSItemIDs,
+            libraryCatalogIDs: libraryCatalogIDs,
+            audiobookshelf: absCandidates,
+            catalog: catalogCandidates,
+            librivox: librivoxCandidates
+        )
     }
 
-    private func handleSearchResultTap(result: FreeBookSearchResult) {
+    private func handleSearchResultTap(result: CarPlaySearch.Result) {
         switch result.source {
+        case .library(let id):
+            Task { @MainActor in
+                await playAudiobookFromList(id: id)
+            }
+        case .audiobookshelf(let itemID):
+            startAudiobookshelfStreaming(itemID: itemID)
         case .catalog(let catalogId):
             handleCatalogTap(entryId: catalogId)
-        case .librivox(let persistentId):
-            startLibriVoxStreaming(persistentId: persistentId)
+        case .librivox(let id):
+            startLibriVoxStreaming(catalogID: id)
         }
     }
 
-    private func startLibriVoxStreaming(persistentId: PersistentIdentifier) {
+    private func startAudiobookshelfStreaming(itemID: String) {
         Task { @MainActor [weak self] in
             guard let self else { return }
             let context = self.modelContainer.mainContext
-            guard let book = context.model(for: persistentId) as? LibriVoxBook else {
+            do {
+                if let existing = try AudiobookshelfLibraryService.existingBook(
+                    itemID: itemID,
+                    modelContext: context
+                ) {
+                    if existing.isArchived {
+                        existing.isArchived = false
+                        try context.save()
+                    }
+                    if !existing.isDownloaded && !NetworkMonitor.shared.isConnected {
+                        self.presentInfoAlert(
+                            title: "You're offline",
+                            message: "Connect to the internet to stream from Audiobookshelf."
+                        )
+                        return
+                    }
+                    await self.audioPlayer.startPlaybackFromSavedProgress(for: existing, autoplay: true)
+                    self.presentNowPlayingIfNeeded()
+                    return
+                }
+
+                guard NetworkMonitor.shared.isConnected else {
+                    self.presentInfoAlert(
+                        title: "You're offline",
+                        message: "Connect to the internet to stream from Audiobookshelf."
+                    )
+                    return
+                }
+
+                let client = ABSAccount.shared.client
+                let item = try await client.item(id: itemID)
+                let tracks = item.media.playableTracks
+                var trackURLs: [URL] = []
+                trackURLs.reserveCapacity(tracks.count)
+                for track in tracks {
+                    trackURLs.append(try await client.storedStreamURL(for: track))
+                }
+                let progress = try? await client.mediaProgress(itemID: itemID)
+                let audiobook = try AudiobookshelfLibraryService.addToLibrary(
+                    item: item,
+                    trackURLs: trackURLs,
+                    progress: progress,
+                    coverArtData: nil,
+                    modelContext: context
+                )
+                await self.audioPlayer.startPlaybackFromSavedProgress(for: audiobook, autoplay: true)
+                self.presentNowPlayingIfNeeded()
+            } catch {
+                carPlayLog.error("abs stream failed")
+                self.presentInfoAlert(
+                    title: "Couldn't open book",
+                    message: ABSBookDetailViewModel.message(for: error)
+                )
+            }
+        }
+    }
+
+    private func startLibriVoxStreaming(catalogID: String) {
+        Task { @MainActor [weak self] in
+            guard let self else { return }
+            let context = self.modelContainer.mainContext
+            let id = catalogID
+            var descriptor = FetchDescriptor<LibriVoxBook>(
+                predicate: #Predicate<LibriVoxBook> { $0.id == id }
+            )
+            descriptor.fetchLimit = 1
+            guard let book = (try? context.fetch(descriptor))?.first else {
                 self.presentInfoAlert(title: "Couldn't open book", message: "This book is no longer available from LibriVox.")
                 return
             }

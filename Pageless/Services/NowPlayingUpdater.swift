@@ -20,6 +20,7 @@ struct NowPlayingUpdater {
     func configureCommands(
         play: @escaping CommandAction,
         pause: @escaping CommandAction,
+        togglePlayPause: @escaping CommandAction = {},
         skipForwardInterval: Double,
         skipForward: @escaping CommandAction,
         skipBackwardInterval: Double,
@@ -33,6 +34,8 @@ struct NowPlayingUpdater {
 
         commandCenter.playCommand.isEnabled = true
         commandCenter.pauseCommand.isEnabled = true
+        // AirPods stem click, some car and Bluetooth buttons and the Lock Screen send this, not play/pause.
+        commandCenter.togglePlayPauseCommand.isEnabled = true
         commandCenter.changePlaybackPositionCommand.isEnabled = true
         commandCenter.skipForwardCommand.isEnabled = skipForwardInterval > 0
         commandCenter.skipBackwardCommand.isEnabled = skipBackwardInterval > 0
@@ -56,6 +59,11 @@ struct NowPlayingUpdater {
 
         commandCenter.pauseCommand.addTarget { _ in
             pause()
+            return .success
+        }
+
+        commandCenter.togglePlayPauseCommand.addTarget { _ in
+            togglePlayPause()
             return .success
         }
 
@@ -99,6 +107,7 @@ struct NowPlayingUpdater {
     private func resetCommands(on commandCenter: MPRemoteCommandCenter) {
         commandCenter.playCommand.removeTarget(nil)
         commandCenter.pauseCommand.removeTarget(nil)
+        commandCenter.togglePlayPauseCommand.removeTarget(nil)
         commandCenter.skipForwardCommand.removeTarget(nil)
         commandCenter.skipBackwardCommand.removeTarget(nil)
         commandCenter.nextTrackCommand.removeTarget(nil)

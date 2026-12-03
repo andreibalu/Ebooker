@@ -134,13 +134,16 @@ test('large text with Button Shapes and Bold Text keeps the iCloud screens reada
   await device.openApp(bundle, { relaunch: true, launchArguments: iCloudFixture });
 
   await screen.getByTestId('settingsButton').tap();
-  await screen.scrollUntilVisible(screen.getByTestId('settings.icloud'));
+  // Settings follows Dynamic Type, so at this size the page runs past scrollUntilVisible's budget.
+  await dragUntilVisible(screen, screen.getByTestId('settings.icloud'));
   await expectReadable(screen, 'iCloud Sync');
   await app.screenshot('a11y-layout-settings-icloud-section');
   await tapVisibleCenter(screen.getByTestId('settings.icloud'));
-  await screen.scrollUntilVisible(screen.getByTestId('icloud.audioToggle'));
+  // The page follows Dynamic Type, so the switch can sit below its label: scroll to the switch.
+  const audioSwitch = screen.getByTestId('icloud.audioToggle').getByRole('switch').last();
+  await dragUntilVisible(screen, audioSwitch);
   await expectReadable(screen, 'Store audio in iCloud');
-  await expect(screen.getByTestId('icloud.audioToggle').getByRole('switch').last()).toBeEnabled();
+  await expect(audioSwitch).toBeEnabled();
   await app.screenshot('a11y-layout-icloud-settings');
   await tapVisibleCenter(screen.getByRole('button', 'Settings'));
 
@@ -169,7 +172,10 @@ test('large text with Button Shapes and Bold Text keeps the iCloud screens reada
   await expect(screen.getByText('Two quick permissions.').first()).toBeVisible();
   await screen.getByTestId('onboarding.page.5').tap();
   const toggle = screen.getByTestId('onboarding.icloud.toggle').getByRole('switch').last();
-  await screen.scrollUntilVisible(toggle);
+  // The flow clamps text to Large, so the toggle fits on its scene. Wait out its reveal instead of
+  // swiping: a swipe on the paged flow jumps to the next scene.
+  await expect(screen.getByText('Everything in sync.').first()).toBeVisible();
+  await expect(toggle).toBeVisible();
   await expect(toggle).toBeEnabled();
   await expectReadable(screen, /Sync with iCloud · Free/);
   await app.screenshot('a11y-layout-onboarding-icloud');
@@ -184,7 +190,8 @@ test('large text with Button Shapes and Bold Text keeps the Plus notice and left
       '-e2e-icloud-account', '-e2e-icloud-drive', '-e2e-cloud-audio', '-e2e-ai-unsupported-device'],
   });
   await screen.getByTestId('settingsButton').tap();
-  await screen.scrollUntilVisible(screen.getByTestId('settings.icloud'));
+  // Settings follows Dynamic Type, so at this size the page runs past scrollUntilVisible's budget.
+  await dragUntilVisible(screen, screen.getByTestId('settings.icloud'));
   await tapVisibleCenter(screen.getByTestId('settings.icloud'));
   const remove = screen.getByTestId('icloud.removeLeftoverAudio');
   await screen.scrollUntilVisible(remove);
@@ -528,3 +535,45 @@ for (const [label, rootWidth, large] of [
     await app.screenshot(`library-search-rows-${slug}`);
   });
 }
+
+// Slice 10: the Settings System section (Shortcuts, Permissions, Downloaded audio) and the About
+// footer stack their labels above values and buttons instead of squeezing them.
+test('large text with Button Shapes and Bold Text keeps the Settings System section and version readable', async ({ device, screen, app }) => {
+  setAccessibility(true);
+  await device.openApp(bundle, { relaunch: true, launchArguments: fixture.filter((arg) => arg !== '-e2e-import') });
+  await screen.getByTestId('settingsButton').tap();
+  await expect(dismissButton(screen)).toBeVisible();
+
+  // At this size the title and its button may not share a screen; find each in turn.
+  await dragUntilVisible(screen, screen.getByText('Shortcuts & Action Button').first());
+  await expectReadable(screen, 'Shortcuts & Action Button');
+  await dragUntilVisible(screen, screen.getByTestId('settings.shortcuts.link'));
+  await app.screenshot('a11y-layout-settings-shortcuts');
+
+  for (const id of ['settings.permissions.openSettings', 'settings.permissions.microphone', 'settings.permissions.speech']) {
+    // At this size the rows outgrow a screen, so bring each one into view before measuring.
+    await dragUntilVisible(screen, screen.getByTestId(id));
+    const box = await screen.getByTestId(id).boundingBox();
+    if (!box) throw new Error(`${id} has no bounds`);
+    expect(box.x).toBeGreaterThanOrEqual(0);
+    expect(box.x + box.width).toBeLessThanOrEqual(screenWidth);
+    expect(box.width).toBeGreaterThan(80);
+  }
+  await expectReadable(screen, 'Speech Recognition');
+  await app.screenshot('a11y-layout-settings-permissions');
+
+  await dragUntilVisible(screen, screen.getByTestId('settings.storage'));
+  await expectReadable(screen, 'Downloaded audio');
+  await app.screenshot('a11y-layout-settings-storage');
+
+  // Support is a link (a button), not text: check its own bounds.
+  await dragUntilVisible(screen, screen.getByTestId('settings.support'));
+  const support = await screen.getByTestId('settings.support').boundingBox();
+  if (!support) throw new Error('Support link has no bounds');
+  expect(support.width).toBeGreaterThan(support.height);
+  await dragUntilVisible(screen, screen.getByTestId('settings.version'));
+  const version = await screen.getByTestId('settings.version').boundingBox();
+  if (!version) throw new Error('Version line has no bounds');
+  expect(version.x + version.width).toBeLessThanOrEqual(screenWidth);
+  await app.screenshot('a11y-layout-settings-about');
+});

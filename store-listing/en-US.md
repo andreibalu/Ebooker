@@ -42,9 +42,10 @@ Keep your library, progress, moments, recaps, and listening history in sync acro
 
 MADE FOR DAILY LISTENING
 • Background playback and lock-screen controls
-• Continue Listening widgets for the Home Screen and Lock Screen
+• Continue Listening widgets and Control Center / Lock Screen controls
 • CarPlay with hands-free library search
-• Siri shortcut for your latest book
+• Siri shortcuts to play any book or save a moment
+• Spotlight search for your library books and saved moments
 • Playback speed from 0.8× to 2×
 • Sleep timer, including End of chapter
 • 5-band equalizer, saved per book

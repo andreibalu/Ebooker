@@ -1,3 +1,4 @@
+import AppIntents
 import Foundation
 import SwiftData
 import UIKit
@@ -15,6 +16,11 @@ final class ContinueListeningSnapshotWriter {
     private var lastReload = Date.distantPast
     private var pendingReload: Task<Void, Never>?
     private var pendingRefresh: Task<Void, Never>?
+    /// The playback state the snapshot and the controls last got. Nil until the first publish, so
+    /// launch always writes `false` over whatever a killed run left behind.
+    private var publishedPlaying: Bool?
+    private var pendingPlaybackState: Task<Void, Never>?
+    private(set) var isPlaying = false
 
     func write(_ book: Audiobook?, force: Bool = false) {
         guard force || book?.id != lastBookID || Date.now.timeIntervalSince(lastWrite) >= 30 else { return }
@@ -44,7 +50,7 @@ final class ContinueListeningSnapshotWriter {
                 }
                 let snapshot = Snapshot(bookID: book.id, title: book.title, author: book.author,
                                         progress: book.progress, timeLeft: max(0, book.totalDuration - book.listenedDuration),
-                                        lastPlayedAt: book.lastPlayedAt ?? .now)
+                                        lastPlayedAt: book.lastPlayedAt ?? .now, isPlaying: isPlaying)
                 try JSONEncoder().encode(snapshot).write(to: snapshotURL, options: .atomic)
             } else {
                 try Data("null".utf8).write(to: snapshotURL, options: .atomic)
@@ -62,6 +68,37 @@ final class ContinueListeningSnapshotWriter {
         }
     }
 
+    /// Records whether audio is playing: widgets show Pause and the Play/Pause control flips. Skips the
+    /// 30 s write throttle, because a stale state would make the next tap invert the user's intent.
+    /// A quarter-second trailing coalesce absorbs buffering flaps (`.waitingToPlay…` and back) so
+    /// they don't each spend widget and control reload budget.
+    func playbackStateChanged(isPlaying playing: Bool) {
+        isPlaying = playing
+        pendingPlaybackState?.cancel()
+        pendingPlaybackState = Task { @MainActor in
+            try? await Task.sleep(for: .milliseconds(250))
+            guard !Task.isCancelled else { return }
+            pendingPlaybackState = nil
+            publishPlaybackState()
+        }
+    }
+
+    private func publishPlaybackState() {
+        guard publishedPlaying != isPlaying else { return }
+        publishedPlaying = isPlaying
+        if let container = FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: Self.groupID) {
+            let snapshotURL = container.appendingPathComponent("continue-listening.json")
+            if let data = try? Data(contentsOf: snapshotURL),
+               var snapshot = try? JSONDecoder().decode(Snapshot.self, from: data),
+               snapshot.isPlaying != isPlaying {
+                snapshot.isPlaying = isPlaying
+                try? JSONEncoder().encode(snapshot).write(to: snapshotURL, options: .atomic)
+            }
+        }
+        WidgetCenter.shared.reloadTimelines(ofKind: Self.widgetKind)
+        ControlCenter.shared.reloadAllControls()
+    }
+
     /// Coalesced and deferred: library mutations call this mid-transaction, often while a context
     /// menu is still dismissing, and rendering the next book's cover there is not safe.
     func refresh(context: ModelContext) {
@@ -73,6 +110,8 @@ final class ContinueListeningSnapshotWriter {
             let descriptor = FetchDescriptor<Audiobook>(sortBy: [SortDescriptor(\.lastPlayedAt, order: .reverse)])
             guard let books = try? context.fetch(descriptor) else { return }
             write(books.first { $0.isInActiveLibrary && $0.lastPlayedAt != nil }, force: true)
+            // Every library mutation ends here, and Siri's "Play <book>" phrase takes a book.
+            UnpagedAppShortcuts.updateAppShortcutParameters()
         }
     }
 
@@ -92,12 +131,14 @@ final class ContinueListeningSnapshotWriter {
         }
     }
 
-    private struct Snapshot: Encodable {
+    /// The widget decodes this with its own `ListeningSnapshot` (ContinueListeningWidget.swift): change both together.
+    private struct Snapshot: Codable {
         let bookID: UUID
         let title: String
         let author: String
         let progress: Double
         let timeLeft: Double
         let lastPlayedAt: Date
+        var isPlaying: Bool?
     }
 }

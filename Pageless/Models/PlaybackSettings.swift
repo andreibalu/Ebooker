@@ -4,6 +4,7 @@
 //
 
 import Foundation
+import SwiftData
 
 enum LibrarySortOption: String, CaseIterable, Identifiable {
     case recent
@@ -231,4 +232,38 @@ enum PlaybackSettingKey: String {
     /// String (`EqualizerConfigurationCodec` JSON), default flat: the EQ a new book starts with,
     /// Mono and Leveling included. Device-local; `AudioDefaults` reads it.
     case defaultEqualizerConfigurationJSON
+}
+
+/// The three playback settings the views keep in `@AppStorage`, read straight from `UserDefaults`
+/// (same keys and defaults) for code that runs without a view: CarPlay, and a background launch
+/// by an `AudioPlaybackIntent` where no scene ever mounts.
+struct StoredPlaybackDefaults: Equatable {
+    var resumeBacktrack: Double
+    var skipBack: Double
+    var skipForward: Double
+
+    static func read(from defaults: UserDefaults = .standard) -> StoredPlaybackDefaults {
+        func value(_ key: String, fallback: Double) -> Double {
+            defaults.object(forKey: key) != nil ? defaults.double(forKey: key) : fallback
+        }
+        return StoredPlaybackDefaults(
+            resumeBacktrack: value("resumeBacktrackSeconds", fallback: ResumeBacktrackOption.oneMinute.rawValue),
+            skipBack: value("skipBackSeconds", fallback: SkipIntervalOption.thirty.rawValue),
+            skipForward: value("skipForwardSeconds", fallback: SkipIntervalOption.thirty.rawValue)
+        )
+    }
+}
+
+extension AudioPlayerManager {
+    /// Gives the player its store and the saved playback settings. Safe to repeat: `ContentView`
+    /// and CarPlay call the same pair later and their values win where the user changed a setting.
+    func configureFromStorage(modelContext: ModelContext, defaults: UserDefaults = .standard) {
+        configure(modelContext: modelContext)
+        let stored = StoredPlaybackDefaults.read(from: defaults)
+        applyPlaybackDefaults(
+            resumeBacktrack: stored.resumeBacktrack,
+            skipBack: stored.skipBack,
+            skipForward: stored.skipForward
+        )
+    }
 }
