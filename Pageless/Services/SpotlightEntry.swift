@@ -124,15 +124,15 @@ struct SpotlightEntry: Equatable, Sendable {
 /// the book's progress every 5 seconds; running a full pass for each (fetch every book, fault
 /// moments, hash, read the record) would tax the main actor for the whole time someone listens.
 enum SpotlightSaveFilter {
-    private static let indexedEntities: Set<String> = [
+    nonisolated private static let indexedEntities: Set<String> = [
         String(describing: Audiobook.self), String(describing: Moment.self), String(describing: AudioTrack.self),
     ]
 
-    static func isIndexed(_ id: PersistentIdentifier) -> Bool {
+    nonisolated static func isIndexed(_ id: PersistentIdentifier) -> Bool {
         indexedEntities.contains(id.entityName)
     }
 
-    private static func isIndexedRecord(_ id: PersistentIdentifier) -> Bool {
+    nonisolated private static func isIndexedRecord(_ id: PersistentIdentifier) -> Bool {
         id.entityName != String(describing: AudioTrack.self) && isIndexed(id)
     }
 
