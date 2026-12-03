@@ -42,7 +42,7 @@ struct ICloudSettingsView: View {
                     audioCard
 
                     Text("iCloud Sync uses your private iCloud account, and Unpaged has no server of its own. Audio stored in iCloud counts toward your iCloud storage and moves over Wi-Fi, or over cellular when iCloud Drive may use cellular data.")
-                        .font(.system(size: 11))
+                        .font(.caption2)
                         .foregroundStyle(SettingsDesign.secondaryLabel)
                         .lineSpacing(1)
                         .fixedSize(horizontal: false, vertical: true)
@@ -119,7 +119,7 @@ struct ICloudSettingsView: View {
         SettingsCard(cornerRadius: SettingsDesign.innerCardCornerRadius) {
             VStack(alignment: .leading, spacing: 14) {
                 Text("Keep titles, progress, moments, recaps and listening history in sync across your devices through your private iCloud account. Free with any iCloud account.")
-                    .font(.system(size: 12))
+                    .font(.caption)
                     .foregroundStyle(SettingsDesign.secondaryLabel)
                     .lineSpacing(1.5)
                     .fixedSize(horizontal: false, vertical: true)
@@ -141,14 +141,17 @@ struct ICloudSettingsView: View {
             ZStack {
                 Circle().fill(Color.amber.opacity(0.14))
                 Image(systemName: "checkmark")
-                    .font(.system(size: 9, weight: .heavy))
+                    .font(.caption2.weight(.heavy))
+                    .imageScale(.small)
                     .foregroundStyle(Color.amber)
             }
             .frame(width: 18, height: 18)
+            // A glyph inside a fixed 18pt circle.
+            .dynamicTypeSize(...DynamicTypeSize.large)
             .accessibilityHidden(true)
 
             Text(label)
-                .font(.system(size: 13))
+                .font(.footnote)
                 .foregroundStyle(.primary)
         }
     }
@@ -190,7 +193,7 @@ struct ICloudSettingsView: View {
                         )
                         Spacer(minLength: 8)
                         Image(systemName: "chevron.right")
-                            .font(.system(size: 11, weight: .heavy))
+                            .font(.caption2.weight(.heavy))
                             .foregroundStyle(SettingsDesign.tertiaryLabel)
                             .accessibilityHidden(true)
                     }
@@ -229,7 +232,7 @@ struct ICloudSettingsView: View {
                 if audioStore.isActive && (audioStore.usage.books > 0 || uploadingCount > 0) {
                     SettingsHairline().padding(.leading, 4)
                     Text(usageLine)
-                        .font(.system(size: 12, weight: .medium))
+                        .font(.caption.weight(.medium))
                         .foregroundStyle(SettingsDesign.secondaryLabel)
                         .fixedSize(horizontal: false, vertical: true)
                         .accessibilityIdentifier("icloud.audioUsage")
@@ -253,7 +256,7 @@ struct ICloudSettingsView: View {
 
                 SettingsHairline().padding(.leading, 4)
                 Text("Only books you import are stored. Free books and Audiobookshelf books download again from their source.")
-                    .font(.system(size: 11))
+                    .font(.caption2)
                     .foregroundStyle(SettingsDesign.secondaryLabel)
                     .fixedSize(horizontal: false, vertical: true)
                     .padding(.vertical, 10)
@@ -267,14 +270,14 @@ struct ICloudSettingsView: View {
     private var leftoverAudioRow: some View {
         VStack(alignment: .leading, spacing: 8) {
             Text("\(Self.bookCount(audioStore.usage.books)) · \(Self.byteCount(audioStore.usage.bytes)) of audio is still in iCloud and counts toward your iCloud storage.")
-                .font(.system(size: 12, weight: .medium))
+                .font(.caption.weight(.medium))
                 .foregroundStyle(SettingsDesign.secondaryLabel)
                 .fixedSize(horizontal: false, vertical: true)
                 .accessibilityIdentifier("icloud.leftoverAudio")
             Button("Remove Audio from iCloud", role: .destructive) {
                 showLeftoverRemovePrompt = true
             }
-            .font(.system(size: 13, weight: .semibold))
+            .font(.footnote.weight(.semibold))
             .buttonStyle(.plain)
             .foregroundStyle(.red)
             .accessibilityIdentifier("icloud.removeLeftoverAudio")
@@ -405,12 +408,12 @@ struct CloudAudioErrorRow: View {
                 .foregroundStyle(.orange)
                 .accessibilityHidden(true)
             Text(message)
-                .font(.system(size: 12))
+                .font(.caption)
                 .foregroundStyle(.primary)
                 .fixedSize(horizontal: false, vertical: true)
                 .frame(maxWidth: .infinity, alignment: .leading)
             Button("Dismiss", action: onDismiss)
-                .font(.system(size: 12, weight: .semibold))
+                .font(.caption.weight(.semibold))
                 .buttonStyle(.plain)
                 .foregroundStyle(SettingsDesign.systemBlue)
         }

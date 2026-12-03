@@ -72,7 +72,7 @@ struct AISettingsView: View {
                     }
 
                     Text("AI generation and transcription stay on this iPhone. Features require Apple Intelligence and a compatible device.")
-                        .font(.system(size: 11))
+                        .font(.caption2)
                         .foregroundStyle(SettingsDesign.secondaryLabel)
 
                     SettingsLegalLinks()
@@ -107,14 +107,14 @@ struct AISettingsView: View {
         SettingsCard(cornerRadius: SettingsDesign.innerCardCornerRadius) {
             VStack(alignment: .leading, spacing: 10) {
                 Text("Thoughtful moments, picked up where you left off.")
-                    .font(SettingsDesign.displayFont(15, weight: .semibold))
+                    .font(.subheadline.weight(.semibold))
                     .foregroundStyle(.primary)
                 Text("Apple Intelligence can suggest names, quotes, characters and moods for saved moments, and recap the passage around your last listening point. Processing runs on-device.")
-                    .font(.system(size: 12))
+                    .font(.caption)
                     .foregroundStyle(SettingsDesign.secondaryLabel)
                     .lineSpacing(1.4)
                 Text("These features require an Apple Intelligence–compatible device with Apple Intelligence available.")
-                    .font(.system(size: 11))
+                    .font(.caption2)
                     .foregroundStyle(SettingsDesign.secondaryLabel)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -128,7 +128,7 @@ struct AISettingsView: View {
                 Image(systemName: "info.circle")
                     .foregroundStyle(Color.amber)
                 Text(availabilityState.explanation)
-                    .font(.system(size: 12))
+                    .font(.caption)
                     .foregroundStyle(SettingsDesign.secondaryLabel)
                     .fixedSize(horizontal: false, vertical: true)
                 Spacer(minLength: 0)
@@ -185,7 +185,7 @@ struct AISettingsView: View {
                 if !plusEntitlement.isPlus {
                     dividerInset
                     Text("Unpaged Plus includes these features.")
-                        .font(.system(size: 11))
+                        .font(.caption2)
                         .foregroundStyle(SettingsDesign.secondaryLabel)
                         .padding(.top, 8)
                         .padding(.horizontal, 4)
@@ -199,7 +199,7 @@ struct AISettingsView: View {
         SettingsCard(cornerRadius: SettingsDesign.innerCardCornerRadius) {
             VStack(alignment: .leading, spacing: 8) {
                 Text("Apple Intelligence features are part of Unpaged Plus.")
-                    .font(.system(size: 12))
+                    .font(.caption)
                     .foregroundStyle(SettingsDesign.secondaryLabel)
                 SettingsTextLinkButton(title: "View Unpaged Plus") {
                     onShowPlusCard()

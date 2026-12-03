@@ -3,8 +3,10 @@
 //  Pageless
 //
 
+import AppIntents
 import SwiftData
 import SwiftUI
+import UIKit
 
 struct SettingsView: View {
     @Environment(\.dismiss) private var dismiss
@@ -102,6 +104,7 @@ struct SettingsView: View {
                     sourcesSection
                     playbackSection
                     appSection
+                    systemSection
                     iCloudSection
                     plusSection
                     supportSection
@@ -233,14 +236,15 @@ struct SettingsView: View {
         NavigationLink(value: destination) {
             HStack(spacing: 12) {
                 Image(systemName: symbol)
-                    .font(.system(size: 15, weight: .semibold))
+                    .font(.subheadline.weight(.semibold))
                     .foregroundStyle(Color.amber)
                     .frame(width: 24)
+                    .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
                     .accessibilityHidden(true)
                 SettingsRowLabel(title: title, caption: caption)
                 Spacer(minLength: 8)
                 Image(systemName: "chevron.right")
-                    .font(.system(size: 12, weight: .bold))
+                    .font(.caption.weight(.bold))
                     .foregroundStyle(SettingsDesign.tertiaryLabel)
                     .accessibilityHidden(true)
             }
@@ -263,24 +267,26 @@ struct SettingsView: View {
                             Circle()
                                 .fill(Color.amber.opacity(0.16))
                             Image(systemName: "cup.and.saucer.fill")
-                                .font(.system(size: 21, weight: .semibold))
+                                .font(.title3.weight(.semibold))
                                 .foregroundStyle(Color.amber)
                         }
                         .frame(width: 44, height: 44)
+                        .dynamicTypeSize(...DynamicTypeSize.xLarge)
+                        .accessibilityHidden(true)
 
                         VStack(alignment: .leading, spacing: 3) {
                             Text("Buy me a coffee")
-                                .font(SettingsDesign.displayFont(16, weight: .semibold))
+                                .font(.callout.weight(.semibold))
                                 .foregroundStyle(.primary)
                             Text("Optional one-time support. No features attached.")
-                                .font(.system(size: 11))
+                                .font(.caption2)
                                 .foregroundStyle(SettingsDesign.secondaryLabel)
                                 .lineSpacing(1)
                         }
 
                         Spacer(minLength: 8)
                         Image(systemName: "chevron.right")
-                            .font(.system(size: 12, weight: .bold))
+                            .font(.caption.weight(.bold))
                             .foregroundStyle(SettingsDesign.tertiaryLabel)
                     }
                     .padding(16)
@@ -303,15 +309,16 @@ struct SettingsView: View {
                             Circle()
                                 .fill(SettingsDesign.chipFill)
                             Image(systemName: "books.vertical")
-                                .font(.system(size: 19, weight: .semibold))
+                                .font(.title3.weight(.semibold))
                                 .foregroundStyle(.primary)
                         }
                         .frame(width: 44, height: 44)
+                        .dynamicTypeSize(...DynamicTypeSize.xLarge)
                         .accessibilityHidden(true)
 
                         VStack(alignment: .leading, spacing: 3) {
                             Text("Audiobookshelf Server")
-                                .font(SettingsDesign.displayFont(16, weight: .semibold))
+                                .font(.callout.weight(.semibold))
                                 .foregroundStyle(.primary)
                             Text(absStatusText)
                                 .font(.footnote)
@@ -323,7 +330,7 @@ struct SettingsView: View {
 
                         Spacer(minLength: 8)
                         Image(systemName: "chevron.right")
-                            .font(.system(size: 12, weight: .bold))
+                            .font(.caption.weight(.bold))
                             .foregroundStyle(SettingsDesign.tertiaryLabel)
                             .accessibilityHidden(true)
                     }
@@ -438,10 +445,10 @@ struct SettingsView: View {
             HStack(spacing: 12) {
                 VStack(alignment: .leading, spacing: 3) {
                     Text("Reset Audio Defaults")
-                        .font(.system(size: 15, weight: .medium))
+                        .font(.subheadline.weight(.medium))
                         .foregroundStyle(Color.amber)
                     Text("New books start at 1× with no equalizer or boost")
-                        .font(.system(size: 11))
+                        .font(.caption2)
                         .foregroundStyle(SettingsDesign.secondaryLabel)
                         .lineSpacing(1)
                         .multilineTextAlignment(.leading)
@@ -509,31 +516,59 @@ struct SettingsView: View {
 
             SettingsCard {
                 VStack(spacing: 0) {
-                    linkRow(title: "Privacy Policy", destination: LegalURLs.privacyPolicy, isLast: false)
-                    linkRow(title: "Terms of Use", destination: LegalURLs.termsOfUse, isLast: true)
+                    linkRow(title: "Support", destination: LegalURLs.support, isLast: false, identifier: "settings.support")
+                    linkRow(title: "Privacy Policy", destination: LegalURLs.privacyPolicy, isLast: false, identifier: "settings.privacy")
+                    linkRow(title: "Terms of Use", destination: LegalURLs.termsOfUse, isLast: true, identifier: "settings.terms")
                 }
             }
+
+            Text("Unpaged \(AppVersionInfo.displayString())")
+                .font(.caption2)
+                .foregroundStyle(SettingsDesign.secondaryLabel)
+                .frame(maxWidth: .infinity)
+                .padding(.top, 14)
+                .textSelection(.enabled)
+                .accessibilityIdentifier("settings.version")
         }
     }
 
-    private func linkRow(title: String, destination: URL, isLast: Bool) -> some View {
+    private func linkRow(title: String, destination: URL, isLast: Bool, identifier: String) -> some View {
         Link(destination: destination) {
             HStack(spacing: 12) {
                 Text(title)
-                    .font(.system(size: 15, weight: .medium))
+                    .font(.subheadline.weight(.medium))
                     .foregroundStyle(.primary)
                 Spacer(minLength: 8)
                 Image(systemName: "arrow.up.right.square")
-                    .font(.system(size: 14, weight: .semibold))
+                    .font(.subheadline.weight(.semibold))
                     .foregroundStyle(SettingsDesign.tertiaryLabel)
             }
             .padding(.horizontal, 16)
             .padding(.vertical, 14)
             .contentShape(Rectangle())
         }
+        .accessibilityIdentifier(identifier)
         .overlay(alignment: .bottom) {
             if !isLast {
                 SettingsHairline()
+            }
+        }
+    }
+
+    // MARK: - System section (Shortcuts, permissions, storage)
+
+    private var systemSection: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            SettingsSectionHeader(eyebrow: "System", title: "Shortcuts & storage.")
+
+            SettingsCard {
+                VStack(spacing: 0) {
+                    SettingsShortcutsRow()
+                    SettingsHairline()
+                    SettingsPermissionsRow()
+                    SettingsHairline()
+                    SettingsStorageRow()
+                }
             }
         }
     }
@@ -571,7 +606,7 @@ struct SettingsView: View {
         Button(role: role, action: action) {
             HStack {
                 Text(title)
-                    .font(.system(size: 15, weight: .medium))
+                    .font(.subheadline.weight(.medium))
                 Spacer()
             }
             .padding(.horizontal, 16)
@@ -595,7 +630,7 @@ struct SettingsView: View {
             Spacer(minLength: 8)
             Button(action: action) {
                 Text(actionLabel)
-                    .font(.system(size: 12, weight: .semibold))
+                    .font(.caption.weight(.semibold))
                     .foregroundStyle(.primary)
                     .padding(.horizontal, 14)
                     .padding(.vertical, 7)
@@ -648,21 +683,22 @@ private struct SettingsInlinePicker<Option: Identifiable & RawRepresentable>: Vi
                 HStack(spacing: 12) {
                     VStack(alignment: .leading, spacing: 3) {
                         Text(title)
-                            .font(.system(size: 15, weight: .medium))
+                            .font(.subheadline.weight(.medium))
                             .foregroundStyle(.primary)
                         Text(caption)
-                            .font(.system(size: 11))
+                            .font(.caption2)
                             .foregroundStyle(SettingsDesign.secondaryLabel)
                             .lineSpacing(1)
                             .multilineTextAlignment(.leading)
                     }
+                    .layoutPriority(1)
                     Spacer(minLength: 8)
                     Text(currentTitle)
-                        .font(.system(size: 14, weight: isExpanded ? .semibold : .regular))
+                        .font(.subheadline.weight(isExpanded ? .semibold : .regular))
                         .foregroundStyle(isExpanded ? Color.amber : SettingsDesign.secondaryLabel)
                         .multilineTextAlignment(.trailing)
                     Image(systemName: "chevron.down")
-                        .font(.system(size: 11, weight: .heavy))
+                        .font(.caption2.weight(.heavy))
                         .foregroundStyle(isExpanded ? Color.amber : SettingsDesign.tertiaryLabel)
                         .rotationEffect(.degrees(isExpanded ? 0 : -90))
                 }
@@ -700,12 +736,12 @@ private struct SettingsInlinePicker<Option: Identifiable & RawRepresentable>: Vi
         } label: {
             HStack(spacing: 10) {
                 Text(option[keyPath: rowTitle])
-                    .font(.system(size: 14, weight: isSelected ? .semibold : .regular))
+                    .font(.subheadline.weight(isSelected ? .semibold : .regular))
                     .foregroundStyle(isSelected ? .primary : SettingsDesign.secondaryLabel)
                 Spacer(minLength: 8)
                 if isSelected {
                     Image(systemName: "checkmark")
-                        .font(.system(size: 12, weight: .bold))
+                        .font(.caption.weight(.bold))
                         .foregroundStyle(Color.amber)
                 }
             }
@@ -752,10 +788,10 @@ private struct HomeTabRow: View {
         VStack(alignment: .leading, spacing: 10) {
             VStack(alignment: .leading, spacing: 3) {
                 Text("Open To")
-                    .font(.system(size: 15, weight: .medium))
+                    .font(.subheadline.weight(.medium))
                     .foregroundStyle(.primary)
                 Text("The library that greets you when you launch Unpaged")
-                    .font(.system(size: 11))
+                    .font(.caption2)
                     .foregroundStyle(SettingsDesign.secondaryLabel)
                     .lineSpacing(1)
             }
@@ -782,6 +818,8 @@ private struct HomeTabRow: View {
                     )
             }
             .background(SettingsDesign.chipFill, in: Capsule())
+            // Segmented pill: fixed one-row chrome.
+            .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
         }
         .padding(.horizontal, 16)
         .padding(.vertical, 13)
@@ -793,10 +831,12 @@ private struct HomeTabRow: View {
         } label: {
             HStack(spacing: 6) {
                 Image(systemName: icon)
-                    .font(.system(size: 12, weight: .semibold))
+                    .font(.caption.weight(.semibold))
                 Text(title)
-                    .font(.system(size: 13, weight: .semibold))
+                    .font(.footnote.weight(.semibold))
             }
+            .lineLimit(1)
+            .minimumScaleFactor(0.8)
             .foregroundStyle(isOn ? .white : SettingsDesign.secondaryLabel)
             .frame(maxWidth: .infinity)
             .padding(.vertical, 9)
@@ -805,6 +845,7 @@ private struct HomeTabRow: View {
         }
         .buttonStyle(.plain)
         .accessibilityIdentifier("settings.home.\(title)")
+        .accessibilityAddTraits(isOn ? .isSelected : [])
     }
 }
 
@@ -835,6 +876,8 @@ private struct AppearanceRow: View {
                     .matchedGeometryEffect(id: appearance, in: pill, isSource: false)
             }
             .background(SettingsDesign.chipFill, in: Capsule())
+            // Segmented pill: fixed one-row chrome.
+            .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
         }
         .padding(.horizontal, 16)
         .padding(.vertical, 13)
@@ -847,10 +890,12 @@ private struct AppearanceRow: View {
         } label: {
             HStack(spacing: 6) {
                 Image(systemName: option.symbolName)
-                    .font(.system(size: 12, weight: .semibold))
+                    .font(.caption.weight(.semibold))
                 Text(option.title)
-                    .font(.system(size: 13, weight: .semibold))
+                    .font(.footnote.weight(.semibold))
             }
+            .lineLimit(1)
+            .minimumScaleFactor(0.8)
             .foregroundStyle(isOn ? .white : SettingsDesign.secondaryLabel)
             .frame(maxWidth: .infinity)
             .padding(.vertical, 9)
@@ -860,6 +905,174 @@ private struct AppearanceRow: View {
         .buttonStyle(.plain)
         .accessibilityIdentifier("settings.appearance.\(option.rawValue)")
         .accessibilityAddTraits(isOn ? .isSelected : [])
+    }
+}
+
+// MARK: - System rows
+
+/// Icon, label and trailing content that stack at accessibility text sizes, so the label never
+/// squeezes to a sliver beside a value or button.
+private struct SettingsAdaptiveRow<Trailing: View>: View {
+    let symbol: String
+    let title: String
+    let caption: String
+    @ViewBuilder var trailing: Trailing
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+
+    var body: some View {
+        let layout = dynamicTypeSize.isAccessibilitySize
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 10))
+            : AnyLayout(HStackLayout(alignment: .center, spacing: 12))
+        layout {
+            HStack(alignment: .top, spacing: 12) {
+                Image(systemName: symbol)
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(Color.amber)
+                    .frame(width: 24)
+                    .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
+                    .accessibilityHidden(true)
+                SettingsRowLabel(title: title, caption: caption)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            .layoutPriority(1)
+            if !dynamicTypeSize.isAccessibilitySize {
+                Spacer(minLength: 8)
+            }
+            trailing
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.horizontal, 14)
+        .padding(.vertical, 13)
+    }
+}
+
+/// Opens the Shortcuts app on Unpaged's actions; the note names the two that matter most.
+private struct SettingsShortcutsRow: View {
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            SettingsAdaptiveRow(
+                symbol: "square.2.layers.3d",
+                title: "Shortcuts & Action Button",
+                caption: "Run Save Moment or Play Latest Book from Siri, Shortcuts or the Action Button"
+            ) {
+                EmptyView()
+            }
+            .padding(.bottom, -4)
+            ShortcutsLink()
+                .shortcutsLinkStyle(.automaticOutline)
+                .accessibilityIdentifier("settings.shortcuts.link")
+                .padding(.leading, 50)
+                .padding(.trailing, 14)
+                .padding(.bottom, 14)
+        }
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("settings.shortcuts")
+    }
+}
+
+/// Microphone and Speech Recognition status, read-only. It never prompts: the onboarding
+/// Permissions scene is the app's one up-front request, so this only links to iOS Settings.
+private struct SettingsPermissionsRow: View {
+    @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.openURL) private var openURL
+    @State private var microphone = PermissionDisplayState.microphone
+    @State private var speech = PermissionDisplayState.speechRecognition
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            SettingsAdaptiveRow(
+                symbol: "mic",
+                title: "Permissions",
+                caption: "Voice search and transcription use these. Change them in iOS Settings."
+            ) {
+                Button {
+                    guard let url = URL(string: UIApplication.openSettingsURLString) else { return }
+                    openURL(url)
+                } label: {
+                    Text("Open Settings")
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(.primary)
+                        .lineLimit(1)
+                        .padding(.horizontal, 14)
+                        .padding(.vertical, 7)
+                        .background(SettingsDesign.pillFill, in: Capsule())
+                }
+                .buttonStyle(.plain)
+                .accessibilityIdentifier("settings.permissions.openSettings")
+            }
+            VStack(spacing: 8) {
+                statusLine("Microphone", state: microphone, identifier: "settings.permissions.microphone")
+                statusLine("Speech Recognition", state: speech, identifier: "settings.permissions.speech")
+            }
+            .padding(.leading, 50)
+            .padding(.trailing, 14)
+            .padding(.bottom, 14)
+        }
+        .onAppear(perform: refresh)
+        .onChange(of: scenePhase) { _, phase in
+            if phase == .active { refresh() }
+        }
+    }
+
+    private func refresh() {
+        microphone = PermissionDisplayState.microphone
+        speech = PermissionDisplayState.speechRecognition
+    }
+
+    private func statusLine(_ name: String, state: PermissionDisplayState, identifier: String) -> some View {
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: 8) {
+                Text(name).foregroundStyle(.primary)
+                Spacer(minLength: 8)
+                Text(state.title).foregroundStyle(color(for: state))
+            }
+            VStack(alignment: .leading, spacing: 2) {
+                Text(name).foregroundStyle(.primary)
+                Text(state.title).foregroundStyle(color(for: state))
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .font(.footnote)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(name)
+        .accessibilityValue(state.title)
+        .accessibilityIdentifier(identifier)
+    }
+
+    private func color(for state: PermissionDisplayState) -> Color {
+        state == .allowed ? SettingsDesign.systemGreen : SettingsDesign.secondaryLabel
+    }
+}
+
+/// Total downloaded audio on this iPhone, summed off the main actor each time Settings opens.
+private struct SettingsStorageRow: View {
+    @State private var bytes: Int64?
+
+    var body: some View {
+        SettingsAdaptiveRow(
+            symbol: "internaldrive",
+            title: "Downloaded audio",
+            caption: "Imported, free and Audiobookshelf books stored on this iPhone"
+        ) {
+            Group {
+                if let bytes {
+                    Text(DownloadedAudioStorage.displayString(bytes: bytes))
+                } else {
+                    Text("Counting…")
+                }
+            }
+            .font(.subheadline)
+            .foregroundStyle(SettingsDesign.secondaryLabel)
+            .monospacedDigit()
+            .lineLimit(1)
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Downloaded audio")
+        .accessibilityValue(bytes.map(DownloadedAudioStorage.displayString(bytes:)) ?? "Counting")
+        .accessibilityIdentifier("settings.storage")
+        .task {
+            bytes = await DownloadedAudioStorage.totalBytes()
+        }
     }
 }
 
