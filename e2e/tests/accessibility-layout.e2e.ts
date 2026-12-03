@@ -139,9 +139,11 @@ test('large text with Button Shapes and Bold Text keeps the iCloud screens reada
   await expectReadable(screen, 'iCloud Sync');
   await app.screenshot('a11y-layout-settings-icloud-section');
   await tapVisibleCenter(screen.getByTestId('settings.icloud'));
-  await screen.scrollUntilVisible(screen.getByTestId('icloud.audioToggle'));
+  // The page follows Dynamic Type, so the switch can sit below its label: scroll to the switch.
+  const audioSwitch = screen.getByTestId('icloud.audioToggle').getByRole('switch').last();
+  await dragUntilVisible(screen, audioSwitch);
   await expectReadable(screen, 'Store audio in iCloud');
-  await expect(screen.getByTestId('icloud.audioToggle').getByRole('switch').last()).toBeEnabled();
+  await expect(audioSwitch).toBeEnabled();
   await app.screenshot('a11y-layout-icloud-settings');
   await tapVisibleCenter(screen.getByRole('button', 'Settings'));
 
@@ -170,7 +172,10 @@ test('large text with Button Shapes and Bold Text keeps the iCloud screens reada
   await expect(screen.getByText('Two quick permissions.').first()).toBeVisible();
   await screen.getByTestId('onboarding.page.5').tap();
   const toggle = screen.getByTestId('onboarding.icloud.toggle').getByRole('switch').last();
-  await screen.scrollUntilVisible(toggle);
+  // The flow clamps text to Large, so the toggle fits on its scene. Wait out its reveal instead of
+  // swiping: a swipe on the paged flow jumps to the next scene.
+  await expect(screen.getByText('Everything in sync.').first()).toBeVisible();
+  await expect(toggle).toBeVisible();
   await expect(toggle).toBeEnabled();
   await expectReadable(screen, /Sync with iCloud · Free/);
   await app.screenshot('a11y-layout-onboarding-icloud');
