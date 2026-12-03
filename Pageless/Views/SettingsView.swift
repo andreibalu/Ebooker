@@ -676,10 +676,17 @@ private struct SettingsInlinePicker<Option: Identifiable & RawRepresentable>: Vi
         options.first { $0.rawValue == selection }?[keyPath: rowTitle] ?? ""
     }
 
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+
     var body: some View {
+        // At accessibility sizes the value goes under the title, so neither wraps a word per line.
+        let stacked = dynamicTypeSize.isAccessibilitySize
+        let layout = stacked
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 6))
+            : AnyLayout(HStackLayout(spacing: 12))
         VStack(spacing: 0) {
             Button(action: onToggle) {
-                HStack(spacing: 12) {
+                layout {
                     VStack(alignment: .leading, spacing: 3) {
                         Text(title)
                             .font(.subheadline.weight(.medium))
@@ -690,16 +697,21 @@ private struct SettingsInlinePicker<Option: Identifiable & RawRepresentable>: Vi
                             .lineSpacing(1)
                             .multilineTextAlignment(.leading)
                     }
-                    Spacer(minLength: 8)
-                    Text(currentTitle)
-                        .font(.subheadline.weight(isExpanded ? .semibold : .regular))
-                        .foregroundStyle(isExpanded ? Color.amber : SettingsDesign.secondaryLabel)
-                        .multilineTextAlignment(.trailing)
-                    Image(systemName: "chevron.down")
-                        .font(.caption2.weight(.heavy))
-                        .foregroundStyle(isExpanded ? Color.amber : SettingsDesign.tertiaryLabel)
-                        .rotationEffect(.degrees(isExpanded ? 0 : -90))
+                    if !stacked {
+                        Spacer(minLength: 8)
+                    }
+                    HStack(spacing: 12) {
+                        Text(currentTitle)
+                            .font(.subheadline.weight(isExpanded ? .semibold : .regular))
+                            .foregroundStyle(isExpanded ? Color.amber : SettingsDesign.secondaryLabel)
+                            .multilineTextAlignment(stacked ? .leading : .trailing)
+                        Image(systemName: "chevron.down")
+                            .font(.caption2.weight(.heavy))
+                            .foregroundStyle(isExpanded ? Color.amber : SettingsDesign.tertiaryLabel)
+                            .rotationEffect(.degrees(isExpanded ? 0 : -90))
+                    }
                 }
+                .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(.horizontal, 16)
                 .padding(.vertical, 13)
                 .contentShape(Rectangle())
