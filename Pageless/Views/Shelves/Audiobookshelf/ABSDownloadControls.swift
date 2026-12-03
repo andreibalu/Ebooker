@@ -60,26 +60,3 @@ struct ABSDownloadControls: View {
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 }
-
-struct ABSDownloadsSection: View {
-    @State private var manager = ABSDownloadManager.shared
-    var body: some View {
-        if !manager.jobs.isEmpty {
-            VStack(alignment: .leading, spacing: 12) {
-                Text("Audiobookshelf Downloads").font(.subheadline.weight(.semibold))
-                ForEach(manager.jobs.values.sorted { $0.title < $1.title }, id: \.bookID) { job in
-                    if let book = manager.book(id: job.bookID) {
-                        VStack(alignment: .leading, spacing: 8) {
-                            Text(job.title).font(.subheadline)
-                            ABSDownloadControls(book: book)
-                        }
-                        .padding(12)
-                        .background(Color.cardWhite, in: RoundedRectangle(cornerRadius: 12))
-                        .accessibilityIdentifier("abs.download.pinned.\(job.bookID)")
-                    }
-                }
-            }
-            .accessibilityIdentifier("abs.downloads")
-        }
-    }
-}
