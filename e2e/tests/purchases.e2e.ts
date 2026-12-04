@@ -19,11 +19,12 @@ const fixture = ['-e2e-fixture', '-onboardingComplete', 'YES', '-startOnFreeBook
  * accessibility tree. These are its points on the iPhone 18 Pro "Unpaged e2e" simulator
  * (402x874): the confirm button sits at the same spot on every sheet; the close button moves
  * with the sheet's height. The system "You're all set." alert after it is a normal alert.
+ * iOS 27.2 moved both sheets 32 points up from where iOS 27.0 drew them.
  */
 const sheet = {
   confirm: { x: 201, y: 811 },
-  closeSubscription: { x: 44, y: 376 },
-  closeCoffee: { x: 44, y: 418 },
+  closeSubscription: { x: 44, y: 344 },
+  closeCoffee: { x: 44, y: 386 },
 };
 
 /**

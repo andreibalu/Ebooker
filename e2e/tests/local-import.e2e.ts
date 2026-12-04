@@ -197,6 +197,8 @@ test('a long copy shows progress and the book lands', { timeout: 600_000 }, asyn
 test('Cancel while copying stops the copy and leaves no book or files behind', { timeout: 600_000 }, async ({ device, screen }) => {
   await device.openApp(bundle, { relaunch: true, launchArguments: [...folderLaunch, '-e2e-import-folder-megabytes', '4000'] });
   const before = bookFolders();
+  // Other suites' fixtures (downloaded-audio's backups) can leave their own transaction folders.
+  const transactionsBefore = transactionFolders();
   await openImportSheet(screen);
   // The copy runs at disk speed (about 1.7 GB a second here) and each driver tap takes a few
   // seconds, so three sparse 4 GB parts (a WAV header counts to 4 GiB) keep it running when Cancel lands. Plain taps, no waits.
@@ -207,7 +209,7 @@ test('Cancel while copying stops the copy and leaves no book or files behind', {
   await expect(screen.getByText(folderName)).toBeHidden();
   await expect(screen.getByTestId('importButton')).toBeEnabled();
   await expect.poll(() => bookFolders(), { timeout: 15_000 }).toEqual(before);
-  await expect.poll(() => transactionFolders(), { timeout: 15_000 }).toEqual([]);
+  await expect.poll(() => transactionFolders(), { timeout: 15_000 }).toEqual(transactionsBefore);
   purgeNewBookFolders(before);
 });
 
@@ -305,5 +307,5 @@ function purgeNewBookFolders(before: string[]): void {
 /** Transaction folders still on disk (committed ones wait for their cleanup, so none is expected at rest). */
 function transactionFolders(): string[] {
   const root = join(appDataPath(), 'Library', 'Application Support', 'Audiobooks', '.transactions');
-  return existsSync(root) ? readdirSync(root) : [];
+  return existsSync(root) ? readdirSync(root).sort() : [];
 }
