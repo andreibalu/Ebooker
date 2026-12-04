@@ -171,7 +171,7 @@ test('Delete All removes only what is deletable, and the total drops', {
   const deleteAll = screen.getByTestId('otherFiles.deleteAll');
   await reveal(screen, deleteAll);
   await tapVisibleCenter(deleteAll);
-  await tapVisibleCenter(screen.getByTestId('otherFiles.confirmDelete'));
+  await tapVisibleCenter(screen.getByTestId('otherFiles.confirmDelete').last());
   await expect(otherRow(screen, 'Leftover Saga')).toBeHidden({ timeout: 30_000 });
 
   // Gone: the leftover folder, both unmatched backups and the abandoned Audiobookshelf staging.
