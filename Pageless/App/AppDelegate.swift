@@ -242,6 +242,7 @@ final class AppDelegate: NSObject, UIApplicationDelegate {
                       event.endDate != nil,
                       event.succeeded
                 else { return }
+                CloudKitImportStatus.shared.markImportSucceeded()
                 OrphanDetectionService.runIfNeeded(modelContainer: self.modelContainer)
             }
         }
