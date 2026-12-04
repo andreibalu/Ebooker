@@ -39,16 +39,34 @@ Supported App Store screenshot sizes:
 
 ## Reviewed inputs
 
-Reusable inputs belong under `public/`. Current reviewed inputs are the app icon,
-iPhone mockup, and the safe English marketing captures under
-`public/screenshots/en/`. Two original captures containing a personal cat photo
-are intentionally excluded: `library.png` and `icloud-library.png`. Do not add
-raw device captures, personal data, unclear-license assets, `.next`,
+Reusable inputs belong under `public/`: the app icon, the iPhone mockup, and the English
+captures under `public/screenshots/en/`. The page uses the `180-*` set (1.8.0). Do not add raw
+device captures of a personal library, personal data, unclear-license assets, `.next`,
 `node_modules`, or exported PNGs without review.
 
 Before adding an asset, inspect its visual content, confirm its license/ownership,
 and verify it contains no personal information. Keep source/config/lockfile
 changes versioned; keep generated and private material ignored.
+
+## Capturing the app screens
+
+The `180-*` captures come from a Debug build on an iPhone 18 Pro Max simulator (iOS 27, 1320 ×
+2868), named `Unpaged e2e shots`, with region `en_US` and the status bar fixed at 9:41. The
+`-e2e-marketing` launch hook (`Pageless/App/E2EMarketingLibrary.swift`) seeds a public-domain
+demo library: classics with chapters, moments with real quotes, a series and two weeks of
+listening.
+
+```sh
+xcrun simctl status_bar <udid> override --time 9:41 --batteryState discharging --batteryLevel 100 --cellularBars 4 --wifiBars 3
+xcrun simctl launch <udid> andreibaludev.Pageless -e2e-fixture -e2e-reset-fixture -e2e-marketing \
+  -onboardingComplete YES -startOnFreeBooks NO -shelvesSource librivox
+```
+
+- Shelves needs the fake LibriVox feed, or it shows the offline banner: start
+  `startFakeLibriVox({ port: 47299 })` from `e2e/support/fake-librivox.ts` (any port the E2E
+  suite isn't using) and add `-e2e-online -e2e-librivox-feed http://127.0.0.1:47299/api/feed`.
+- The Audiobookshelf screen signs in to `abs-demo/` (below).
+- Export with `Export All` at 6.9", then flatten to RGB (`sips -s format jpeg`) before uploading.
 
 ## Audiobookshelf custom product page
 

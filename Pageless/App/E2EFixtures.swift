@@ -214,6 +214,17 @@ enum E2EFixtures {
             try Data().write(to: marker)
             return
         }
+        if ProcessInfo.processInfo.arguments.contains("-e2e-marketing") {
+            for row in catalogRows {
+                context.insert(LibriVoxBook(id: row.id, title: row.title, authorDisplay: row.author,
+                                            bookDescription: row.description, language: row.language,
+                                            totalTimeSecs: row.seconds, genres: row.genres))
+            }
+            try E2EMarketingLibrary.seed(context)
+            try context.save()
+            try Data().write(to: marker)
+            return
+        }
         let book = Audiobook(title: "E2E The Listening Book", author: "Fixture Author",
                              folderName: "E2E-Listening-Book", totalDuration: 600,
                              isFavorite: true)
@@ -823,7 +834,7 @@ enum E2EFixtures {
 
     /// A valid WAV header declaring `megabytes` MB of 8 kHz audio, followed by a hole: creating it is
     /// instant, and the import's copy still reads and writes every byte.
-    private static func writeSparseWAV(megabytes: Int, to url: URL) throws {
+    static func writeSparseWAV(megabytes: Int, to url: URL) throws {
         let byteCount = megabytes * 1_048_576
         var header = silenceWAV(seconds: 0)
         func patch(_ offset: Int, _ value: UInt32) {
