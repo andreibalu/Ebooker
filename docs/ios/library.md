@@ -55,6 +55,16 @@ The Library tab has no downloads list. A book's LibriVox or Audiobookshelf downl
 - **`unpaged://library/downloads`** scrolls to the top of the grid when placeholders lead it, otherwise to the first card with a download.
 - `library-download-cards.e2e.ts` covers every state through the `-e2e-download-cards` fixture, which scripts LibriVox through a fake coordinator and holds an Audiobookshelf job (`E2EFixtures.DownloadCards`).
 
+## Removing a book
+
+The removal dialog's choices come from one value, `BookRemovalPlan(book:, context:, syncOn:)`, which gives the title, message and buttons, and an executor that performs them through `LibraryImportService`, `CloudAudioStore.evictLocalCopies` and `ABSDownloadManager`. The Library's long-press menu and alert (`LibraryViewModel`, `ContentView`) and Settings → Downloaded audio's swipe (`system-surfaces.md`) both use it, so the two can't drift. The `context` is `.library` or `.storage`, because the two ask differently on purpose: the Library alert keeps its two buttons for an own book with sync off (remove the book, or also delete its files), while the storage page, whose whole purpose is freeing space, has one destructive button that removes the book and its files.
+
+- **Audiobookshelf** always goes through `ABSDownloadManager.removeDownload`, which cancels a running job first and also covers a book that has files but no job. The copy says Cancel Download only while a job is running.
+- **LibriVox** removes the files from the storage page every time. The old sync-off call passed `deleteFiles: isDownloaded`, which leaves an archived or half-downloaded book's bytes behind as Other files.
+- **Own book, sync on** is a soft delete plus `CloudAudioStore.evictLocalCopies`, and its message carries the still-copying-to-iCloud warning.
+- **Shared folders.** Two records can carry one `folderName` (a merge or an older import). Before any removal that deletes files, the executor counts the records with that `folderName`; when there is more than one it deletes only the record, so the other book keeps its audio. This applies to the Library alert as well.
+- The book is unloaded from the player before its files go.
+
 ## Lists
 
 User groups of books, named by the user, plus one built-in list, **Up Next**. The UI says "Lists"; "Shelves" is the browse tab. Up Next is a list, not a playback queue.
