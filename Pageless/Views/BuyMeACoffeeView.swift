@@ -30,6 +30,7 @@ struct BuyMeACoffeeView: View {
                     purchaseCard
                     footerCopy
                     SettingsLegalLinks()
+                        .padding(.horizontal, 4)
                 }
                 .padding(.horizontal, 20)
                 .padding(.top, 4)
@@ -57,19 +58,22 @@ struct BuyMeACoffeeView: View {
                             .foregroundStyle(Color.amber)
                     }
                     .frame(width: 48, height: 48)
+                    .accessibilityHidden(true)
 
-                    VStack(alignment: .leading, spacing: 3) {
-                        Text("Enjoying Unpaged?")
-                            .font(SettingsDesign.displayFont(18, weight: .semibold))
-                            .foregroundStyle(.primary)
-                    }
+                    Text("Enjoying Unpaged?")
+                        .font(.title3.weight(.semibold))
+                        .foregroundStyle(.primary)
+                        .fixedSize(horizontal: false, vertical: true)
                 }
 
                 Text("An optional one-time tip to support Unpaged. It does not unlock features, add content, or provide any other benefit.")
-                    .font(.system(size: 12))
+                    .font(.footnote)
                     .foregroundStyle(SettingsDesign.secondaryLabel)
                     .lineSpacing(1.5)
+                    .fixedSize(horizontal: false, vertical: true)
             }
+            // Both cards span the full width, whatever their text measures.
+            .frame(maxWidth: .infinity, alignment: .leading)
             .padding(16)
         }
     }
@@ -78,7 +82,7 @@ struct BuyMeACoffeeView: View {
         SettingsCard(cornerRadius: SettingsDesign.innerCardCornerRadius) {
             VStack(alignment: .leading, spacing: 12) {
                 Text("One-time support")
-                    .font(SettingsDesign.displayFont(16, weight: .semibold))
+                    .font(.headline)
                     .foregroundStyle(.primary)
 
                 if let loadError = coffeeTip.loadError {
@@ -106,6 +110,7 @@ struct BuyMeACoffeeView: View {
                     .disabled(coffeeTip.isLoadingProduct)
                 }
             }
+            .frame(maxWidth: .infinity, alignment: .leading)
             .padding(16)
         }
     }
@@ -118,10 +123,11 @@ struct BuyMeACoffeeView: View {
         case .succeeded:
             HStack(spacing: 8) {
                 Image(systemName: "heart.fill")
-                    .font(.system(size: 12, weight: .semibold))
+                    .font(.caption.weight(.semibold))
                     .foregroundStyle(Color.amber)
+                    .accessibilityHidden(true)
                 Text("Thank you for the coffee.")
-                    .font(.system(size: 12, weight: .medium))
+                    .font(.footnote.weight(.medium))
                     .foregroundStyle(SettingsDesign.secondaryLabel)
             }
         case .cancelled:
@@ -139,16 +145,19 @@ struct BuyMeACoffeeView: View {
 
     private func statusText(_ text: String, color: Color) -> some View {
         Text(text)
-            .font(.system(size: 12))
+            .font(.footnote)
             .foregroundStyle(color)
             .lineSpacing(1)
+            .fixedSize(horizontal: false, vertical: true)
     }
 
     private var footerCopy: some View {
         Text("The price shown above comes from the App Store and is localized for your region. You can send a coffee again whenever you like. Tips cannot be restored.")
-            .font(.system(size: 11))
+            .font(.caption)
             .foregroundStyle(SettingsDesign.secondaryLabel)
             .lineSpacing(1.25)
+            .fixedSize(horizontal: false, vertical: true)
+            .padding(.horizontal, 4)
     }
 }
 

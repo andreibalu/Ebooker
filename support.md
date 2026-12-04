@@ -92,7 +92,7 @@ Yes. In the speed sheet (**Fine-Tune Speed…**) and in the equalizer sheet, tap
 
 ### Can I save a moment or play a book with Siri or the Action Button?
 
-Yes. Unpaged includes **Save Moment**, **Play Latest Book**, and **Play a Book** App Shortcuts in the Shortcuts app. You can say *"Save a moment in Unpaged"* or *"Play `<book title>` in Unpaged"* to Siri, or assign **Save Moment** or **Play Latest Book** to your iPhone's **Action Button** or **Back Tap** without opening the app. **Save Moment** uses your **Save Moment Offset** setting and can also accept an optional note from a Shortcut. You can jump straight to the Shortcuts app from **Settings → Shortcuts & Action Button → Open Shortcuts**.
+Yes. Unpaged includes **Save Moment**, **Play Latest Book**, and **Play a Book** App Shortcuts in the Shortcuts app. You can say *"Save a moment in Unpaged"* or *"Play `<book title>` in Unpaged"* to Siri, or assign **Save Moment** or **Play Latest Book** to your iPhone's **Action Button** or **Back Tap** without opening the app. **Save Moment** uses your **Save Moment Offset** setting and can also accept an optional note from a Shortcut. **Settings → Shortcuts & Action Button** lists each shortcut with a phrase to say. To put one on the Action Button, open iOS **Settings → Action Button**, choose **Shortcut**, then pick an Unpaged action.
 
 ### Can playback stop at the end of a chapter?
 
@@ -225,9 +225,9 @@ Your library books (title, author, series) and saved moments (name, quote, note)
 
 In Unpaged's **Settings** sheet under **System**:
 
-- **Shortcuts & Action Button** — opens the Shortcuts app (**Open Shortcuts**) to wire up **Save Moment** or **Play Latest Book**.
+- **Shortcuts & Action Button** — lists Unpaged's Siri and Shortcuts actions (**Save Moment**, **Play Latest Book**, **Play a Book**) with a phrase to say for each, and how to put one on the Action Button.
 - **Permissions** — shows your current **Microphone** and **Speech Recognition** status and links to **iOS Settings** (**Open Settings**) if you want to change them.
-- **Downloaded audio** — shows the total storage used on this iPhone by your imported, LibriVox, and Audiobookshelf downloads.
+- **Downloaded audio** — shows the total storage used on this iPhone by your imported, LibriVox, and Audiobookshelf downloads. Tap it to see which books make up the total, largest first; a book still downloading from Audiobookshelf is marked **Downloading**, and files no book uses are grouped as **Other files**. Audio you downloaded from iCloud counts under its book. To free space, press and hold a book in your Library and remove its download.
 
 The app version and build number appear at the bottom of the Settings sheet.
 

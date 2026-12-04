@@ -39,6 +39,13 @@ dependencies are satisfied, or name a slice explicitly (e.g., `$ship-feature 03`
 | --- | --- | --- | --- | --- | --- |
 | [x] | [10 — iOS 18 Controls, CarPlay Library Search, Spotlight & Settings Polish](slices/10-ios18-surfaces-carplay-spotlight.md) | Control Center / Lock Screen `ControlWidget`s, silent widget Play/Pause, CarPlay library voice search & moment naming, CoreSpotlight, ABS download Live Activity, Settings Dynamic Type & essentials | L | — | [#120](https://github.com/andreibalu/Ebooker/pull/120) |
 
+### Wave 5 — Owner polish
+
+| Status | Slice | Summary | Effort | Depends on | PR |
+| --- | --- | --- | --- | --- | --- |
+| [x] | [11 — Settings Storage Breakdown, Shortcuts Explainer & Calmer Colors](slices/11-settings-storage-shortcuts-polish.md) | Per-book Downloaded audio page, inline App Shortcuts explainer instead of Open Shortcuts, neutral permission status, amber-with-dark-ink buttons and no system blue in Settings | S–M | — | [#121](https://github.com/andreibalu/Ebooker/pull/121) |
+| [ ] | [12 — Library Download Cards](slices/12-library-download-cards.md) | A downloading book's Library card dims its cover behind a thin circular progress ring, the way the Home Screen shows an app downloading | S–M | — | — |
+
 ## Conventions
 
 - **One PR per slice.** Keep diffs tightly scoped to the slice spec.

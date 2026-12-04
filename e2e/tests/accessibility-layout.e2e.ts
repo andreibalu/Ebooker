@@ -547,7 +547,14 @@ test('large text with Button Shapes and Bold Text keeps the Settings System sect
   // At this size the title and its button may not share a screen; find each in turn.
   await dragUntilVisible(screen, screen.getByText('Shortcuts & Action Button').first());
   await expectReadable(screen, 'Shortcuts & Action Button');
-  await dragUntilVisible(screen, screen.getByTestId('settings.shortcuts.link'));
+  // Slice 11: the explainer lines stay full-width and readable; nothing links out.
+  for (const id of ['settings.shortcuts.saveMoment', 'settings.shortcuts.playBook', 'settings.shortcuts.actionButton']) {
+    await dragUntilVisible(screen, screen.getByTestId(id));
+    const line = await screen.getByTestId(id).boundingBox();
+    if (!line) throw new Error(`${id} has no bounds`);
+    expect(line.x + line.width).toBeLessThanOrEqual(screenWidth);
+    expect(line.width).toBeGreaterThan(screenWidth * 0.5);
+  }
   await app.screenshot('a11y-layout-settings-shortcuts');
 
   for (const id of ['settings.permissions.openSettings', 'settings.permissions.microphone', 'settings.permissions.speech']) {
@@ -565,6 +572,18 @@ test('large text with Button Shapes and Bold Text keeps the Settings System sect
   await dragUntilVisible(screen, screen.getByTestId('settings.storage'));
   await expectReadable(screen, 'Downloaded audio');
   await app.screenshot('a11y-layout-settings-storage');
+
+  // Slice 11: the per-book page keeps each row on screen with its title readable.
+  await screen.getByTestId('settings.storage').tap();
+  const bookRow = screen.getByTestId('downloadedAudio.row.E2E The Listening Book');
+  await expect(bookRow).toBeVisible();
+  const bookBox = await bookRow.boundingBox();
+  if (!bookBox) throw new Error('The downloaded audio row has no bounds');
+  expect(bookBox.x).toBeGreaterThanOrEqual(0);
+  expect(bookBox.x + bookBox.width).toBeLessThanOrEqual(screenWidth);
+  await app.screenshot('a11y-layout-settings-downloaded-audio');
+  await screen.getByTestId('settings.back').tap();
+  await expect(screen.getByTestId('settings.storage')).toBeVisible();
 
   // Support is a link (a button), not text: check its own bounds.
   await dragUntilVisible(screen, screen.getByTestId('settings.support'));

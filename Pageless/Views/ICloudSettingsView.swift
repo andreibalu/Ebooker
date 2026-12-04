@@ -415,7 +415,7 @@ struct CloudAudioErrorRow: View {
             Button("Dismiss", action: onDismiss)
                 .font(.caption.weight(.semibold))
                 .buttonStyle(.plain)
-                .foregroundStyle(SettingsDesign.systemBlue)
+                .foregroundStyle(.primary)
         }
     }
 }

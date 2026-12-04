@@ -1,14 +1,29 @@
 import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { expect, type Locator, type Screen } from 'e2e';
-import { test, tapVisibleCenter } from './native-actions.js';
+import { test, tapVisibleCenter, expandSheet } from './native-actions.js';
 import { appDataPath, bundle, grantPrivacy, resetPrivacy, terminate, waitUntilRunning } from '../support/simulator.js';
 
 // Slice 10: the Settings essentials. Shortcuts, voice permissions, downloaded audio, the version
 // and the Support link are all reachable from the Settings root, and none of them prompts.
+// Slice 11: Shortcuts is an explainer with no link out, and Downloaded audio opens a per-book list.
 const fixture = ['-e2e-fixture', '-onboardingComplete', 'YES', '-startOnFreeBooks', 'NO'];
 const reset = [...fixture, '-e2e-reset-fixture'];
 const stagingFile = (): string => join(appDataPath(), 'Library', 'Application Support', 'ABSDownloads', 'e2e-settings-storage.bin');
+
+/**
+ * Brings a row above Downloaded audio on screen: Downloaded audio first (`scrollUntilVisible` finds it
+ * reliably), then short drags back up. A synthesized fling can carry the System card past the screen
+ * between two checks, and a 140-point drag moves less than a row's height.
+ */
+async function revealAboveStorage(screen: Screen, target: Locator): Promise<void> {
+  if (await target.isVisible()) return;
+  await openSettingsRow(screen, 'settings.storage');
+  for (let step = 0; step < 12 && !(await target.isVisible()); step += 1) {
+    await screen.swipe({ from: { x: 200, y: 460 }, to: { x: 200, y: 600 } });
+  }
+  await expect(target).toBeVisible();
+}
 
 async function openSettingsRow(screen: Screen, id: string): Promise<Locator> {
   const row = screen.getByTestId(id);
@@ -45,9 +60,17 @@ test('Settings shows Shortcuts, permissions, downloaded audio, Support and the v
   await expect(screen.getByTestId('settings.home.Library')).toBeSelected();
   await expect(screen.getByTestId('settings.home.Shelves')).not.toBeSelected();
 
-  await openSettingsRow(screen, 'settings.shortcuts.link');
+  // Each App Shortcut is explained with a phrase to say; nothing opens the Shortcuts app.
+  await expandSheet(screen);
+  await revealAboveStorage(screen, screen.getByTestId('settings.shortcuts.saveMoment'));
   await expect(screen.getByText('Shortcuts & Action Button').first()).toBeVisible();
-  await expect(screen.getByText(/Save Moment or Play Latest Book/).first()).toBeVisible();
+  await expect(screen.getByTestId('settings.shortcuts.saveMoment')).toHaveValue('Say: Save a moment in Unpaged');
+  for (const id of ['settings.shortcuts.playLatest', 'settings.shortcuts.playBook', 'settings.shortcuts.actionButton']) {
+    await revealAboveStorage(screen, screen.getByTestId(id));
+  }
+  await expect(screen.getByTestId('settings.shortcuts.playLatest')).toHaveValue('Say: Play my latest book in Unpaged');
+  await expect(screen.getByText(/Action Button › Shortcut/).first()).toBeVisible();
+  await expect(screen.getByTestId('settings.shortcuts.link')).toHaveCount(0);
   await app.screenshot('settings-shortcuts');
 
   for (const id of ['settings.permissions.openSettings', 'settings.permissions.microphone', 'settings.permissions.speech']) {
@@ -106,4 +129,34 @@ test('Downloaded audio counts the Audiobookshelf staging folder', async ({ devic
   // Rounding to the formatter's three significant digits leaves some slack.
   expect(after - before).toBeGreaterThan(18_000_000);
   expect(after - before).toBeLessThan(23_000_000);
+});
+
+test('Downloaded audio lists the books behind the total, with unclaimed files as Other', async ({ device, screen, app }) => {
+  // Start from the reset fixture so the run doesn't depend on the test before it.
+  await device.openApp(bundle, { relaunch: true, launchArguments: reset });
+  // A stray staged file no download owns belongs to no book.
+  terminate(bundle);
+  mkdirSync(join(stagingFile(), '..'), { recursive: true });
+  writeFileSync(stagingFile(), Buffer.alloc(20_000_000, 1));
+  await device.openApp(bundle, { relaunch: true, launchArguments: fixture });
+
+  const storage = await openSettingsRow(screen, 'settings.storage');
+  const rootTotal = await storageBytes(storage);
+  await tapVisibleCenter(storage);
+
+  const total = screen.getByTestId('downloadedAudio.total');
+  await expect(total).toBeVisible();
+  // The page's total is the root row's figure, and the fixture book is listed under it.
+  expect(await storageBytes(total)).toBe(rootTotal);
+  const book = screen.getByTestId('downloadedAudio.row.E2E The Listening Book');
+  await expect(book).toBeVisible();
+  await expect(book).toHaveValue(/^[\d.,]+\s*(KB|MB)$/);
+  const other = screen.getByTestId('downloadedAudio.other');
+  await screen.scrollUntilVisible(other);
+  expect(await storageBytes(other)).toBeGreaterThan(18_000_000);
+  await app.screenshot('settings-downloaded-audio');
+
+  // Back returns to the Settings root.
+  await tapVisibleCenter(screen.getByTestId('settings.back'));
+  await expect(screen.getByTestId('settings.storage')).toBeVisible();
 });
