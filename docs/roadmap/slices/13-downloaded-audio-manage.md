@@ -76,3 +76,9 @@ Facts the review established: nothing restores a transaction backup at launch (t
 - The fixture's names follow the app: a transaction backup is named from its first audio file's stored name, so the row's kind ("Unfinished library change") leads its detail line and is the row's name only when the entry has no audio (the fixture's `notes.dat` backup). Audiobookshelf staging files are `0.mp3`, `1.mp3`, so that row is named by its kind, "Unfinished Audiobookshelf download", because a bare number names nothing.
 - The driver lists a confirmation dialog's button twice, so the test taps `removal.confirm` and `otherFiles.confirmDelete` with `.last()`.
 - Swipes in the driver reveal the trash button (`downloadedAudio.delete.<title>`); the custom "Remove" and "Delete" accessibility actions are not driven.
+
+## Review log
+
+- Round 1: Opus 5.5 `medium` (no Important) and Neon `medium` (three Important: fail-open fetch, unreadable paths as empty, ABS cancel deleting a shared folder). Fixed in `402edd6`, `82d0f44`, `02865a8`.
+- Round 2: Opus and Neon both found the shared-folder count failing open and a late record's backup becoming deletable; Neon also found unreadable manifests dropping claims and stale job evidence. Fixed in `9ceff68`, `b4aee50`.
+- Round 3: no Important findings from Opus 5.5 `medium` (review of record) or a second Opus 5.5 `medium` on the other Claude account, which stood in for Neon (Antigravity quota exhausted). Its nits are fixed in `035667b` and `e9e88d1`.
