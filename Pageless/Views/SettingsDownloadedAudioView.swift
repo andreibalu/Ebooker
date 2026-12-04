@@ -23,16 +23,12 @@ struct SettingsDownloadedAudioView: View {
     /// Value snapshots, never live models: a CloudKit delete while this page is open must not
     /// leave a row reading a deleted `Audiobook` (docs/ios/system-surfaces.md).
     @State private var books: [UUID: BookSnapshot] = [:]
-    /// Decoded thumbnails kept across reloads, keyed by book id and cover byte count, so a
-    /// foreground rescan decodes nothing that hasn't changed.
-    @State private var thumbnails: [ThumbnailKey: UIImage] = [:]
+    /// Decoded thumbnails kept across reloads by book id, so a foreground rescan neither reads
+    /// nor decodes a cover it already has. The page is rebuilt on each push, so a replaced cover
+    /// shows on the next visit.
+    @State private var thumbnails: [UUID: UIImage] = [:]
     /// Bumped on returning to the foreground; `.task(id:)` cancels a scan still running.
     @State private var reloadToken = 0
-
-    nonisolated private struct ThumbnailKey: Hashable, Sendable {
-        let id: UUID
-        let byteCount: Int
-    }
 
     private struct BookSnapshot {
         let title: String
@@ -212,8 +208,7 @@ struct SettingsDownloadedAudioView: View {
             if case .book(let id) = row.owner { return id } else { return nil }
         })
         var lookup: [UUID: BookSnapshot] = [:]
-        var coverKeys: [UUID: ThumbnailKey] = [:]
-        var toDecode: [ThumbnailKey: Data] = [:]
+        var toDecode: [UUID: Data] = [:]
         for book in all where owners.contains(book.id) && lookup[book.id] == nil {
             lookup[book.id] = BookSnapshot(
                 title: book.title,
@@ -221,21 +216,18 @@ struct SettingsDownloadedAudioView: View {
                 sourceTitle: LibrarySourceFilter.source(of: book).title,
                 cover: nil
             )
-            if let data = book.coverArtData {
-                let key = ThumbnailKey(id: book.id, byteCount: data.count)
-                coverKeys[book.id] = key
-                if thumbnails[key] == nil { toDecode[key] = data }
-            }
+            // `coverArtData` is external storage: reading it loads the file, so only on a miss.
+            if thumbnails[book.id] == nil, let data = book.coverArtData { toDecode[book.id] = data }
         }
         let decoded = await Self.decodeThumbnails(toDecode)
         guard !Task.isCancelled else { return }
-        var kept: [ThumbnailKey: UIImage] = [:]
-        for key in coverKeys.values {
-            if let image = thumbnails[key] ?? decoded[key] { kept[key] = image }
+        var kept: [UUID: UIImage] = [:]
+        for id in lookup.keys {
+            if let image = thumbnails[id] ?? decoded[id] { kept[id] = image }
         }
         thumbnails = kept
-        for (id, key) in coverKeys {
-            guard let snapshot = lookup[id], let image = kept[key] else { continue }
+        for (id, image) in kept {
+            guard let snapshot = lookup[id] else { continue }
             lookup[id] = BookSnapshot(
                 title: snapshot.title,
                 author: snapshot.author,
@@ -253,8 +245,8 @@ struct SettingsDownloadedAudioView: View {
 extension SettingsDownloadedAudioView {
     /// Full-size cover decodes cost tens of milliseconds each; keep them off the main actor.
     @concurrent
-    private static func decodeThumbnails(_ covers: [ThumbnailKey: Data]) async -> [ThumbnailKey: UIImage] {
-        var result: [ThumbnailKey: UIImage] = [:]
+    private static func decodeThumbnails(_ covers: [UUID: Data]) async -> [UUID: UIImage] {
+        var result: [UUID: UIImage] = [:]
         for (key, data) in covers {
             if let image = UIImage(data: data)?.preparingThumbnail(of: CGSize(width: 192, height: 192)) {
                 result[key] = image
