@@ -1169,6 +1169,8 @@ private struct SettingsPermissionsRow: View {
 private struct SettingsStorageRow: View {
     @Environment(\.scenePhase) private var scenePhase
     @State private var bytes: Int64?
+    /// Bumped on returning to the foreground; `.task(id:)` cancels a walk still running.
+    @State private var reloadToken = 0
 
     var body: some View {
         NavigationLink(value: SettingsDestination.downloadedAudio) {
@@ -1203,11 +1205,13 @@ private struct SettingsStorageRow: View {
         .accessibilityValue(bytes.map(DownloadedAudioStorage.displayString(bytes:)) ?? "Counting")
         .accessibilityHint("Shows which books use it")
         .accessibilityIdentifier("settings.storage")
-        .task {
-            bytes = await DownloadedAudioStorage.totalBytes()
+        .task(id: reloadToken) {
+            let total = await DownloadedAudioStorage.totalBytes()
+            guard !Task.isCancelled else { return }
+            bytes = total
         }
         .onChange(of: scenePhase) { _, phase in
-            if phase == .active { Task { bytes = await DownloadedAudioStorage.totalBytes() } }
+            if phase == .active { reloadToken += 1 }
         }
     }
 }
