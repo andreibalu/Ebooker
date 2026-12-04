@@ -19,6 +19,9 @@ struct SettingsDownloadedAudioView: View {
     @EnvironmentObject private var player: AudioPlayerManager
 
     @State private var breakdown: DownloadedAudioBreakdown?
+    /// The records couldn't be read. Without them every book's bytes would read as Other files, so
+    /// no list is shown.
+    @State private var loadFailed = false
     /// Grows a little with the text, so the cover never shrinks to a speck beside a large title.
     @ScaledMetric(relativeTo: .subheadline) private var scaledCoverSide: CGFloat = 42
     /// Value snapshots, never live models: a CloudKit delete while this page is open must not
@@ -60,7 +63,10 @@ struct SettingsDownloadedAudioView: View {
 
             ScrollView {
                 VStack(alignment: .leading, spacing: 0) {
-                    if let breakdown {
+                    if loadFailed {
+                        loadFailure
+                            .transition(.opacity)
+                    } else if let breakdown {
                         content(breakdown)
                             .transition(.opacity)
                     } else {
@@ -145,6 +151,41 @@ struct SettingsDownloadedAudioView: View {
     }
 
     private var coverSide: CGFloat { min(scaledCoverSide, 64) }
+
+    /// Shown instead of the list when the library can't be read.
+    private var loadFailure: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            HStack(alignment: .firstTextBaseline, spacing: 10) {
+                Image(systemName: "exclamationmark.triangle")
+                    .font(.footnote.weight(.semibold))
+                    .foregroundStyle(SettingsDesign.secondaryLabel)
+                    .accessibilityHidden(true)
+                Text("Couldn't read your library, so the books on this iPhone aren't listed. Try again.")
+                    .font(.footnote)
+                    .foregroundStyle(.primary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(14)
+            .background(SettingsDesign.chipFill, in: RoundedRectangle(cornerRadius: SettingsDesign.innerCardCornerRadius, style: .continuous))
+            .accessibilityElement(children: .combine)
+            .accessibilityIdentifier("downloadedAudio.loadFailure")
+            Button {
+                reloadToken += 1
+            } label: {
+                Text("Try Again")
+                    .font(.callout.weight(.semibold))
+                    .foregroundStyle(.primary)
+                    .frame(maxWidth: .infinity, minHeight: 22)
+                    .padding(.vertical, 12)
+                    .background(Color.cardWhite, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                    .contentShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+            }
+            .buttonStyle(SettingsPressButtonStyle())
+            .accessibilityIdentifier("downloadedAudio.retry")
+        }
+        .padding(.top, 6)
+    }
 
     private func summary(_ breakdown: DownloadedAudioBreakdown) -> some View {
         let bookCount = breakdown.rows.filter { $0.owner != .other }.count
@@ -286,7 +327,14 @@ struct SettingsDownloadedAudioView: View {
     private func load() async {
         let usage = await DownloadedAudioStorage.scan()
         guard !Task.isCancelled else { return }
-        let all = (try? modelContext.fetch(FetchDescriptor<Audiobook>())) ?? []
+        let all: [Audiobook]
+        do { all = try modelContext.fetch(FetchDescriptor<Audiobook>()) } catch {
+            withAnimation(AppMotion.stateChangeAnimation(reduceMotion: reduceMotion)) {
+                breakdown = nil
+                loadFailed = true
+            }
+            return
+        }
         let refs = all.map {
             DownloadedAudioBreakdown.BookRef(id: $0.id, folderName: $0.folderName, isInActiveLibrary: $0.isInActiveLibrary)
         }
@@ -326,6 +374,7 @@ struct SettingsDownloadedAudioView: View {
         }
         books = lookup
         withAnimation(AppMotion.stateChangeAnimation(reduceMotion: reduceMotion)) {
+            loadFailed = false
             breakdown = result
         }
     }

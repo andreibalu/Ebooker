@@ -22,6 +22,13 @@ nonisolated struct OtherFilesClaims: Sendable, Equatable {
     var freeBookJobFolders: Set<String> = []
     /// Any LibriVox or older free-book job manifest exists.
     var hasFreeBookJobs = false
+    /// An Audiobookshelf manifest couldn't be read or decoded, so which staging it names is
+    /// unknown: every `ABSDownloads` entry is claimed.
+    var allABSEntries = false
+    /// A free-book manifest couldn't be read or decoded, or one appeared after the evidence was
+    /// gathered, so which folders the jobs name is unknown: every `Audiobooks` leftover folder is
+    /// claimed (and `hasFreeBookJobs` is set).
+    var freeBookEvidenceIncomplete = false
     /// The player's current book's folder.
     var currentBookFolder: String?
     /// `.transactions/<id>` ids still running in this launch.
@@ -184,11 +191,12 @@ nonisolated enum OtherFilesRules {
             if entry.name == ".transactions" { return true }
             if claims.runningTrash.contains(entry.name) { return true }
             if let id = transactionID(of: entry) { return claims.runningTransactions.contains(id) }
+            if claims.freeBookEvidenceIncomplete, entry.isDirectory, !isTrash(entry) { return true }
             return claims.bookFolders.contains(entry.name)
                 || claims.freeBookJobFolders.contains(entry.name)
                 || claims.currentBookFolder == entry.name
         case .absDownloads:
-            return claims.absEntries.contains(entry.name)
+            return claims.allABSEntries || claims.absEntries.contains(entry.name)
         case .libriVoxJobs, .legacyFreeBookJobs:
             return claims.hasFreeBookJobs
         }
@@ -315,9 +323,14 @@ nonisolated struct OtherFilesLocations: Sendable, Equatable {
 nonisolated struct OtherFilesJobFiles: Sendable, Equatable {
     /// Audiobookshelf manifest names (`<bookID>.json`) and the job ids inside them.
     var absEntries: Set<String> = []
+    /// An Audiobookshelf manifest that couldn't be read or decoded: its job id is unknown.
+    var absUnreadable = false
     /// One element per LibriVox manifest; nil when its bytes couldn't be read. Still a job.
     var libriVoxManifests: [Data?] = []
     var legacyManifests: [Data?] = []
+    /// The manifest file names seen, so a later listing can tell a job that started since.
+    var libriVoxManifestNames: Set<String> = []
+    var legacyManifestNames: Set<String> = []
 }
 
 /// What is read off the main actor before a decision, so the decision itself stays quick.
@@ -326,6 +339,9 @@ nonisolated struct OtherFilesEvidence: Sendable, Equatable {
     /// Record folders that were looked at and are missing or empty. A folder not in here, or one
     /// that couldn't be read, is never a restore target.
     var emptyFolders: Set<String> = []
+    /// Every record folder `emptyFolders` was computed over. A record that arrived later has a
+    /// folder nobody looked at, which the decision step checks itself.
+    var checkedFolders: Set<String> = []
 }
 
 /// File-system reads and moves. Nothing here touches the model, so all of it may run off the main
@@ -365,10 +381,17 @@ nonisolated enum OtherFilesFiles {
         return try fileManager.contentsOfDirectory(at: directory, includingPropertiesForKeys: nil)
     }
 
-    private static func manifestData(in root: URL) throws -> [Data?] {
+    private static func manifestURLs(in root: URL) throws -> [URL] {
         try listing(of: root.appendingPathComponent("Manifests", isDirectory: true))
             .filter { $0.pathExtension == "json" }
-            .map { try? Data(contentsOf: $0) }
+    }
+
+    /// The LibriVox and older free-book manifest file names right now, names only. Nil when a
+    /// folder can't be listed. Cheap enough for the main actor's decision step.
+    static func freeBookManifestNames(_ locations: OtherFilesLocations) -> (libriVox: Set<String>, legacy: Set<String>)? {
+        guard let libriVox = try? manifestURLs(in: locations.libriVoxJobs),
+              let legacy = try? manifestURLs(in: locations.legacyFreeBookJobs) else { return nil }
+        return (Set(libriVox.map(\.lastPathComponent)), Set(legacy.map(\.lastPathComponent)))
     }
 
     @concurrent
@@ -379,10 +402,17 @@ nonisolated enum OtherFilesFiles {
             if let data = try? Data(contentsOf: manifest),
                let job = try? JSONDecoder().decode(ABSDownloadJob.self, from: data) {
                 files.absEntries.insert(job.id.uuidString)
+            } else {
+                // The job id inside is unknown, so any staging folder might be this job's.
+                files.absUnreadable = true
             }
         }
-        files.libriVoxManifests = try manifestData(in: locations.libriVoxJobs)
-        files.legacyManifests = try manifestData(in: locations.legacyFreeBookJobs)
+        let libriVox = try manifestURLs(in: locations.libriVoxJobs)
+        files.libriVoxManifests = libriVox.map { try? Data(contentsOf: $0) }
+        files.libriVoxManifestNames = Set(libriVox.map(\.lastPathComponent))
+        let legacy = try manifestURLs(in: locations.legacyFreeBookJobs)
+        files.legacyManifests = legacy.map { try? Data(contentsOf: $0) }
+        files.legacyManifestNames = Set(legacy.map(\.lastPathComponent))
         return files
     }
 
@@ -451,6 +481,7 @@ enum OtherFilesActions {
         do { evidence.jobFiles = try await OtherFilesFiles.readJobFiles(locations) } catch { throw ActionError.unreadable }
         if entries.contains(where: { !$0.backupFiles.isEmpty }) {
             evidence.emptyFolders = await OtherFilesFiles.emptyFolders(folders, root: locations.audiobooks)
+            evidence.checkedFolders = folders
         }
         return evidence
     }
@@ -459,7 +490,8 @@ enum OtherFilesActions {
     static func claims(
         books: [Audiobook],
         jobFiles: OtherFilesJobFiles,
-        currentBook: Audiobook?
+        currentBook: Audiobook?,
+        freeBookEvidenceStale: Bool = false
     ) -> OtherFilesClaims {
         var claims = OtherFilesClaims()
         claims.bookFolders = Set(books.map(\.folderName).filter { !$0.isEmpty })
@@ -468,24 +500,35 @@ enum OtherFilesActions {
         claims.runningTrash = runningTrash
 
         claims.absEntries = jobFiles.absEntries
+        claims.allABSEntries = jobFiles.absUnreadable
         for job in ABSDownloadManager.shared.jobs.values {
             claims.absEntries.insert(job.id.uuidString)
             claims.absEntries.insert("\(job.bookID.uuidString).json")
         }
 
         for data in jobFiles.libriVoxManifests {
-            guard let data, let job = try? JSONDecoder().decode(LibriVoxDownloadJob.self, from: data) else { continue }
+            guard let data, let job = try? JSONDecoder().decode(LibriVoxDownloadJob.self, from: data) else {
+                // A job that can't be read names a folder nobody knows: keep every leftover folder.
+                claims.freeBookEvidenceIncomplete = true
+                continue
+            }
             if let destination = job.destinationFolderName { claims.freeBookJobFolders.insert(destination) }
             if case .existing(let id) = job.target, let book = books.first(where: { $0.id == id }) {
                 claims.freeBookJobFolders.insert(book.folderName)
             }
         }
         for data in jobFiles.legacyManifests {
-            guard let data, let job = try? JSONDecoder().decode(LegacyFreeBookDownloadJob.self, from: data) else { continue }
+            guard let data, let job = try? JSONDecoder().decode(LegacyFreeBookDownloadJob.self, from: data) else {
+                claims.freeBookEvidenceIncomplete = true
+                continue
+            }
             claims.freeBookJobFolders.insert(job.folderName)
         }
+        // A manifest that appeared after the evidence was read names a folder we never saw.
+        if freeBookEvidenceStale { claims.freeBookEvidenceIncomplete = true }
         // An unreadable manifest still counts: its job may be mid-write.
         claims.hasFreeBookJobs = !jobFiles.libriVoxManifests.isEmpty || !jobFiles.legacyManifests.isEmpty
+            || claims.freeBookEvidenceIncomplete
         return claims
     }
 
@@ -497,15 +540,24 @@ enum OtherFilesActions {
         )
     }
 
-    /// Records whose folder was seen missing or empty, the only ones a backup may go back to.
-    static func restoreCandidates(books: [Audiobook], emptyFolders: Set<String>)
-        -> (candidates: [OtherFilesRestoreCandidate], occupied: Set<String>) {
+    /// Records whose folder was seen missing or empty, the only ones a backup may go back to. A
+    /// record whose folder the evidence never looked at (it arrived while the evidence was being
+    /// gathered) has its one folder checked here, synchronously: it must not read as occupied just
+    /// because nobody looked, or a backup holding its only audio would become deletable.
+    static func restoreCandidates(
+        books: [Audiobook],
+        evidence: OtherFilesEvidence,
+        audiobooksRoot: URL
+    ) -> (candidates: [OtherFilesRestoreCandidate], occupied: Set<String>) {
         var candidates: [OtherFilesRestoreCandidate] = []
         var occupied: Set<String> = []
         for book in books where !book.folderName.isEmpty {
             let names = Set(book.tracks.map(\.storedFileName).filter { !$0.isEmpty })
             guard !names.isEmpty else { continue }
-            guard emptyFolders.contains(book.folderName) else { occupied.insert(book.folderName); continue }
+            let isEmpty = evidence.checkedFolders.contains(book.folderName)
+                ? evidence.emptyFolders.contains(book.folderName)
+                : !OtherFilesFiles.folderHasFiles(book.folderName, root: audiobooksRoot)
+            guard isEmpty else { occupied.insert(book.folderName); continue }
             candidates.append(.init(
                 bookID: book.id,
                 title: book.title,
@@ -518,17 +570,30 @@ enum OtherFilesActions {
     }
 
     /// The decision, synchronous: no suspension point between reading the records and the caller
-    /// acting on the answer.
+    /// acting on the answer. What can change while the evidence is gathered is re-read here: the
+    /// player's book (`currentBook` runs now), the free-book manifest names (a job that started
+    /// since protects every leftover folder) and the folder of a record that arrived since.
     static func evaluate(
         _ entries: [DownloadedAudioUsage.Entry],
         books: [Audiobook],
         evidence: OtherFilesEvidence,
-        currentBook: Audiobook?,
+        currentBook: () -> Audiobook?,
+        locations: OtherFilesLocations = .live,
         now: Date = .now
     ) -> [String: OtherFileStatus] {
-        let claims = claims(books: books, jobFiles: evidence.jobFiles, currentBook: currentBook)
+        let manifests = OtherFilesFiles.freeBookManifestNames(locations)
+        let stale = manifests.map {
+            !$0.libriVox.isSubset(of: evidence.jobFiles.libriVoxManifestNames)
+                || !$0.legacy.isSubset(of: evidence.jobFiles.legacyManifestNames)
+        } ?? true
+        let claims = claims(
+            books: books, jobFiles: evidence.jobFiles, currentBook: currentBook(), freeBookEvidenceStale: stale
+        )
         let gate = gate()
-        let restore = restoreCandidates(books: books, emptyFolders: evidence.emptyFolders)
+        // Only a transaction backup can be restored, so no record's folder needs a look otherwise.
+        let restore = entries.contains(where: { !$0.backupFiles.isEmpty })
+            ? restoreCandidates(books: books, evidence: evidence, audiobooksRoot: locations.audiobooks)
+            : (candidates: [], occupied: [])
         var result: [String: OtherFileStatus] = [:]
         for entry in entries {
             let match = OtherFilesRules.restoreMatch(
@@ -543,14 +608,14 @@ enum OtherFilesActions {
     static func statuses(
         for entries: [DownloadedAudioUsage.Entry],
         modelContext: ModelContext,
-        currentBook: Audiobook?,
+        currentBook: () -> Audiobook?,
         locations: OtherFilesLocations = .live,
         fetchBooks: BookFetch = liveFetch,
         now: Date = .now
     ) async throws -> [String: OtherFileStatus] {
         let evidence = try await gather(for: entries, modelContext: modelContext, locations: locations, fetchBooks: fetchBooks)
         let books = try books(modelContext, fetchBooks)
-        return evaluate(entries, books: books, evidence: evidence, currentBook: currentBook, now: now)
+        return evaluate(entries, books: books, evidence: evidence, currentBook: currentBook, locations: locations, now: now)
     }
 
     // MARK: - Delete
@@ -574,6 +639,17 @@ enum OtherFilesActions {
         return (trash, moved)
     }
 
+    /// Removes the trash folders in a scan that hold nothing and aren't this launch's own running
+    /// purge. A non-empty one stays a row, deletable at once. The scan ran off the main actor, so
+    /// a trash another delete just made is already in `runningTrash` by the time this runs.
+    static func purgeEmptyTrash(in usage: DownloadedAudioUsage, locations: OtherFilesLocations = .live) async {
+        for entry in usage.entries
+        where OtherFilesRules.isTrash(entry) && entry.fileCount == 0 && !runningTrash.contains(entry.name) {
+            guard let url = url(of: entry, in: locations) else { continue }
+            await OtherFilesFiles.purge(url)
+        }
+    }
+
     /// Removes a trash folder off the main actor, then stops claiming it.
     static func purgeTrash(_ trash: URL) async {
         await OtherFilesFiles.purge(trash)
@@ -589,7 +665,7 @@ enum OtherFilesActions {
     static func delete(
         _ entries: [DownloadedAudioUsage.Entry],
         modelContext: ModelContext,
-        currentBook: Audiobook?,
+        currentBook: () -> Audiobook?,
         locations: OtherFilesLocations = .live,
         fetchBooks: BookFetch = liveFetch,
         now: Date = .now
@@ -600,7 +676,9 @@ enum OtherFilesActions {
 
         // From here to the moves there is no `await`.
         let books = try books(modelContext, fetchBooks)
-        let statuses = evaluate(fresh, books: books, evidence: evidence, currentBook: currentBook, now: now)
+        let statuses = evaluate(
+            fresh, books: books, evidence: evidence, currentBook: currentBook, locations: locations, now: now
+        )
         let urls = fresh
             .filter { statuses[$0.id] == .deletable }
             .compactMap { url(of: $0, in: locations) }
@@ -642,7 +720,7 @@ enum OtherFilesActions {
     static func restore(
         _ entry: DownloadedAudioUsage.Entry,
         modelContext: ModelContext,
-        currentBook: Audiobook?,
+        currentBook: () -> Audiobook?,
         locations: OtherFilesLocations = .live,
         fetchBooks: BookFetch = liveFetch
     ) async throws {
@@ -652,7 +730,7 @@ enum OtherFilesActions {
         // One main-actor step: the records, the decision, the move and the book's state.
         let books = try books(modelContext, fetchBooks)
         guard case .belongsTo(let restore)? = evaluate(
-            [fresh], books: books, evidence: evidence, currentBook: currentBook
+            [fresh], books: books, evidence: evidence, currentBook: currentBook, locations: locations
         )[fresh.id], let transactionURL = url(of: fresh, in: locations) else { throw RestoreError.notRestorable }
 
         let root = locations.audiobooks

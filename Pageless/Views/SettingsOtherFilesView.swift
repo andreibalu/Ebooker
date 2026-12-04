@@ -153,7 +153,8 @@ struct SettingsOtherFilesView: View {
         if items.contains(where: { $0.status == .waitingForICloud }) {
             notice(
                 symbol: "icloud",
-                text: "Waiting for iCloud… Deleting stays off until your library finishes loading from iCloud, so no book's audio is mistaken for a leftover."
+                text: "Waiting for iCloud… Deleting stays off until your library finishes loading from iCloud, so no book's audio is mistaken for a leftover.",
+                identifier: "otherFiles.waitingForICloud"
             )
             .padding(.bottom, 14)
         }
@@ -199,7 +200,8 @@ struct SettingsOtherFilesView: View {
         VStack(alignment: .leading, spacing: 14) {
             notice(
                 symbol: "exclamationmark.triangle",
-                text: "Couldn't check what your library still uses, so these files aren't listed and nothing can be deleted. Try again."
+                text: "Couldn't check what your library still uses, so these files aren't listed and nothing can be deleted. Try again.",
+                identifier: "otherFiles.loadFailure"
             )
             Button {
                 reloadToken += 1
@@ -247,7 +249,7 @@ struct SettingsOtherFilesView: View {
         .accessibilityIdentifier("otherFiles.total")
     }
 
-    private func notice(symbol: String, text: String) -> some View {
+    private func notice(symbol: String, text: String, identifier: String) -> some View {
         HStack(alignment: .firstTextBaseline, spacing: 10) {
             Image(systemName: symbol)
                 .font(.footnote.weight(.semibold))
@@ -262,7 +264,7 @@ struct SettingsOtherFilesView: View {
         .padding(14)
         .background(SettingsDesign.chipFill, in: RoundedRectangle(cornerRadius: SettingsDesign.innerCardCornerRadius, style: .continuous))
         .accessibilityElement(children: .combine)
-        .accessibilityIdentifier("otherFiles.waitingForICloud")
+        .accessibilityIdentifier(identifier)
     }
 
     @ViewBuilder
@@ -381,7 +383,7 @@ struct SettingsOtherFilesView: View {
         Task {
             do {
                 try await OtherFilesActions.delete(
-                    items.map(\.entry), modelContext: modelContext, currentBook: player.currentAudiobook
+                    items.map(\.entry), modelContext: modelContext, currentBook: { player.currentAudiobook }
                 )
             } catch {
                 failure = error.localizedDescription
@@ -397,7 +399,7 @@ struct SettingsOtherFilesView: View {
         Task {
             do {
                 try await OtherFilesActions.restore(
-                    item.entry, modelContext: modelContext, currentBook: player.currentAudiobook
+                    item.entry, modelContext: modelContext, currentBook: { player.currentAudiobook }
                 )
             } catch {
                 failure = error.localizedDescription
@@ -414,6 +416,10 @@ struct SettingsOtherFilesView: View {
     private func load() async {
         let usage = await DownloadedAudioStorage.scan()
         guard !Task.isCancelled else { return }
+        // An empty trash folder (a crash after a restore emptied a transaction into it) has no
+        // bytes, so no row shows it: remove it here.
+        await OtherFilesActions.purgeEmptyTrash(in: usage)
+        guard !Task.isCancelled else { return }
         let all: [Audiobook]
         do { all = try OtherFilesActions.liveFetch(modelContext) } catch {
             showLoadFailure()
@@ -428,7 +434,7 @@ struct SettingsOtherFilesView: View {
         let statuses: [String: OtherFileStatus]
         do {
             statuses = try await OtherFilesActions.statuses(
-                for: entries, modelContext: modelContext, currentBook: player.currentAudiobook
+                for: entries, modelContext: modelContext, currentBook: { player.currentAudiobook }
             )
         } catch {
             guard !Task.isCancelled else { return }

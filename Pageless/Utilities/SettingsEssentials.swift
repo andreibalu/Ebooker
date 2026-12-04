@@ -225,11 +225,19 @@ nonisolated enum DownloadedAudioStorage {
         /// Top-level `backup*` folder → the file names directly inside it.
         var backupFiles: [String: Set<String>] = [:]
         var isDirectory = false
+        /// Something under the entry couldn't be read, so its dates and sizes are incomplete.
+        var hadError = false
+    }
+
+    /// Set by the enumerator's error handler, which outlives the call that builds it.
+    private final class WalkErrorFlag: @unchecked Sendable {
+        var raised = false
     }
 
     /// One walk over a file or folder: allocated bytes, file count, the newest creation or
     /// modification date of anything in it (the entry itself included), its audio files and,
-    /// for a transaction folder, which files each `backup*` folder holds.
+    /// for a transaction folder, which files each `backup*` folder holds. A subtree that can't be
+    /// read leaves `newestDate` nil: nothing proves the entry is old, and nil already reads "In use".
     private static func walk(_ url: URL) -> WalkResult {
         var result = WalkResult()
         let keySet = Set(walkKeys)
@@ -243,15 +251,16 @@ nonisolated enum DownloadedAudioStorage {
         }
         guard values.isDirectory == true else { return result }
         result.isDirectory = true
+        let errors = WalkErrorFlag()
         guard let enumerator = FileManager.default.enumerator(
                 at: url,
                 includingPropertiesForKeys: walkKeys,
                 options: [],
-                errorHandler: { _, _ in true }
-              ) else { return result }
+                errorHandler: { _, _ in errors.raised = true; return true }
+              ) else { result.newestDate = nil; return result }
         let base = url.standardizedFileURL.pathComponents
         for case let child as URL in enumerator {
-            guard let values = try? child.resourceValues(forKeys: keySet) else { continue }
+            guard let values = try? child.resourceValues(forKeys: keySet) else { errors.raised = true; continue }
             result.newestDate = newest(values, than: result.newestDate)
             guard values.isRegularFile == true else { continue }
             result.bytes += allocated(values)
@@ -265,6 +274,8 @@ nonisolated enum DownloadedAudioStorage {
             }
         }
         result.audioFiles.sort()
+        result.hadError = errors.raised
+        if result.hadError { result.newestDate = nil }
         return result
     }
 

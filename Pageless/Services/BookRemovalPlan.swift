@@ -182,12 +182,20 @@ extension BookRemovalPlan {
 /// folder, only the record goes and the files stay, because they are that book's audio too.
 @MainActor
 enum BookRemovalExecutor {
+    typealias FolderCount = (ModelContext, FetchDescriptor<Audiobook>) throws -> Int
+
     /// More than one record names this book's folder (a CloudKit merge or an old duplicate).
-    static func sharesFolder(_ book: Audiobook, modelContext: ModelContext) -> Bool {
+    /// Fails closed: a count that can't be read counts as shared, so the files stay.
+    static func sharesFolder(
+        _ book: Audiobook,
+        modelContext: ModelContext,
+        count: FolderCount = { try $0.fetchCount($1) }
+    ) -> Bool {
         let folderName = book.folderName
         guard !folderName.isEmpty else { return false }
         let descriptor = FetchDescriptor<Audiobook>(predicate: #Predicate { $0.folderName == folderName })
-        return ((try? modelContext.fetchCount(descriptor)) ?? 0) > 1
+        guard let records = try? count(modelContext, descriptor) else { return true }
+        return records > 1
     }
 
     /// The files may go only when the action deletes them and no other record uses the folder.
