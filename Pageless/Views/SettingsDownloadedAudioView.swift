@@ -15,11 +15,21 @@ struct SettingsDownloadedAudioView: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.modelContext) private var modelContext
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.scenePhase) private var scenePhase
 
     @State private var breakdown: DownloadedAudioBreakdown?
     /// Grows a little with the text, so the cover never shrinks to a speck beside a large title.
     @ScaledMetric(relativeTo: .subheadline) private var scaledCoverSide: CGFloat = 42
-    @State private var books: [UUID: Audiobook] = [:]
+    /// Value snapshots, never live models: a CloudKit delete while this page is open must not
+    /// leave a row reading a deleted `Audiobook` (docs/ios/system-surfaces.md).
+    @State private var books: [UUID: BookSnapshot] = [:]
+
+    private struct BookSnapshot {
+        let title: String
+        let author: String
+        let sourceTitle: String
+        let cover: UIImage?
+    }
 
     var body: some View {
         VStack(spacing: 0) {
@@ -54,6 +64,10 @@ struct SettingsDownloadedAudioView: View {
         .toolbar(.hidden, for: .navigationBar)
         .settingsInteractiveBackGesture()
         .task { await load() }
+        .onChange(of: scenePhase) { _, phase in
+            // A background download may have moved on while the app was away.
+            if phase == .active { Task { await load() } }
+        }
     }
 
     // MARK: - Content
@@ -136,7 +150,11 @@ struct SettingsDownloadedAudioView: View {
                     identifier: "downloadedAudio.row.\(book.title)",
                     coverSide: coverSide
                 ) {
-                    SearchBookCover(book: book)
+                    if let cover = book.cover {
+                        Image(uiImage: cover).resizable().scaledToFill()
+                    } else {
+                        GeneratedCoverView(title: book.title)
+                    }
                 }
             }
         case .other:
@@ -157,11 +175,11 @@ struct SettingsDownloadedAudioView: View {
         }
     }
 
-    private func detail(for book: Audiobook, isDownloading: Bool) -> String {
+    private func detail(for book: BookSnapshot, isDownloading: Bool) -> String {
         var parts: [String] = []
         let author = book.author.trimmingCharacters(in: .whitespacesAndNewlines)
         if !author.isEmpty { parts.append(author) }
-        parts.append(LibrarySourceFilter.source(of: book).title)
+        parts.append(book.sourceTitle)
         if isDownloading { parts.append("Downloading") }
         return parts.joined(separator: " · ")
     }
@@ -173,10 +191,25 @@ struct SettingsDownloadedAudioView: View {
     private func load() async {
         let usage = await DownloadedAudioStorage.scan()
         let all = (try? modelContext.fetch(FetchDescriptor<Audiobook>())) ?? []
-        let refs = all.map { DownloadedAudioBreakdown.BookRef(id: $0.id, folderName: $0.folderName) }
+        let refs = all.map {
+            DownloadedAudioBreakdown.BookRef(id: $0.id, folderName: $0.folderName, isInActiveLibrary: $0.isInActiveLibrary)
+        }
         let result = DownloadedAudioBreakdown.attribute(usage, books: refs)
-        var lookup: [UUID: Audiobook] = [:]
-        for book in all where lookup[book.id] == nil { lookup[book.id] = book }
+        // Snapshot only the books that own a row; covers decode at thumbnail size.
+        let owners = Set(result.rows.compactMap { row -> UUID? in
+            if case .book(let id) = row.owner { return id } else { return nil }
+        })
+        var lookup: [UUID: BookSnapshot] = [:]
+        for book in all where owners.contains(book.id) && lookup[book.id] == nil {
+            lookup[book.id] = BookSnapshot(
+                title: book.title,
+                author: book.author,
+                sourceTitle: LibrarySourceFilter.source(of: book).title,
+                cover: book.coverArtData
+                    .flatMap(UIImage.init(data:))?
+                    .preparingThumbnail(of: CGSize(width: 192, height: 192))
+            )
+        }
         books = lookup
         withAnimation(AppMotion.stateChangeAnimation(reduceMotion: reduceMotion)) {
             breakdown = result
@@ -218,7 +251,9 @@ private struct DownloadedAudioRow<Cover: View>: View {
             if stacked {
                 VStack(alignment: .leading, spacing: 4) {
                     labels
-                    size
+                    // Stacked in a narrow column at 320 pt: let the figure shrink, not overflow.
+                    sizeText
+                        .minimumScaleFactor(0.75)
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
             } else {
@@ -250,11 +285,14 @@ private struct DownloadedAudioRow<Cover: View>: View {
     }
 
     private var size: some View {
+        sizeText.fixedSize()
+    }
+
+    private var sizeText: some View {
         Text(DownloadedAudioStorage.displayString(bytes: bytes))
             .font(.subheadline)
             .monospacedDigit()
             .foregroundStyle(SettingsDesign.secondaryLabel)
             .lineLimit(1)
-            .fixedSize()
     }
 }

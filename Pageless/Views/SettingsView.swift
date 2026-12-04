@@ -1167,6 +1167,7 @@ private struct SettingsPermissionsRow: View {
 /// Total downloaded audio on this iPhone, summed off the main actor each time Settings opens.
 /// Opens the per-book breakdown.
 private struct SettingsStorageRow: View {
+    @Environment(\.scenePhase) private var scenePhase
     @State private var bytes: Int64?
 
     var body: some View {
@@ -1204,6 +1205,9 @@ private struct SettingsStorageRow: View {
         .accessibilityIdentifier("settings.storage")
         .task {
             bytes = await DownloadedAudioStorage.totalBytes()
+        }
+        .onChange(of: scenePhase) { _, phase in
+            if phase == .active { Task { bytes = await DownloadedAudioStorage.totalBytes() } }
         }
     }
 }

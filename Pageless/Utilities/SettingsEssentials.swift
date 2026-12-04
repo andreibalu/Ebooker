@@ -106,6 +106,7 @@ nonisolated enum DownloadedAudioStorage {
         }
 
         var absOwners: [String: UUID] = [:]
+        var absFailed: Set<String> = []
         let manifests = (try? FileManager.default.contentsOfDirectory(
             at: absDownloads, includingPropertiesForKeys: nil, options: []
         )) ?? []
@@ -114,8 +115,14 @@ nonisolated enum DownloadedAudioStorage {
                   let job = try? JSONDecoder().decode(ABSDownloadJob.self, from: data) else { continue }
             absOwners[manifest.lastPathComponent] = job.bookID
             absOwners[job.id.uuidString] = job.bookID
+            // A failed job keeps its manifest and partial files until retried or cancelled;
+            // nothing is downloading, so its bytes belong to the book without the label.
+            if job.error != nil {
+                absFailed.insert(manifest.lastPathComponent)
+                absFailed.insert(job.id.uuidString)
+            }
         }
-        return DownloadedAudioUsage(entries: entries, absOwners: absOwners)
+        return DownloadedAudioUsage(entries: entries, absOwners: absOwners, absFailed: absFailed)
     }
 
     /// Allocated bytes of a regular file, or of every regular file under a folder.
@@ -162,6 +169,8 @@ nonisolated struct DownloadedAudioUsage: Sendable, Equatable {
     var entries: [Entry]
     /// Top-level `ABSDownloads` entry name (a job id or `<bookID>.json`) → the book downloading.
     var absOwners: [String: UUID]
+    /// Top-level `ABSDownloads` entries whose job has failed: still the book's bytes, not in flight.
+    var absFailed: Set<String> = []
 
     var totalBytes: Int64 { entries.reduce(0) { $0 + $1.bytes } }
 }
@@ -172,6 +181,8 @@ nonisolated struct DownloadedAudioBreakdown: Sendable, Equatable {
     struct BookRef: Sendable, Equatable {
         let id: UUID
         let folderName: String
+        /// Breaks a shared-folder tie in favour of the book the Library shows.
+        var isInActiveLibrary: Bool = true
     }
 
     struct Row: Sendable, Equatable, Identifiable {
@@ -198,7 +209,12 @@ nonisolated struct DownloadedAudioBreakdown: Sendable, Equatable {
     /// book that no longer exists, goes to "Other". Empty entries add no row.
     static func attribute(_ usage: DownloadedAudioUsage, books: [BookRef]) -> DownloadedAudioBreakdown {
         var bookByFolder: [String: UUID] = [:]
-        for book in books where !book.folderName.isEmpty && bookByFolder[book.folderName] == nil {
+        // Deterministic when two records share a folder: the visible book first, then by id.
+        let ordered = books.sorted { lhs, rhs in
+            if lhs.isInActiveLibrary != rhs.isInActiveLibrary { return lhs.isInActiveLibrary }
+            return lhs.id.uuidString < rhs.id.uuidString
+        }
+        for book in ordered where !book.folderName.isEmpty && bookByFolder[book.folderName] == nil {
             bookByFolder[book.folderName] = book.id
         }
         let knownBooks = Set(books.map(\.id))
@@ -213,7 +229,7 @@ nonisolated struct DownloadedAudioBreakdown: Sendable, Equatable {
             case .absDownloads:
                 if let bookID = usage.absOwners[entry.name], knownBooks.contains(bookID) {
                     owner = .book(bookID)
-                    downloading = true
+                    downloading = !usage.absFailed.contains(entry.name)
                 } else {
                     owner = .other
                 }

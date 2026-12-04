@@ -16,6 +16,9 @@ import Testing
 /// 4. A folder or stray file nothing claims is dropped, so the rows no longer add up to the header.
 /// 5. Staging for a book that no longer exists is credited to nobody and vanishes.
 /// 6. The scan sizes folders differently from the total, so rows and header disagree.
+/// 7. A failed Audiobookshelf job (manifest and partial files kept until retry) reads "Downloading".
+/// 8. Two records sharing a folder credit it to whichever the fetch returned first, so the row
+///    flips between visits or shows a hidden duplicate.
 /// The E2E suite only sees the total and one row, so it misses 1–5 with several books.
 struct DownloadedAudioBreakdownTests {
     private typealias Usage = DownloadedAudioUsage
@@ -56,6 +59,34 @@ struct DownloadedAudioBreakdownTests {
         let breakdown = DownloadedAudioBreakdown.attribute(usage, books: Self.books)
 
         #expect(breakdown.rows == [Row(owner: .book(Self.id(3)), bytes: 502, isDownloading: true)])
+    }
+
+    @Test func aFailedAudiobookshelfJobStaysWithItsBookButIsNotDownloading() {
+        let jobID = Self.id(92).uuidString
+        let manifest = "\(Self.id(3).uuidString).json"
+        let usage = Usage(
+            entries: [
+                .init(root: .absDownloads, name: jobID, bytes: 70),
+                .init(root: .absDownloads, name: manifest, bytes: 2),
+            ],
+            absOwners: [jobID: Self.id(3), manifest: Self.id(3)],
+            absFailed: [jobID, manifest]
+        )
+
+        let breakdown = DownloadedAudioBreakdown.attribute(usage, books: Self.books)
+
+        #expect(breakdown.rows == [Row(owner: .book(Self.id(3)), bytes: 72, isDownloading: false)])
+    }
+
+    @Test func aSharedFolderGoesToTheActiveBookWhateverTheFetchOrder() {
+        let hidden = DownloadedAudioBreakdown.BookRef(id: Self.id(4), folderName: "Shared", isInActiveLibrary: false)
+        let active = DownloadedAudioBreakdown.BookRef(id: Self.id(5), folderName: "Shared")
+        let usage = Usage(entries: [.init(root: .audiobooks, name: "Shared", bytes: 10)], absOwners: [:])
+
+        for books in [[hidden, active], [active, hidden]] {
+            let breakdown = DownloadedAudioBreakdown.attribute(usage, books: books)
+            #expect(breakdown.rows == [Row(owner: .book(Self.id(5)), bytes: 10, isDownloading: false)])
+        }
     }
 
     @Test func aBookWithFilesAndStagingShowsOnceAsDownloading() {

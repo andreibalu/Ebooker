@@ -132,6 +132,8 @@ test('Downloaded audio counts the Audiobookshelf staging folder', async ({ devic
 });
 
 test('Downloaded audio lists the books behind the total, with unclaimed files as Other', async ({ device, screen, app }) => {
+  // Start from the reset fixture so the run doesn't depend on the test before it.
+  await device.openApp(bundle, { relaunch: true, launchArguments: reset });
   // A stray staged file no download owns belongs to no book.
   terminate(bundle);
   mkdirSync(join(stagingFile(), '..'), { recursive: true });
