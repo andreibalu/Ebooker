@@ -48,7 +48,12 @@ const otherRow = (screen: Screen, name: string): Locator => screen.getByTestId(`
 
 /** A row below the fold is found by scrolling; the list is a plain scroll view. */
 async function reveal(screen: Screen, target: Locator): Promise<Locator> {
-  await screen.scrollUntilVisible(target);
+  if (await target.isVisible()) return target;
+  try {
+    await screen.scrollUntilVisible(target);
+  } catch {
+    await screen.scrollUntilVisible(target, { direction: 'up' });
+  }
   return target;
 }
 
@@ -102,8 +107,9 @@ test('Downloaded audio lists each source, and Other files names every entry in l
   const named = ['Leftover Saga', 'Orphan Backup Chapter', 'Unfinished library change', 'Restore Part One',
     'Fresh Backup Chapter', 'Claimed Saga', 'Free book download in progress'];
   for (const name of named) await reveal(screen, otherRow(screen, name));
-  // Audiobookshelf names its files by position, so there is nothing to name the row by but its kind.
-  await reveal(screen, otherRow(screen, 'Unfinished Audiobookshelf download'));
+  // Audiobookshelf names its files by position ("0.mp3"), so the row's name is that file's and the
+  // kind leads its detail line. Found by the kind, which either way is in the row's label.
+  await reveal(screen, screen.getByText(/^Unfinished Audiobookshelf download · 2 files/).first());
 
   // What each may do. A deletable row carries no status; the others say why not.
   await expect(otherRow(screen, 'Restore Part One')).toHaveValue(/Belongs to E2E Restore Book/);
@@ -188,7 +194,8 @@ test('Delete All removes only what is deletable, and the total drops', {
   }
   expect(await total.inputValue()).not.toBe(before);
   // Nothing deletable is left, so there is nothing for the button to do.
-  await expect(screen.getByTestId('otherFiles.deleteAll')).toBeHidden();
+  await reveal(screen, screen.getByTestId('otherFiles.deleteAll'));
+  await expect(screen.getByTestId('otherFiles.deleteAll')).toBeDisabled();
 });
 
 test('With sync on and no CloudKit import yet, Other files waits instead of deleting', {
@@ -201,7 +208,8 @@ test('With sync on and no CloudKit import yet, Other files waits instead of dele
   await expect(screen.getByText(/Waiting for iCloud/).first()).toBeVisible();
   await expect(otherRow(screen, 'Leftover Saga')).toHaveValue(/Waiting for iCloud/);
   await expect(screen.getByTestId('otherFiles.delete.Leftover Saga')).toHaveCount(0);
-  await expect(screen.getByTestId('otherFiles.deleteAll')).toHaveCount(0);
+  const waitingDeleteAll = await reveal(screen, screen.getByTestId('otherFiles.deleteAll'));
+  await expect(waitingDeleteAll).toBeDisabled();
   expect(onDisk('Audiobooks', ids.leftover)).toBe(true);
 
   // The same files with sync on and an import done are deletable: the gate is the only difference.
@@ -210,7 +218,8 @@ test('With sync on and no CloudKit import yet, Other files waits instead of dele
   await openDownloadedAudio(screen);
   await openOtherFiles(screen);
   await expect(otherRow(screen, 'Leftover Saga')).not.toHaveValue(/Waiting for iCloud/);
-  await expect(screen.getByTestId('otherFiles.deleteAll')).toBeVisible();
+  const deleteAll = await reveal(screen, screen.getByTestId('otherFiles.deleteAll'));
+  await expect(deleteAll).toBeEnabled();
 });
 
 test('Swiping a book row removes its audio after a confirmation', {
@@ -224,7 +233,7 @@ test('Swiping a book row removes its audio after a confirmation', {
   await tapVisibleCenter(screen.getByTestId('downloadedAudio.delete.E2E LibriVox Book'));
   // Nothing is deleted until the dialog is confirmed.
   expect(filesIn('Audiobooks', 'E2E-DA-LibriVox').length).toBeGreaterThan(0);
-  await tapVisibleCenter(screen.getByTestId('removal.confirm'));
+  await tapVisibleCenter(screen.getByTestId('removal.confirm').last());
 
   await expect(screen.getByTestId('downloadedAudio.row.E2E LibriVox Book')).toBeHidden({ timeout: 30_000 });
   expect(onDisk('Audiobooks', 'E2E-DA-LibriVox')).toBe(false);
@@ -244,7 +253,7 @@ test('Removing one of two records that share a folder keeps the other record\'s 
 
   await swipeRowOpen(screen, screen.getByTestId(`downloadedAudio.row.${owner}`));
   await tapVisibleCenter(screen.getByTestId(`downloadedAudio.delete.${owner}`));
-  await tapVisibleCenter(screen.getByTestId('removal.confirm'));
+  await tapVisibleCenter(screen.getByTestId('removal.confirm').last());
 
   // Only the record went. The audio is the other record's, so it stays, and the page now lists it there.
   await expect(screen.getByTestId(`downloadedAudio.row.${other}`)).toBeVisible({ timeout: 30_000 });
