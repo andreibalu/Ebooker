@@ -63,12 +63,14 @@ type Theme = typeof CREAM;
 const IMAGE_PATHS = [
   "/mockup.png",
   "/app-icon.png",
-  "/screenshots/en/01-shelves-librivox.png",
-  "/screenshots/en/02-library.png",
-  "/screenshots/en/03-player.png",
-  "/screenshots/en/04-moments.png",
-  "/screenshots/en/05-shelves-audiobookshelf.png",
-  "/screenshots/en/06-essentials-eq.png",
+  "/screenshots/en/180-01-library.png",
+  "/screenshots/en/180-02-moments.png",
+  "/screenshots/en/180-03-shelves.png",
+  "/screenshots/en/180-04-sleep.png",
+  "/screenshots/en/180-05-abs.png",
+  "/screenshots/en/180-06-eq.png",
+  "/screenshots/en/180-07-stats.png",
+  "/screenshots/en/180-08-player.png",
 ];
 
 const imageCache: Record<string, string> = {};
@@ -268,7 +270,7 @@ function SlideBg({
 }
 
 /* ============================================================
-   Slides — Unpaged 1.4.0. Six ideas, six real screens, top-third
+   Slides — Unpaged 1.8.0. Eight ideas, eight real screens, top-third
    composition throughout (headline + the start of the real screen
    both land above the 33% mark).
    ============================================================ */
@@ -322,75 +324,75 @@ function heroSlide({
   };
 }
 
-/* --- Slide 1: LibriVox catalog --- */
-const SlideShelvesLibriVox = heroSlide({
-  id: "shelves-librivox",
-  image: "/screenshots/en/01-shelves-librivox.png",
-  alt: "Browsing free classics on the Shelves tab",
+/* --- Slide 1: your library (hero) --- */
+const SlideLibrary = heroSlide({
+  id: "your-library",
+  image: "/screenshots/en/180-01-library.png",
+  alt: "A library of classic audiobooks in Unpaged",
+  label: "YOUR AUDIOBOOKS",
+  headline: (
+    <>
+      Every book you own,
+      <br />
+      on one calm shelf.
+    </>
+  ),
+  sub: "Import M4B and MP3 files. Unpaged keeps chapters in order and remembers your place.",
+});
+
+/* --- Slide 2: moments --- */
+const SlideMoments = heroSlide({
+  id: "keep-the-lines-you-love",
+  image: "/screenshots/en/180-02-moments.png",
+  alt: "Saved moments with quotes in Pride and Prejudice",
+  label: "MOMENTS",
+  headline: (
+    <>
+      Keep the lines
+      <br />
+      you love.
+    </>
+  ),
+  sub: "Save a passage with one tap, then find it again in any book.",
+});
+
+/* --- Slide 3: free classics --- */
+const SlideShelves = heroSlide({
+  id: "free-classics",
+  image: "/screenshots/en/180-03-shelves.png",
+  alt: "Browsing free LibriVox classics on the Shelves tab",
   label: "FREE CLASSICS",
   headline: (
     <>
-      20,000 audiobooks.
+      20,000 classics.
       <br />
       Free forever.
     </>
   ),
-  sub: "Classics from LibriVox — stream instantly or download for offline listening.",
+  sub: "Public-domain audiobooks from LibriVox. Stream them or download for offline.",
 });
 
-/* --- Slide 2: own library --- */
-const SlideLibrary = heroSlide({
-  id: "your-library",
-  image: "/screenshots/en/02-library.png",
-  alt: "Imported audiobooks, organized in the Library tab",
-  label: "YOUR LIBRARY",
+/* --- Slide 4: sleep timer (dark) --- */
+const SlideSleep = heroSlide({
+  id: "drift-off",
+  image: "/screenshots/en/180-04-sleep.png",
+  alt: "The sleep timer with rewind on expiry and shake to extend",
+  label: "SLEEP TIMER",
   headline: (
     <>
-      Your audiobooks,
+      Drift off.
       <br />
-      beautifully organized.
+      Lose nothing.
     </>
   ),
-  sub: "Import MP3s and M4Bs. Unpaged keeps them grouped, tidy, and easy to find.",
-});
-
-/* --- Slide 3: player --- */
-const SlidePlayer = heroSlide({
-  id: "simple-private-player",
-  image: "/screenshots/en/03-player.png",
-  alt: "The Unpaged player screen",
-  label: "SIMPLE & PRIVATE",
-  headline: (
-    <>
-      No account. No ads.
-      <br />
-      Nothing tracked.
-    </>
-  ),
-  sub: "Just you and the book — clean playback with nothing else in the way.",
-  phoneClamp: 0.82,
-});
-
-/* --- Slide 4: on-device moments --- */
-const SlideMoments = heroSlide({
-  id: "moments-name-themselves",
-  image: "/screenshots/en/04-moments.png",
-  alt: "On-device AI naming a saved moment",
-  label: "ON-DEVICE INTELLIGENCE",
-  headline: (
-    <>
-      Bookmarks that
-      <br />
-      name themselves.
-    </>
-  ),
-  sub: "With Unpaged Plus, on-device AI names each moment and pulls the quote, right on your iPhone.",
+  sub: "The timer rewinds a little when it stops. Shake your phone to add ten minutes.",
+  theme: DARK,
 });
 
 /* --- Slide 5: Audiobookshelf --- */
-const SlideShelvesAudiobookshelf = heroSlide({
+const SlideAudiobookshelf = heroSlide({
   id: "your-audiobookshelf-server",
-  image: "/screenshots/en/05-shelves-audiobookshelf.png",
+  image: "/screenshots/en/180-05-abs.png",
   alt: "A connected Audiobookshelf server, browsed inside Unpaged",
   label: "YOUR OWN SERVER",
   headline: (
@@ -400,33 +402,68 @@ const SlideShelvesAudiobookshelf = heroSlide({
       server, in your pocket.
     </>
   ),
-  sub: "Connect once — browse and stream the library you already host.",
+  sub: "Stream or download your library. Progress syncs back to the server.",
 });
 
-/* --- Slide 6: essentials --- */
-const SlideEssentials = heroSlide({
-  id: "the-essentials",
-  image: "/screenshots/en/06-essentials-eq.png",
-  alt: "Equalizer, part of Unpaged's playback essentials",
-  label: "THE ESSENTIALS",
+/* --- Slide 6: clearer voices --- */
+const SlideClarity = heroSlide({
+  id: "every-voice-clear",
+  image: "/screenshots/en/180-06-eq.png",
+  alt: "Volume Boost, Loudness Leveling and the equalizer",
+  label: "CLEARER VOICES",
   headline: (
     <>
-      Sleep timer, EQ,
+      Hear every
       <br />
-      CarPlay. All here.
+      whispered word.
     </>
   ),
-  sub: "Everything an audiobook needs, nothing it doesn't.",
+  sub: "Volume Boost, Loudness Leveling and an equalizer, saved per book.",
 });
 
-/* Registry — 1.4.0 App Store set, in display order. */
+/* --- Slide 7: listening stats --- */
+const SlideStats = heroSlide({
+  id: "watch-your-habit-grow",
+  image: "/screenshots/en/180-07-stats.png",
+  alt: "Thirty days of listening, a daily goal and total hours",
+  label: "LISTENING STATS",
+  headline: (
+    <>
+      Watch your
+      <br />
+      habit grow.
+    </>
+  ),
+  sub: "Daily goals, streaks and a month of listening at a glance.",
+});
+
+/* --- Slide 8: private player (dark) --- */
+const SlidePlayer = heroSlide({
+  id: "simple-private-player",
+  image: "/screenshots/en/180-08-player.png",
+  alt: "The Unpaged player screen",
+  label: "SIMPLE & PRIVATE",
+  headline: (
+    <>
+      No account. No ads.
+      <br />
+      Nothing tracked.
+    </>
+  ),
+  sub: "Just you and the book. Sync goes through your own iCloud, for free.",
+  theme: DARK,
+});
+
+/* Registry: 1.8.0 App Store set, in display order. */
 const SLIDES: SlideDef[] = [
-  SlideShelvesLibriVox,
   SlideLibrary,
-  SlidePlayer,
   SlideMoments,
-  SlideShelvesAudiobookshelf,
-  SlideEssentials,
+  SlideShelves,
+  SlideSleep,
+  SlideAudiobookshelf,
+  SlideClarity,
+  SlideStats,
+  SlidePlayer,
 ];
 
 /* ============================================================
