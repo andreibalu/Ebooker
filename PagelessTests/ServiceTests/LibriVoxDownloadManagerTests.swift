@@ -50,6 +50,45 @@ struct LibriVoxDownloadManagerTests {
         #expect(manager.entry(for: "restored")?.totalTracks == 2)
     }
 
+    /// The Library grid reads `libraryEntries`. E2E holds fixed fractions, so it can't see either
+    /// failure: a byte callback that doesn't move the percent republishing the mirror (the whole
+    /// grid redraws per byte), or rounding up (the ring shows 100 % before the last byte is in).
+    @Test func libraryMirrorMovesOnlyByWholeFlooredPercent() {
+        let job = restoredJob()
+        let coordinator = MockLibriVoxDownloadCoordinator(restoredJobs: [job])
+        let manager = LibriVoxDownloadManager(
+            coordinator: coordinator,
+            activityController: NoopDownloadActivityController()
+        )
+        func emit(_ fraction: Double, completed: Int = 0) {
+            coordinator.emit(.progress(
+                catalogID: "restored",
+                attemptID: job.attemptID,
+                completed: completed,
+                total: 2,
+                currentTrackFraction: fraction
+            ))
+        }
+        func mirrorChanges(_ change: () -> Void) -> Bool {
+            var changed = false
+            withObservationTracking { _ = manager.libraryEntries } onChange: { changed = true }
+            change()
+            return changed
+        }
+
+        func mirrored() -> Double { manager.libraryEntry(for: "restored")?.progress ?? -1 }
+
+        emit(0.845)  // 42.25 %
+        #expect(abs(mirrored() - 0.42) < 1e-9)
+        #expect(!mirrorChanges { emit(0.848) })  // 42.4 %
+        #expect(manager.entry(for: "restored")?.currentTrackFraction == 0.848)
+        #expect(mirrorChanges { emit(0.87) })  // 43.5 %
+        #expect(abs(mirrored() - 0.43) < 1e-9)
+
+        emit(0.992, completed: 1)  // 99.6 %
+        #expect(abs(mirrored() - 0.99) < 1e-9)
+    }
+
     @Test func registersPreparingEntryBeforeExecutorStarts() async {
         let probe = RegistrationProbe()
         let executor = LibriVoxDownloadManager.Executor { request, _ in
