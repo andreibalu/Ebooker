@@ -210,7 +210,7 @@ enum BookRemovalExecutor {
         case .removeAudiobookshelfDownload:
             await ABSDownloadManager.shared.removeDownload(book, deleteFiles: deleteFiles)
         case .removeAudiobookshelfBook:
-            Task { await ABSDownloadManager.shared.cancel(book.id) }
+            Task { await ABSDownloadManager.shared.cancel(book.id, deleteBookFolder: deleteFiles) }
             try LibraryImportService.deleteAudiobook(book, deleteFiles: deleteFiles, modelContext: modelContext)
         case .removeFreeBook:
             if IcloudSyncGate.isEnabled() {
