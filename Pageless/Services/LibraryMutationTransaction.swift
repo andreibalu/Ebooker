@@ -113,6 +113,13 @@ final class LibraryMutationTransaction {
     private var backups: [(target: URL, backup: URL)] = []
     private var didPromote = false
     private(set) var isCommitted = false
+    /// The `.transactions/<id>` folder name.
+    let id: String
+
+    /// Ids of transactions this launch created and hasn't finished, so Settings → Other files
+    /// never offers to delete one mid-flight. A transaction leaves the set on commit, on a clean
+    /// rollback, or when it is released.
+    private(set) static var runningIDs: Set<String> = []
 
     init(rootURL suppliedRootURL: URL? = nil, environment: LibraryMutationEnvironment = .live()) throws {
         self.environment = environment
@@ -123,6 +130,7 @@ final class LibraryMutationTransaction {
         self.rootURL = rootURL
         let transactionsRoot = rootURL.appendingPathComponent(".transactions", isDirectory: true)
         let id = UUID().uuidString
+        self.id = id
         self.transactionURL = transactionsRoot.appendingPathComponent(id, isDirectory: true)
         self.stagingURL = self.transactionURL.appendingPathComponent("staging", isDirectory: true)
         self.backupURL = self.transactionURL.appendingPathComponent("backup", isDirectory: true)
@@ -133,6 +141,13 @@ final class LibraryMutationTransaction {
         Self.retryCommittedCleanup(in: transactionsRoot, environment: environment)
         try environment.fileManager.createDirectory(at: self.transactionURL, withIntermediateDirectories: true)
         try environment.fileManager.createDirectory(at: self.stagingURL, withIntermediateDirectories: true)
+        Self.runningIDs.insert(id)
+    }
+
+    deinit {
+        // `deinit` of a main-actor class may run off it; hop back to update the set.
+        let id = id
+        Task { @MainActor in LibraryMutationTransaction.runningIDs.remove(id) }
     }
 
     static func defaultAudiobooksRoot(using fileManager: FileManager = .default) -> URL {
@@ -266,6 +281,7 @@ final class LibraryMutationTransaction {
     func commit() throws {
         try markCommitted()
         cleanupCommitted()
+        Self.runningIDs.remove(id)
     }
 
     func rollback() throws {
@@ -298,6 +314,7 @@ final class LibraryMutationTransaction {
         if !errors.isEmpty {
             throw LibraryMutationRollbackError(errors: errors)
         }
+        Self.runningIDs.remove(id)
     }
 
     /// `downloads` puts back this device's download state, which lives outside SwiftData.

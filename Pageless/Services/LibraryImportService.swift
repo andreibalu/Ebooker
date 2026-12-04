@@ -441,17 +441,21 @@ enum LibraryImportService {
     /// `contentFingerprint` so a later re-import can auto-match and restore it.
     static func softDeleteAudiobook(
         _ audiobook: Audiobook,
+        deleteFiles: Bool = true,
         modelContext: ModelContext,
         mutationEnvironment: LibraryMutationEnvironment = .live()
     ) throws {
         let downloads = DeviceDownloadState.shared.snapshot([audiobook.id])
         let transaction = try LibraryMutationTransaction(environment: mutationEnvironment)
         do {
-            let folderURL = try LibraryMutationTransaction.folderURL(
-                for: audiobook.folderName,
-                rootURL: transaction.rootURL
-            )
-            try transaction.backupExistingFolder(at: folderURL)
+            // `deleteFiles: false` when another record shares the folder (`BookRemovalExecutor`).
+            if deleteFiles {
+                let folderURL = try LibraryMutationTransaction.folderURL(
+                    for: audiobook.folderName,
+                    rootURL: transaction.rootURL
+                )
+                try transaction.backupExistingFolder(at: folderURL)
+            }
             audiobook.isDownloaded = false
             try mutationEnvironment.save(modelContext)
             ContinueListeningSnapshotWriter.shared.refresh(context: modelContext)
@@ -481,17 +485,21 @@ enum LibraryImportService {
     /// so the archive flag is what distinguishes a removed book from one the user is still streaming.
     static func archiveFreeBook(
         _ audiobook: Audiobook,
+        deleteFiles: Bool = true,
         modelContext: ModelContext,
         mutationEnvironment: LibraryMutationEnvironment = .live()
     ) throws {
         let downloads = DeviceDownloadState.shared.snapshot([audiobook.id])
         let transaction = try LibraryMutationTransaction(environment: mutationEnvironment)
         do {
-            let folderURL = try LibraryMutationTransaction.folderURL(
-                for: audiobook.folderName,
-                rootURL: transaction.rootURL
-            )
-            try transaction.backupExistingFolder(at: folderURL)
+            // `deleteFiles: false` when another record shares the folder (`BookRemovalExecutor`).
+            if deleteFiles {
+                let folderURL = try LibraryMutationTransaction.folderURL(
+                    for: audiobook.folderName,
+                    rootURL: transaction.rootURL
+                )
+                try transaction.backupExistingFolder(at: folderURL)
+            }
             audiobook.isDownloaded = false
             audiobook.isArchived = true
             try mutationEnvironment.save(modelContext)

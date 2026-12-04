@@ -81,13 +81,16 @@ struct SettingsView: View {
                         ReadingStatsScreen(backLabel: "Settings")
                     case .downloadedAudio:
                         SettingsDownloadedAudioView(onDismissSheet: { dismiss() })
+                    case .otherFiles:
+                        SettingsOtherFilesView(onDismissSheet: { dismiss() })
                     }
                 }
         }
         .presentationDetents([.medium, .large], selection: $selectedDetent)
         .onChange(of: navigationPath) { _, newPath in
             // Long lists get the whole screen.
-            if newPath.contains(.readingActivity) || newPath.contains(.downloadedAudio) {
+            if newPath.contains(.readingActivity) || newPath.contains(.downloadedAudio)
+                || newPath.contains(.otherFiles) {
                 selectedDetent = .large
             }
         }
@@ -656,6 +659,7 @@ enum SettingsDestination: Hashable {
     case cloudLibrary
     case readingActivity
     case downloadedAudio
+    case otherFiles
 }
 
 // MARK: - Inline expanding option picker (replaces the pushed option list)

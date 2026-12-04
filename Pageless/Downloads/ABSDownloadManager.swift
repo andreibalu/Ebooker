@@ -231,7 +231,10 @@ final class ABSDownloadManager: NSObject {
         } catch { fail(job, message: "Couldn't save this download. Free some storage and retry.") }
     }
 
-    func cancel(_ bookID: UUID) async {
+    /// Cancels a job and removes its staging. A job whose tracks all finished but whose book isn't
+    /// marked downloaded may already have promoted files into the book's folder; those go too
+    /// unless `deleteBookFolder` is false, because another record can share that folder.
+    func cancel(_ bookID: UUID, deleteBookFolder: Bool = true) async {
         completedActivityEntries.removeValue(forKey: bookID)
         guard let job = jobs.removeValue(forKey: bookID) else {
             reportActivity()
@@ -245,20 +248,22 @@ final class ABSDownloadManager: NSObject {
         do {
             if jobs[bookID] == nil { try FileManager.default.removeItem(at: manifest(job)) }
             if FileManager.default.fileExists(atPath: staging(job).path) { try FileManager.default.removeItem(at: staging(job)) }
-            if job.completed.count == job.tracks.count, let book = book(id: bookID), !book.isDownloaded {
+            if deleteBookFolder, job.completed.count == job.tracks.count, let book = book(id: bookID), !book.isDownloaded {
                 let folder = try LibriVoxDownloadService.storageFolderURL(named: book.folderName)
                 if FileManager.default.fileExists(atPath: folder.path) { try FileManager.default.removeItem(at: folder) }
             }
         } catch { storageError = "Couldn't remove the cancelled download's files." }
     }
 
-    func removeDownload(_ book: Audiobook) async {
-        await cancel(book.id)
+    /// Cancels any job and deletes the book's files. `deleteFiles: false` keeps the folder when
+    /// another record shares it (`BookRemovalExecutor`), and only marks this book not downloaded.
+    func removeDownload(_ book: Audiobook, deleteFiles: Bool = true) async {
+        await cancel(book.id, deleteBookFolder: deleteFiles)
         do {
             let folder = try LibriVoxDownloadService.storageFolderURL(named: book.folderName)
             // Move out of the library before changing metadata, so a failed save can restore it.
             let trash = root.appendingPathComponent("removed-\(UUID().uuidString)")
-            let exists = FileManager.default.fileExists(atPath: folder.path)
+            let exists = deleteFiles && FileManager.default.fileExists(atPath: folder.path)
             if exists { try FileManager.default.moveItem(at: folder, to: trash) }
             let downloaded = book.isDownloaded
             book.isDownloaded = false

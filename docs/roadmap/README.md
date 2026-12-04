@@ -45,6 +45,7 @@ dependencies are satisfied, or name a slice explicitly (e.g., `$ship-feature 03`
 | --- | --- | --- | --- | --- | --- |
 | [x] | [11 — Settings Storage Breakdown, Shortcuts Explainer & Calmer Colors](slices/11-settings-storage-shortcuts-polish.md) | Per-book Downloaded audio page, inline App Shortcuts explainer instead of Open Shortcuts, neutral permission status, amber-with-dark-ink buttons and no system blue in Settings | S–M | — | [#121](https://github.com/andreibalu/Ebooker/pull/121) |
 | [x] | [12 — Library Download Cards](slices/12-library-download-cards.md) | A downloading book's Library card dims its cover behind a thin circular progress ring, the way the Home Screen shows an app downloading | S–M | — | [#122](https://github.com/andreibalu/Ebooker/pull/122) |
+| [x] | [13 — Manage Downloaded Audio](slices/13-downloaded-audio-manage.md) | Other files lists what each leftover is, restores backups that belong to a book, deletes the rest behind fail-closed guards; swipe to remove on every Downloaded audio row | M | 11 | [#123](https://github.com/andreibalu/Ebooker/pull/123) |
 
 ## Conventions
 
