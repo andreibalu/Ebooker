@@ -61,6 +61,20 @@ async function swipeRowOpen(screen: Screen, row: Locator): Promise<void> {
   await screen.swipe({ from: { x: box.x + box.width * 0.85, y }, to: { x: box.x + box.width * 0.55, y } });
 }
 
+/** The folder's bytes show under one of the two records (the active, lower-id one). */
+async function visibleTwin(screen: Screen): Promise<'E2E Twin One' | 'E2E Twin Two'> {
+  for (const title of ['E2E Twin One', 'E2E Twin Two'] as const) {
+    const row = screen.getByTestId(`downloadedAudio.row.${title}`);
+    try {
+      await screen.scrollUntilVisible(row);
+      return title;
+    } catch {
+      await screen.scrollUntilVisible(screen.getByTestId('downloadedAudio.total'), { direction: 'up' });
+    }
+  }
+  throw new Error('Neither twin record is listed');
+}
+
 test.afterEach(() => {
   setSystemAppearance('light');
   terminate(bundle);
@@ -225,11 +239,7 @@ test('Removing one of two records that share a folder keeps the other record\'s 
   await device.openApp(bundle, { relaunch: true, launchArguments: reset });
   await openDownloadedAudio(screen);
 
-  // The folder's bytes show under one of the two records (the active, lower-id one).
-  const one = screen.getByTestId('downloadedAudio.row.E2E Twin One');
-  const two = screen.getByTestId('downloadedAudio.row.E2E Twin Two');
-  await screen.scrollUntilVisible(one.or(two));
-  const owner = (await one.isVisible()) ? 'E2E Twin One' : 'E2E Twin Two';
+  const owner = await visibleTwin(screen);
   const other = owner === 'E2E Twin One' ? 'E2E Twin Two' : 'E2E Twin One';
 
   await swipeRowOpen(screen, screen.getByTestId(`downloadedAudio.row.${owner}`));
