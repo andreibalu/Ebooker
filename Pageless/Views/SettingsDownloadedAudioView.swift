@@ -2,8 +2,8 @@
 //  SettingsDownloadedAudioView.swift
 //  Pageless
 //
-//  Settings → Downloaded audio: which books make up the total on this iPhone. Read-only;
-//  removing a download stays on the book itself (press and hold it in the Library).
+//  Settings → Downloaded audio: which books make up the total on this iPhone. Swipe left on a
+//  book to remove it (`BookRemovalPlan`, `.storage`); "Other files" pushes the Other files page.
 //
 
 import SwiftData
@@ -16,6 +16,7 @@ struct SettingsDownloadedAudioView: View {
     @Environment(\.modelContext) private var modelContext
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.scenePhase) private var scenePhase
+    @EnvironmentObject private var player: AudioPlayerManager
 
     @State private var breakdown: DownloadedAudioBreakdown?
     /// Grows a little with the text, so the cover never shrinks to a speck beside a large title.
@@ -29,6 +30,15 @@ struct SettingsDownloadedAudioView: View {
     @State private var thumbnails: [UUID: UIImage] = [:]
     /// Bumped on returning to the foreground; `.task(id:)` cancels a scan still running.
     @State private var reloadToken = 0
+    /// The one row whose trash button is showing.
+    @State private var openRowID: String?
+    @State private var pendingRemoval: PendingRemoval?
+
+    private struct PendingRemoval: Identifiable {
+        let bookID: UUID
+        let plan: BookRemovalPlan
+        var id: UUID { bookID }
+    }
 
     private struct BookSnapshot {
         let title: String
@@ -70,6 +80,25 @@ struct SettingsDownloadedAudioView: View {
         .toolbar(.hidden, for: .navigationBar)
         .settingsInteractiveBackGesture()
         .task(id: reloadToken) { await load() }
+        .confirmationDialog(
+            pendingRemoval?.plan.title ?? "",
+            isPresented: Binding(
+                get: { pendingRemoval != nil },
+                set: { if !$0 { pendingRemoval = nil } }
+            ),
+            titleVisibility: .visible,
+            presenting: pendingRemoval
+        ) { removal in
+            ForEach(Array(removal.plan.choices.enumerated()), id: \.element.id) { index, choice in
+                Button(choice.title, role: .destructive) {
+                    perform(choice.action, bookID: removal.bookID)
+                }
+                .accessibilityIdentifier(index == 0 ? "removal.confirm" : "removal.confirm.\(index)")
+            }
+            Button("Cancel", role: .cancel) { openRowID = nil }
+        } message: { removal in
+            Text(removal.plan.message)
+        }
         .onChange(of: scenePhase) { _, phase in
             // A background download may have moved on while the app was away.
             if phase == .active { reloadToken += 1 }
@@ -87,17 +116,22 @@ struct SettingsDownloadedAudioView: View {
             SettingsCard {
                 VStack(spacing: 0) {
                     ForEach(Array(breakdown.rows.enumerated()), id: \.element.id) { index, row in
-                        if index > 0 {
-                            // Inset to the text column, like a system list.
-                            SettingsHairline()
-                                .padding(.leading, DownloadedAudioRow<EmptyView>.textInset(coverSide: coverSide))
+                        VStack(spacing: 0) {
+                            if index > 0 {
+                                // Inset to the text column, like a system list.
+                                SettingsHairline()
+                                    .padding(.leading, DownloadedAudioRow<EmptyView>.textInset(coverSide: coverSide))
+                            }
+                            rowView(row)
                         }
-                        rowView(row)
+                        // A removed row folds away while the rows below close the gap.
+                        .transition(reduceMotion ? .opacity : .opacity.combined(with: .scale(scale: 0.98, anchor: .top)))
                     }
                 }
+                .clipShape(RoundedRectangle(cornerRadius: SettingsDesign.cardCornerRadius, style: .continuous))
             }
 
-            Text("Sizes are what each book's audio takes up on this iPhone. To free space, press and hold a book in your Library.")
+            Text("Swipe left on a book to remove it from this iPhone.")
                 .font(.caption2)
                 .foregroundStyle(SettingsDesign.secondaryLabel)
                 .lineSpacing(1)
@@ -116,6 +150,7 @@ struct SettingsDownloadedAudioView: View {
                 .font(.largeTitle.weight(.bold))
                 .tracking(-0.6)
                 .monospacedDigit()
+                .contentTransition(.numericText())
                 .foregroundStyle(.primary)
             Text(summaryCaption(bookCount: bookCount, isEmpty: breakdown.rows.isEmpty))
                 .font(.footnote)
@@ -149,35 +184,50 @@ struct SettingsDownloadedAudioView: View {
         switch row.owner {
         case .book(let id):
             if let book = books[id] {
-                DownloadedAudioRow(
-                    title: book.title,
-                    detail: detail(for: book, isDownloading: row.isDownloading),
-                    bytes: row.bytes,
-                    identifier: "downloadedAudio.row.\(book.title)",
-                    coverSide: coverSide
+                SwipeToDeleteRow(
+                    id: id.uuidString,
+                    openRowID: $openRowID,
+                    actionName: "Remove",
+                    deleteIdentifier: "downloadedAudio.delete.\(book.title)",
+                    onDelete: { requestRemoval(of: id) }
                 ) {
-                    if let cover = book.cover {
-                        Image(uiImage: cover).resizable().scaledToFill()
-                    } else {
-                        GeneratedCoverView(title: book.title)
+                    DownloadedAudioRow(
+                        title: book.title,
+                        detail: detail(for: book, isDownloading: row.isDownloading),
+                        bytes: row.bytes,
+                        identifier: "downloadedAudio.row.\(book.title)",
+                        coverSide: coverSide
+                    ) {
+                        if let cover = book.cover {
+                            Image(uiImage: cover).resizable().scaledToFill()
+                        } else {
+                            GeneratedCoverView(title: book.title)
+                        }
                     }
+                    .accessibilityAction(named: "Remove") { requestRemoval(of: id) }
                 }
             }
         case .other:
-            DownloadedAudioRow(
-                title: "Other files",
-                detail: "Not part of a book in your library",
-                bytes: row.bytes,
-                identifier: "downloadedAudio.other",
-                coverSide: coverSide
-            ) {
-                ZStack {
-                    SettingsDesign.chipFill
-                    Image(systemName: "doc")
-                        .font(.body.weight(.medium))
-                        .foregroundStyle(SettingsDesign.secondaryLabel)
+            NavigationLink(value: SettingsDestination.otherFiles) {
+                DownloadedAudioRow(
+                    title: "Other files",
+                    detail: "Not part of a book in your library",
+                    bytes: row.bytes,
+                    identifier: "downloadedAudio.other",
+                    coverSide: coverSide,
+                    showsChevron: true,
+                    traits: .isButton
+                ) {
+                    ZStack {
+                        SettingsDesign.chipFill
+                        Image(systemName: "doc")
+                            .font(.body.weight(.medium))
+                            .foregroundStyle(SettingsDesign.secondaryLabel)
+                    }
                 }
+                .contentShape(Rectangle())
             }
+            .buttonStyle(.plain)
         }
     }
 
@@ -188,6 +238,42 @@ struct SettingsDownloadedAudioView: View {
         parts.append(book.sourceTitle)
         if isDownloading { parts.append("Downloading") }
         return parts.joined(separator: " · ")
+    }
+
+    // MARK: - Removing
+
+    /// Builds the plan from the live record at the moment of asking, so its copy matches the
+    /// book's state now (a download that just finished, a sync state that moved on).
+    private func requestRemoval(of id: UUID) {
+        guard let book = liveBook(id) else {
+            openRowID = nil
+            reloadToken += 1
+            return
+        }
+        pendingRemoval = PendingRemoval(
+            bookID: id,
+            plan: BookRemovalPlan.make(for: book, context: .storage, modelContext: modelContext)
+        )
+    }
+
+    private func perform(_ action: BookRemovalPlan.Action, bookID: UUID) {
+        pendingRemoval = nil
+        openRowID = nil
+        guard let book = liveBook(bookID) else { reloadToken += 1; return }
+        Task {
+            do {
+                try await BookRemovalExecutor.perform(action, book: book, player: player, modelContext: modelContext)
+            } catch {
+                // The row stays: the rescan below finds its bytes still there.
+            }
+            reloadToken += 1
+        }
+    }
+
+    private func liveBook(_ id: UUID) -> Audiobook? {
+        let descriptor = FetchDescriptor<Audiobook>(predicate: #Predicate { $0.id == id })
+        guard let book = try? modelContext.fetch(descriptor).first, !book.isDeleted else { return nil }
+        return book
     }
 
     // MARK: - Loading
@@ -256,13 +342,18 @@ extension SettingsDownloadedAudioView {
     }
 }
 
-/// Cover, title, one line of detail and the size, the way iPhone Storage lists apps.
-private struct DownloadedAudioRow<Cover: View>: View {
+/// Cover, title, one line of detail and the size, the way iPhone Storage lists apps. The Other
+/// files page adds a status line ("In use") and a chevron on rows that navigate.
+struct DownloadedAudioRow<Cover: View>: View {
     let title: String
     let detail: String
     let bytes: Int64
     let identifier: String
     let coverSide: CGFloat
+    /// A short state under the detail, also read out after the size.
+    var status: String? = nil
+    var showsChevron = false
+    var traits: AccessibilityTraits = []
     @ViewBuilder var cover: Cover
 
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
@@ -301,12 +392,21 @@ private struct DownloadedAudioRow<Cover: View>: View {
                     .layoutPriority(1)
                 size
             }
+            if showsChevron {
+                Image(systemName: "chevron.right")
+                    .font(.footnote.weight(.semibold))
+                    .foregroundStyle(SettingsDesign.tertiaryLabel)
+                    .accessibilityHidden(true)
+            }
         }
         .padding(.horizontal, Self.horizontalPadding)
         .padding(.vertical, 11)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("\(title), \(detail)")
-        .accessibilityValue(DownloadedAudioStorage.displayString(bytes: bytes))
+        .accessibilityValue(
+            [DownloadedAudioStorage.displayString(bytes: bytes), status].compactMap { $0 }.joined(separator: ", ")
+        )
+        .accessibilityAddTraits(traits)
         .accessibilityIdentifier(identifier)
     }
 
@@ -320,6 +420,12 @@ private struct DownloadedAudioRow<Cover: View>: View {
                 .font(.caption)
                 .foregroundStyle(SettingsDesign.secondaryLabel)
                 .lineLimit(dynamicTypeSize.isAccessibilitySize ? 4 : 2)
+            if let status {
+                Text(status)
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(.primary)
+                    .lineLimit(dynamicTypeSize.isAccessibilitySize ? 4 : 2)
+            }
         }
     }
 
