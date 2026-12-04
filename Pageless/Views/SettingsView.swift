@@ -79,12 +79,15 @@ struct SettingsView: View {
                         )
                     case .readingActivity:
                         ReadingStatsScreen(backLabel: "Settings")
+                    case .downloadedAudio:
+                        SettingsDownloadedAudioView(onDismissSheet: { dismiss() })
                     }
                 }
         }
         .presentationDetents([.medium, .large], selection: $selectedDetent)
         .onChange(of: navigationPath) { _, newPath in
-            if newPath.contains(.readingActivity) {
+            // Long lists get the whole screen.
+            if newPath.contains(.readingActivity) || newPath.contains(.downloadedAudio) {
                 selectedDetent = .large
             }
         }
@@ -652,6 +655,7 @@ enum SettingsDestination: Hashable {
     case plus
     case cloudLibrary
     case readingActivity
+    case downloadedAudio
 }
 
 // MARK: - Inline expanding option picker (replaces the pushed option list)
@@ -960,38 +964,116 @@ private struct SettingsAdaptiveRow<Trailing: View>: View {
     }
 }
 
-/// Opens the Shortcuts app; the note names the two actions that matter most. A plain button
-/// rather than `ShortcutsLink`, whose system label uses the bundle name ("Pageless shortcuts").
+/// What Unpaged's App Shortcuts are and how to say them. iOS lists them in Spotlight, Siri and
+/// the Shortcuts app on its own, so this explains rather than links: a `ShortcutsLink` would read
+/// the bundle name ("Pageless"), and `shortcuts://` opens the Shortcuts app on whatever was last
+/// shown there. The titles, symbols and phrases mirror `UnpagedAppShortcuts`.
 private struct SettingsShortcutsRow: View {
-    @Environment(\.openURL) private var openURL
+    private struct Shortcut: Identifiable {
+        let id: String
+        let symbol: String
+        let title: String
+        let phrase: Text
+        let spokenPhrase: String
+    }
+
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+
+    private static let shortcuts: [Shortcut] = [
+        Shortcut(
+            id: "saveMoment",
+            symbol: "bookmark.fill",
+            title: "Save Moment",
+            phrase: Text("\u{201C}Save a moment in Unpaged\u{201D}"),
+            spokenPhrase: "Save a moment in Unpaged"
+        ),
+        Shortcut(
+            id: "playLatest",
+            symbol: "headphones",
+            title: "Play Latest Book",
+            phrase: Text("\u{201C}Play my latest book in Unpaged\u{201D}"),
+            spokenPhrase: "Play my latest book in Unpaged"
+        ),
+        Shortcut(
+            id: "playBook",
+            symbol: "play.circle.fill",
+            title: "Play a Book",
+            phrase: Text("\u{201C}Play \(Text("book title").italic()) in Unpaged\u{201D}"),
+            spokenPhrase: "Play, then a book title, then in Unpaged"
+        ),
+    ]
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             SettingsAdaptiveRow(
                 symbol: "square.2.layers.3d",
                 title: "Shortcuts & Action Button",
-                caption: "Run Save Moment or Play Latest Book from Siri, Shortcuts or the Action Button"
+                caption: "Ask Siri, or find these in the Shortcuts app"
             ) {
                 EmptyView()
             }
-            .padding(.bottom, -4)
-            Button {
-                guard let url = URL(string: "shortcuts://") else { return }
-                openURL(url)
-            } label: {
-                Label("Open Shortcuts", systemImage: "square.2.layers.3d")
-                    .font(.caption.weight(.semibold))
-                    .foregroundStyle(.primary)
-                    .padding(.horizontal, 14)
-                    .padding(.vertical, 7)
-                    .background(SettingsDesign.pillFill, in: Capsule())
+            .padding(.bottom, -2)
+
+            VStack(alignment: .leading, spacing: 12) {
+                ForEach(Self.shortcuts) { shortcut in
+                    shortcutLine(shortcut)
+                }
+                actionButtonNote
             }
-            .buttonStyle(.plain)
-            .accessibilityIdentifier("settings.shortcuts.link")
-                .padding(.leading, 50)
-                .padding(.trailing, 14)
-                .padding(.bottom, 14)
+            // Under the title; at accessibility sizes the header stacks, so the list takes the width.
+            .padding(.leading, dynamicTypeSize.isAccessibilitySize ? 14 : 50)
+            .padding(.trailing, 14)
+            .padding(.bottom, 14)
         }
+    }
+
+    private func shortcutLine(_ shortcut: Shortcut) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: 10) {
+            glyph(shortcut.symbol)
+            VStack(alignment: .leading, spacing: 1) {
+                Text(shortcut.title)
+                    .font(.footnote.weight(.semibold))
+                    .foregroundStyle(.primary)
+                shortcut.phrase
+                    .font(.caption)
+                    .foregroundStyle(SettingsDesign.secondaryLabel)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(shortcut.title)
+        .accessibilityValue("Say: \(shortcut.spokenPhrase)")
+        .accessibilityIdentifier("settings.shortcuts.\(shortcut.id)")
+    }
+
+    /// A small leading symbol in the text column's gutter. At accessibility sizes the lines take
+    /// the whole width and the symbols go: capped, they shrink to specks beside the large text.
+    @ViewBuilder
+    private func glyph(_ symbol: String) -> some View {
+        if !dynamicTypeSize.isAccessibilitySize {
+            Image(systemName: symbol)
+                .font(.footnote.weight(.semibold))
+                .foregroundStyle(SettingsDesign.secondaryLabel)
+                .frame(width: 20)
+                .accessibilityHidden(true)
+        }
+    }
+
+    /// The Action Button runs a shortcut picked in iOS Settings; there is no link into that page.
+    private var actionButtonNote: some View {
+        HStack(alignment: .firstTextBaseline, spacing: 10) {
+            glyph("button.programmable")
+            Text("On iPhones with an Action Button, open iOS Settings \u{203A} Action Button \u{203A} Shortcut, then pick an Unpaged action.")
+                .font(.caption2)
+                .foregroundStyle(SettingsDesign.secondaryLabel)
+                .lineSpacing(1)
+                .fixedSize(horizontal: false, vertical: true)
+                .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .padding(.top, 2)
+        .accessibilityElement(children: .combine)
+        .accessibilityIdentifier("settings.shortcuts.actionButton")
     }
 }
 
@@ -1049,11 +1131,11 @@ private struct SettingsPermissionsRow: View {
             HStack(spacing: 8) {
                 Text(name).foregroundStyle(.primary)
                 Spacer(minLength: 8)
-                Text(state.title).foregroundStyle(color(for: state))
+                status(state)
             }
             VStack(alignment: .leading, spacing: 2) {
                 Text(name).foregroundStyle(.primary)
-                Text(state.title).foregroundStyle(color(for: state))
+                status(state)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
         }
@@ -1064,39 +1146,72 @@ private struct SettingsPermissionsRow: View {
         .accessibilityIdentifier(identifier)
     }
 
-    private func color(for state: PermissionDisplayState) -> Color {
-        state == .allowed ? SettingsDesign.systemGreen : SettingsDesign.secondaryLabel
+    /// Neutral on purpose: a granted permission is the quiet default, not a success to celebrate.
+    /// Allowed reads in primary text behind a small check; Off and Not asked recede.
+    @ViewBuilder
+    private func status(_ state: PermissionDisplayState) -> some View {
+        if state == .allowed {
+            HStack(spacing: 4) {
+                Image(systemName: "checkmark")
+                    .font(.caption2.weight(.bold))
+                    .foregroundStyle(SettingsDesign.secondaryLabel)
+                    .accessibilityHidden(true)
+                Text(state.title).foregroundStyle(.primary)
+            }
+        } else {
+            Text(state.title).foregroundStyle(SettingsDesign.secondaryLabel)
+        }
     }
 }
 
 /// Total downloaded audio on this iPhone, summed off the main actor each time Settings opens.
+/// Opens the per-book breakdown.
 private struct SettingsStorageRow: View {
+    @Environment(\.scenePhase) private var scenePhase
     @State private var bytes: Int64?
+    /// Bumped on returning to the foreground; `.task(id:)` cancels a walk still running.
+    @State private var reloadToken = 0
 
     var body: some View {
-        SettingsAdaptiveRow(
-            symbol: "internaldrive",
-            title: "Downloaded audio",
-            caption: "Imported, free and Audiobookshelf books stored on this iPhone"
-        ) {
-            Group {
-                if let bytes {
-                    Text(DownloadedAudioStorage.displayString(bytes: bytes))
-                } else {
-                    Text("Counting…")
+        NavigationLink(value: SettingsDestination.downloadedAudio) {
+            SettingsAdaptiveRow(
+                symbol: "internaldrive",
+                title: "Downloaded audio",
+                caption: "Imported, free and Audiobookshelf books stored on this iPhone"
+            ) {
+                HStack(spacing: 10) {
+                    Group {
+                        if let bytes {
+                            Text(DownloadedAudioStorage.displayString(bytes: bytes))
+                        } else {
+                            Text("Counting…")
+                        }
+                    }
+                    .font(.subheadline)
+                    .foregroundStyle(SettingsDesign.secondaryLabel)
+                    .monospacedDigit()
+                    .lineLimit(1)
+                    Image(systemName: "chevron.right")
+                        .font(.caption.weight(.bold))
+                        .foregroundStyle(SettingsDesign.tertiaryLabel)
+                        .accessibilityHidden(true)
                 }
             }
-            .font(.subheadline)
-            .foregroundStyle(SettingsDesign.secondaryLabel)
-            .monospacedDigit()
-            .lineLimit(1)
+            .contentShape(Rectangle())
         }
-        .accessibilityElement(children: .ignore)
+        .buttonStyle(.plain)
+        .accessibilityElement(children: .combine)
         .accessibilityLabel("Downloaded audio")
         .accessibilityValue(bytes.map(DownloadedAudioStorage.displayString(bytes:)) ?? "Counting")
+        .accessibilityHint("Shows which books use it")
         .accessibilityIdentifier("settings.storage")
-        .task {
-            bytes = await DownloadedAudioStorage.totalBytes()
+        .task(id: reloadToken) {
+            let total = await DownloadedAudioStorage.totalBytes()
+            guard !Task.isCancelled else { return }
+            bytes = total
+        }
+        .onChange(of: scenePhase) { _, phase in
+            if phase == .active { reloadToken += 1 }
         }
     }
 }

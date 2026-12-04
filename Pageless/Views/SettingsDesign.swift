@@ -34,8 +34,9 @@ enum SettingsDesign {
             : UIColor.black.withAlphaComponent(0.08)
     })
 
-    static let systemBlue = Color(red: 10/255, green: 132/255, blue: 1)
-    static let systemGreen = Color(red: 48/255, green: 209/255, blue: 88/255)
+    /// Ink for text and spinners on an amber fill, in both modes. White on amber is about 3:1;
+    /// this warm near-black is about 7:1 on light amber and 9:1 on dark.
+    static let onAmber = Color(red: 0.13, green: 0.09, blue: 0.03)
 
     /// Display font for editorial titles in Settings. Uses the system sans-serif so
     /// the screen matches the rest of the app's typography.
@@ -129,6 +130,8 @@ struct SettingsSheetHeader: View {
         case subview
     }
 
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+
     var body: some View {
         HStack {
             if let backLabel, let onBack {
@@ -136,13 +139,18 @@ struct SettingsSheetHeader: View {
                     HStack(spacing: 2) {
                         Image(systemName: "chevron.left")
                             .font(.callout.weight(.semibold))
-                        Text(backLabel)
-                            .font(.subheadline)
-                            .opacity(0.7)
-                            .lineLimit(1)
+                        // At accessibility sizes the chevron alone leaves the title and Done room.
+                        if !dynamicTypeSize.isAccessibilitySize {
+                            Text(backLabel)
+                                .font(.subheadline)
+                                .opacity(0.7)
+                                .lineLimit(1)
+                        }
                     }
                     .foregroundStyle(.primary)
                 }
+                .accessibilityLabel(backLabel)
+                .accessibilityIdentifier("settings.back")
             } else {
                 Text(title)
                     .font(.title.weight(.bold))
@@ -171,6 +179,7 @@ struct SettingsSheetHeader: View {
                         .padding(.horizontal, 16)
                         .padding(.vertical, 7)
                         .background(Color.primary, in: Capsule())
+                        .fixedSize()
                 }
                 .buttonStyle(.plain)
             }
@@ -268,8 +277,24 @@ extension View {
     }
 }
 
-// MARK: - Primary blue CTA
+// MARK: - Press feedback
 
+/// Press feedback for Settings' filled buttons: a small scale on `AppMotion.press`, opacity only
+/// under Reduce Motion. The label keeps its own geometry, so Button Shapes adds nothing around it.
+struct SettingsPressButtonStyle: ButtonStyle {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .scaleEffect(configuration.isPressed && !reduceMotion ? 0.97 : 1)
+            .opacity(configuration.isPressed ? 0.88 : 1)
+            .animation(AppMotion.press, value: configuration.isPressed)
+    }
+}
+
+// MARK: - Primary amber CTA
+
+/// The one filled action on a Settings page: brand amber with dark ink.
 struct SettingsPrimaryButton: View {
     let title: String
     var isLoading: Bool = false
@@ -279,30 +304,33 @@ struct SettingsPrimaryButton: View {
     var body: some View {
         Button(action: action) {
             ZStack {
+                // The title keeps its space while loading, so the button never changes size.
+                Text(title)
+                    .font(.callout.weight(.semibold))
+                    .multilineTextAlignment(.center)
+                    .opacity(isLoading ? 0 : 1)
                 if isLoading {
                     ProgressView()
-                        .tint(.white)
-                } else {
-                    Text(title)
-                        .font(.callout.weight(.semibold))
-                        .foregroundStyle(.white)
+                        .tint(SettingsDesign.onAmber)
                 }
             }
-            .frame(maxWidth: .infinity)
+            .foregroundStyle(SettingsDesign.onAmber)
+            .frame(maxWidth: .infinity, minHeight: 22)
             .padding(.vertical, 12)
             .padding(.horizontal, 16)
-            .background(
-                SettingsDesign.systemBlue.opacity(isDisabled ? 0.5 : 1),
-                in: RoundedRectangle(cornerRadius: 10, style: .continuous)
-            )
+            .background(Color.amber, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+            .opacity(isDisabled ? 0.45 : 1)
+            .contentShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
         }
-        .buttonStyle(.plain)
+        .buttonStyle(SettingsPressButtonStyle())
         .disabled(isDisabled || isLoading)
     }
 }
 
-// MARK: - Text link styled in system blue
+// MARK: - Text link button
 
+/// A secondary text action ("Restore purchases", "Try again"). Primary ink, semibold, no tint:
+/// Settings keeps amber for fills and icons, where light-mode amber text would fall to ~3:1.
 struct SettingsTextLinkButton: View {
     let title: String
     let action: () -> Void
@@ -310,10 +338,11 @@ struct SettingsTextLinkButton: View {
     var body: some View {
         Button(action: action) {
             Text(title)
-                .font(.subheadline)
-                .foregroundStyle(SettingsDesign.systemBlue)
+                .font(.footnote.weight(.semibold))
+                .foregroundStyle(.primary)
                 .frame(maxWidth: .infinity)
                 .padding(.vertical, 8)
+                .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
     }
@@ -326,19 +355,27 @@ struct SettingsLegalLinks: View {
         // At large text sizes the two links stack instead of wrapping mid-word.
         ViewThatFits(in: .horizontal) {
             HStack(spacing: 6) {
-                Link("Privacy Policy", destination: LegalURLs.privacyPolicy)
+                link("Privacy Policy", LegalURLs.privacyPolicy)
                 Text("·").foregroundStyle(SettingsDesign.tertiaryLabel)
-                Link("Terms of Use", destination: LegalURLs.termsOfUse)
+                link("Terms of Use", LegalURLs.termsOfUse)
                 Spacer(minLength: 0)
             }
             VStack(alignment: .leading, spacing: 6) {
-                Link("Privacy Policy", destination: LegalURLs.privacyPolicy)
-                Link("Terms of Use", destination: LegalURLs.termsOfUse)
+                link("Privacy Policy", LegalURLs.privacyPolicy)
+                link("Terms of Use", LegalURLs.termsOfUse)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
         }
         .font(.caption2)
-        .foregroundStyle(SettingsDesign.systemBlue)
+    }
+
+    /// Primary ink with an underline: reads as a link without a tint.
+    private func link(_ title: String, _ url: URL) -> some View {
+        Link(destination: url) {
+            Text(title)
+                .underline()
+                .foregroundStyle(.primary)
+        }
     }
 }
 
