@@ -22,6 +22,8 @@
 - **Audiobookshelf can't cancel while it checks the connection** (no job exists yet), so its ring is disabled for that moment.
 - **Placeholders sort by title.** Download entries carry no start time.
 - **The cover stack is pinned to the cover height**, and a card fills its grid row with the listening bar on the bottom edge. Before, a taller neighbour in the row stretched the cover stack's Spacers and pushed the heart button off the cover; the failure line made rows uneven enough to show it.
+- **The cover blurs under the scrim** (owner's design note after the first screenshots): a 45 % scrim left a generated cover's title readable behind the ring, and the retry arrow collided with it. A dark material in the overlay hid the heart and the cover's colour, so the blur (radius 6, saturation 0.55) moved onto the cover image inside the card and the overlay keeps a plain 42 % black scrim over cover and badges.
+- **A finished card shows its size at once.** "Downloaded" truncated beside the duration for the two seconds a LibriVox entry lingers, so `.complete` drops the caption and re-measures the folder.
 - **The E2E fixture** (`-e2e-download-cards`) swaps in a scripted LibriVox coordinator (`E2EDownloadCardsCoordinator`) rather than seeding manager state, so cancel, retry and completion run through the manager's shipping coordinator paths. The Audiobookshelf job is held by a DEBUG `e2eHold`, which `schedule` skips. `AppDelegate` gained the two DEBUG call sites.
 
 ## Not covered by a simulator

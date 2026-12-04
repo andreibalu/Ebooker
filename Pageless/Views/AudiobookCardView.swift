@@ -123,7 +123,9 @@ struct AudiobookCardView: View {
                         .font(.caption2)
                         .foregroundStyle(.secondary)
 
-                    if let downloadState {
+                    // A finished download goes straight back to the size: "Downloaded" would
+                    // truncate beside the duration for the two seconds the entry lingers.
+                    if let downloadState, downloadState.phase != .complete {
                         Text("·")
                             .font(.caption2)
                             .foregroundStyle(.secondary)
@@ -195,7 +197,7 @@ struct AudiobookCardView: View {
             Text(favoriteSaveError ?? "")
         }
         // Re-measured when a download lands, not only on appear.
-        .task(id: audiobook.isDownloaded && downloadState == nil) {
+        .task(id: audiobook.isDownloaded && (downloadState == nil || downloadState?.phase == .complete)) {
             folderSizeMB = LibraryImportService.folderSizeMB(for: audiobook)
         }
     }
@@ -210,15 +212,18 @@ struct AudiobookCardView: View {
                 maxHeight: LibraryCardMetrics.coverHeight
             )
             .overlay {
-                if let coverArtData = audiobook.coverArtData,
-                   let image = UIImage(data: coverArtData)
-                {
-                    Image(uiImage: image)
-                        .resizable()
-                        .scaledToFill()
-                } else {
-                    GeneratedCoverView(title: audiobook.title)
+                Group {
+                    if let coverArtData = audiobook.coverArtData,
+                       let image = UIImage(data: coverArtData)
+                    {
+                        Image(uiImage: image)
+                            .resizable()
+                            .scaledToFill()
+                    } else {
+                        GeneratedCoverView(title: audiobook.title)
+                    }
                 }
+                .libraryDownloadCoverTreatment(downloadState)
             }
             .clipShape(RoundedRectangle(cornerRadius: LibraryCardMetrics.coverCornerRadius, style: .continuous))
     }

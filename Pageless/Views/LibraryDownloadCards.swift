@@ -232,6 +232,9 @@ struct LibraryDownloadCoverOverlay: View {
     @State private var isCancelDialogPresented = false
     @State private var isFailureDialogPresented = false
 
+    /// How long a finished arc stays on screen before the overlay and the cover's blur leave.
+    static func completionHold(reduceMotion: Bool) -> Double { reduceMotion ? 0.15 : 0.42 }
+
     private var isVisible: Bool {
         guard let state else { return false }
         return !(state.phase == .complete && completionSettled)
@@ -262,7 +265,7 @@ struct LibraryDownloadCoverOverlay: View {
                 return
             }
             // Let the arc land on 100 % before the overlay leaves.
-            try? await Task.sleep(for: .milliseconds(reduceMotion ? 150 : 420))
+            try? await Task.sleep(for: .seconds(Self.completionHold(reduceMotion: reduceMotion)))
             completionSettled = true
         }
         .onChange(of: state?.phase) { _, phase in
@@ -272,16 +275,11 @@ struct LibraryDownloadCoverOverlay: View {
         }
     }
 
+    /// Darkens the cover and the heart alike, like a downloading Home Screen icon. The cover's own
+    /// blur (`libraryDownloadCoverTreatment`) turns its title to texture under the ring.
     private var scrim: some View {
         RoundedRectangle(cornerRadius: LibraryCardMetrics.coverCornerRadius, style: .continuous)
-            .fill(Color.black.opacity(0.45))
-            .overlay {
-                // Pulls the cover's colour down so the white ring reads on any artwork.
-                RoundedRectangle(cornerRadius: LibraryCardMetrics.coverCornerRadius, style: .continuous)
-                    .fill(Color.gray)
-                    .blendMode(.saturation)
-                    .opacity(0.35)
-            }
+            .fill(Color.black.opacity(0.42))
             .allowsHitTesting(false)
             .accessibilityHidden(true)
     }
@@ -331,6 +329,37 @@ struct LibraryDownloadCoverOverlay: View {
     }
 }
 
+// MARK: - Cover treatment
+
+extension View {
+    /// The artwork's half of the download look: blurred and desaturated, so a generated cover's
+    /// title recedes under the ring while its colour still names the book. Applied to the cover
+    /// image only, inside its clip, so badges and the heart stay sharp under the overlay's scrim.
+    /// It clears together with the overlay, after the finished arc's hold.
+    func libraryDownloadCoverTreatment(_ state: LibraryDownloadState?) -> some View {
+        modifier(LibraryDownloadCoverTreatment(state: state))
+    }
+}
+
+private struct LibraryDownloadCoverTreatment: ViewModifier {
+    let state: LibraryDownloadState?
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    private var isTreated: Bool { state != nil && state?.phase != .complete }
+
+    func body(content: Content) -> some View {
+        content
+            .blur(radius: isTreated ? 6 : 0, opaque: true)
+            .saturation(isTreated ? 0.55 : 1)
+            .animation(
+                AppMotion.stateChangeAnimation(reduceMotion: reduceMotion).delay(
+                    isTreated ? 0 : LibraryDownloadCoverOverlay.completionHold(reduceMotion: reduceMotion)
+                ),
+                value: isTreated
+            )
+    }
+}
+
 // MARK: - Caption
 
 /// The status that replaces the card's size or "Stream" while a download runs.
@@ -370,7 +399,7 @@ struct LibraryDownloadPlaceholderCard: View {
                     minHeight: LibraryCardMetrics.coverHeight,
                     maxHeight: LibraryCardMetrics.coverHeight
                 )
-                .overlay { GeneratedCoverView(title: title) }
+                .overlay { GeneratedCoverView(title: title).libraryDownloadCoverTreatment(state) }
                 .clipShape(RoundedRectangle(cornerRadius: LibraryCardMetrics.coverCornerRadius, style: .continuous))
 
             VStack(alignment: .leading, spacing: 4) {
