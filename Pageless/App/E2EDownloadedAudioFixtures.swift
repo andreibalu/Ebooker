@@ -16,11 +16,11 @@ import SwiftData
 /// | --- | --- | --- |
 /// | `Leftover` | `Audiobooks/<id>/` | no record; one m4a tagged album "Leftover Saga"; 3 days old → deletable |
 /// | `OldBackup` | `Audiobooks/.transactions/<id>/backup/` | matches no record; 3 days old → deletable "Unfinished library change" |
-/// | `RestoreBackup` | `.transactions/<id>/backup/` | holds `E2E Restore Book`'s two files, its folder is empty → Restore, no delete |
-/// | `FreshBackup` | `.transactions/<id>/backup/` | old-dated files moved in just now (the transaction folder is new) → "In use" |
+/// | `RestoreBackup` | `.transactions/<id>/backup/` | holds `E2E Restore Book`'s two files, its folder is empty → Restore, no delete, "Restore Part One" |
+/// | `FreshBackup` | `.transactions/<id>/backup/` | old-dated files moved in just now (the transaction folder is new) → "In use", "Fresh Backup Chapter" |
 /// | `E2E Twin One` / `Two` | `Audiobooks/E2E-Twin-Folder/` | two records, one folder → deleting one record keeps the files |
 /// | `ClaimedDestination` | `Audiobooks/<id>/` | no record, but a finalizing LibriVox job's destination → claimed, never deletable |
-/// | `AbandonedABS` | `ABSDownloads/<id>/` | staging with no manifest and no book → deletable "Unfinished Audiobookshelf download" |
+/// | `AbandonedABS` | `ABSDownloads/<id>/` | `0.mp3`, `1.mp3` as the real download names them; no manifest, no book → deletable |
 /// | `DownloadJobs/` | `DownloadJobs/Manifests`, `Staging` | the finalizing job's manifest and staged copy → "Free book download in progress", never deletable |
 /// | books | `E2E The Listening Book` (own), `E2E LibriVox Book`, `E2E Audiobookshelf Book` | one of each source, files on disk |
 ///
@@ -41,6 +41,7 @@ enum E2EDownloadedAudioFixtures {
     enum ID {
         static let leftover = "E2E0DA01-0000-4000-8000-000000000001"
         static let oldBackup = "E2E0DA02-0000-4000-8000-000000000002"
+        static let labelledBackup = "E2E0DA05-0000-4000-8000-000000000005"
         static let restoreBackup = "E2E0DA03-0000-4000-8000-000000000003"
         static let freshBackup = "E2E0DA04-0000-4000-8000-000000000004"
         static let claimedDestination = "E2E0DA06-0000-4000-8000-000000000006"
@@ -88,8 +89,14 @@ enum E2EDownloadedAudioFixtures {
 
         // A backup no book matches.
         let oldBackup = transactions.appendingPathComponent(ID.oldBackup, isDirectory: true)
-        try writeBackup(oldBackup, files: [("001-orphan-backup-a.wav", 30), ("002-orphan-backup-b.wav", 30)])
+        try writeBackup(oldBackup, files: [("001-Orphan_Backup_Chapter.wav", 30), ("002-Orphan_Backup_Chapter_Two.wav", 30)])
         try age(oldBackup)
+
+        // A backup with nothing to name it by (no audio file): the row reads as its kind.
+        let labelled = transactions.appendingPathComponent(ID.labelledBackup, isDirectory: true)
+        try writeBackup(labelled, files: [])
+        try Data(repeating: 1, count: 40_000).write(to: labelled.appendingPathComponent("backup/notes.dat"))
+        try age(labelled)
 
         // A backup holding `E2E Restore Book`'s files, whose folder is empty.
         let restoreBackup = transactions.appendingPathComponent(ID.restoreBackup, isDirectory: true)
@@ -103,7 +110,7 @@ enum E2EDownloadedAudioFixtures {
         // A backup moved just now, holding old-dated files: `moveItem` keeps the files' dates, and
         // only the transaction folder's own creation date says it is new. Not aged on purpose.
         let freshBackup = transactions.appendingPathComponent(ID.freshBackup, isDirectory: true)
-        try writeBackup(freshBackup, files: [("001-fresh-backup.wav", 20)])
+        try writeBackup(freshBackup, files: [("001-Fresh_Backup_Chapter.wav", 20)])
         try age(freshBackup.appendingPathComponent("backup", isDirectory: true))
 
         // The destination of a finalizing LibriVox job: no record yet, claimed by the manifest.
@@ -125,7 +132,7 @@ enum E2EDownloadedAudioFixtures {
 
     private static let restoreFolder = "E2E-Restore-Book"
     private static let restoreFiles: [(name: String, seconds: Int)] = [
-        ("001-restore-a.wav", 30), ("002-restore-b.wav", 30),
+        ("001-Restore_Part_One.wav", 30), ("002-Restore_Part_Two.wav", 30),
     ]
 
     private static func writeBackup(_ transaction: URL, files: [(name: String, seconds: Int)]) throws {
@@ -157,7 +164,8 @@ enum E2EDownloadedAudioFixtures {
         try store.save(job)
         let staging = root.appendingPathComponent("Staging/\(stagingName)", isDirectory: true)
         try FileManager.default.createDirectory(at: staging, withIntermediateDirectories: true)
-        try audio.write(to: staging.appendingPathComponent("001-claimed-saga.m4a"))
+        // Not an audio file: a staged copy would name its row "Claimed Saga" a second time.
+        try Data(repeating: 2, count: 30_000).write(to: staging.appendingPathComponent("001-claimed-saga.part"))
         try age(root)
     }
 
