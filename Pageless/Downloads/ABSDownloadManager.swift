@@ -252,13 +252,15 @@ final class ABSDownloadManager: NSObject {
         } catch { storageError = "Couldn't remove the cancelled download's files." }
     }
 
-    func removeDownload(_ book: Audiobook) async {
+    /// Cancels any job and deletes the book's files. `deleteFiles: false` keeps the folder when
+    /// another record shares it (`BookRemovalExecutor`), and only marks this book not downloaded.
+    func removeDownload(_ book: Audiobook, deleteFiles: Bool = true) async {
         await cancel(book.id)
         do {
             let folder = try LibriVoxDownloadService.storageFolderURL(named: book.folderName)
             // Move out of the library before changing metadata, so a failed save can restore it.
             let trash = root.appendingPathComponent("removed-\(UUID().uuidString)")
-            let exists = FileManager.default.fileExists(atPath: folder.path)
+            let exists = deleteFiles && FileManager.default.fileExists(atPath: folder.path)
             if exists { try FileManager.default.moveItem(at: folder, to: trash) }
             let downloaded = book.isDownloaded
             book.isDownloaded = false

@@ -384,84 +384,20 @@ struct ContentView: View {
             isPlaying: player.isPlaying || player.isPreparingPlayback || player.isAwaitingServerResume
         )
         .alert(
-            deleteAlertTitle,
-            isPresented: deleteConfirmationBinding
-        ) {
-            if viewModel.deleteCandidate?.isAudiobookshelfBook == true {
-                if viewModel.deleteCandidate?.isDownloaded == true {
-                    Button("Remove Download", role: .destructive) {
-                        unloadDeleteCandidateFromPlayer()
-                        if let book = viewModel.deleteCandidate {
-                            Task { await ABSDownloadManager.shared.removeDownload(book) }
-                            viewModel.deleteCandidate = nil
-                        }
-                    }
-                }
-                Button("Remove from Library", role: .destructive) {
-                    unloadDeleteCandidateFromPlayer()
-                    if let book = viewModel.deleteCandidate {
-                        viewModel.deleteAudiobookshelfBook(book, modelContext: modelContext)
-                        viewModel.deleteCandidate = nil
-                    }
-                }
-            } else if viewModel.deleteCandidate?.isStreamingOnly == true {
-                Button("Remove from Library", role: .destructive) {
-                    unloadDeleteCandidateFromPlayer()
-                    if let book = viewModel.deleteCandidate {
-                        viewModel.deleteFreeBook(book, modelContext: modelContext)
-                        viewModel.deleteCandidate = nil
-                    }
-                }
-            } else if viewModel.deleteCandidate?.isFreeBook == true {
-                Button("Remove Download", role: .destructive) {
-                    unloadDeleteCandidateFromPlayer()
-                    if let book = viewModel.deleteCandidate {
-                        viewModel.deleteFreeBook(book, modelContext: modelContext)
-                        viewModel.deleteCandidate = nil
-                    }
-                }
-            } else if IcloudSyncGate.isEnabled() {
-                Button("Remove from this iPhone", role: .destructive) {
-                    unloadDeleteCandidateFromPlayer()
-                    viewModel.softDeleteAudiobook(modelContext: modelContext)
-                }
-            } else {
-                Button("Remove from App", role: .destructive) {
-                    unloadDeleteCandidateFromPlayer()
-                    viewModel.deleteAudiobook(alsoDeleteFiles: false, modelContext: modelContext)
-                }
-                Button("Also Delete Files", role: .destructive) {
-                    unloadDeleteCandidateFromPlayer()
-                    viewModel.deleteAudiobook(alsoDeleteFiles: true, modelContext: modelContext)
+            deletePlan?.title ?? "",
+            isPresented: deleteConfirmationBinding,
+            presenting: deletePlan
+        ) { plan in
+            ForEach(plan.choices) { choice in
+                Button(choice.title, role: .destructive) {
+                    viewModel.performRemoval(choice.action, player: player, modelContext: modelContext)
                 }
             }
             Button("Cancel", role: .cancel) {
                 viewModel.deleteCandidate = nil
             }
-        } message: {
-            if viewModel.deleteCandidate?.isAudiobookshelfBook == true {
-                if viewModel.deleteCandidate?.isDownloaded == true {
-                    Text("Remove Download deletes the audio on this iPhone and keeps the book streaming from your server. Remove from Library removes it from Unpaged. Your server keeps the book either way.")
-                } else {
-                    Text("Removes this book from Unpaged. It stays on your Audiobookshelf server, and you can add it again from Shelves.")
-                }
-            } else if viewModel.deleteCandidate?.isStreamingOnly == true {
-                if IcloudSyncGate.isEnabled() {
-                    Text("Removes this book from your library on this iPhone. Your progress and bookmarks stay in your iCloud Library, and you can stream it again anytime.")
-                } else {
-                    Text("This will remove the book from your library. You can add it again from Shelves.")
-                }
-            } else if viewModel.deleteCandidate?.isFreeBook == true {
-                if IcloudSyncGate.isEnabled() {
-                    Text("Removes the download from this iPhone. Your progress and bookmarks stay in your iCloud Library, and you can stream or re-download it anytime.")
-                } else {
-                    Text("This will remove the downloaded audiobook. You can download it again from Shelves.")
-                }
-            } else if IcloudSyncGate.isEnabled() {
-                Text(softDeleteMessage)
-            } else {
-                Text("Choose whether to remove this audiobook from Unpaged only, or also delete its imported audio files from local storage.")
-            }
+        } message: { plan in
+            Text(plan.message)
         }
         .confirmationDialog(
             "Reset Progress?",
@@ -1493,42 +1429,9 @@ struct ContentView: View {
         }
     }
 
-    /// Deleting the loaded book must also unload it from the player first.
-    private func unloadDeleteCandidateFromPlayer() {
-        if let book = viewModel.deleteCandidate { player.unloadIfCurrent(book) }
-    }
-
-    /// Own book, sync on: whether its audio stays in iCloud decides how it comes back.
-    private var softDeleteMessage: String {
-        // Files not yet copied in exist only here, so removing them now leaves iCloud short.
-        if let book = viewModel.deleteCandidate, CloudAudioStore.shared.isCopyingIn(book) {
-            return "Removes the audio from this iPhone. Unpaged is still copying it to iCloud, so iCloud won’t have the whole book. To keep it in iCloud, wait until the copy finishes."
-        }
-        let state = viewModel.deleteCandidate.map { CloudAudioStore.shared.state(for: $0) } ?? .none
-        switch state {
-        case .stored:
-            return "Removes the audio from this iPhone. The book and its audio stay in iCloud, so you can download it again from iCloud Library."
-        case .uploading, .failed:
-            return "Removes the audio from this iPhone. The book stays in your iCloud Library, and its audio keeps uploading to iCloud."
-        case .quotaExceeded:
-            return "Removes the audio from this iPhone. The book stays in your iCloud Library. Its audio finishes uploading once your iCloud storage has room."
-        case .none, .partial:
-            return "Removes the audio from this iPhone. The book stays in your iCloud Library, and you can restore it anytime."
-        }
-    }
-
-    private var deleteAlertTitle: String {
-        if viewModel.deleteCandidate?.isAudiobookshelfBook == true {
-            return "Remove Audiobookshelf Book?"
-        } else if viewModel.deleteCandidate?.isStreamingOnly == true {
-            return "Remove from Library?"
-        } else if viewModel.deleteCandidate?.isFreeBook == true {
-            return "Remove Download?"
-        } else if IcloudSyncGate.isEnabled() {
-            return "Remove from this iPhone?"
-        } else {
-            return "Remove Audiobook?"
-        }
+    /// The Library's removal choices for the candidate (`BookRemovalPlan`, docs/ios/library.md).
+    private var deletePlan: BookRemovalPlan? {
+        viewModel.deleteCandidate.map { BookRemovalPlan.make(for: $0, context: .library, modelContext: modelContext) }
     }
 
     private var deleteConfirmationBinding: Binding<Bool> {

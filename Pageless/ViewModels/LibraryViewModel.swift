@@ -384,61 +384,21 @@ final class LibraryViewModel {
 
     // MARK: - Delete
 
-    func deleteAudiobook(alsoDeleteFiles: Bool, modelContext: ModelContext) {
-        guard let deleteCandidate else { return }
-        do {
-            try LibraryImportService.deleteAudiobook(
-                deleteCandidate,
-                deleteFiles: alsoDeleteFiles,
-                modelContext: modelContext
-            )
-            self.deleteCandidate = nil
-        } catch {
-            presentAlert(message: error.localizedDescription)
-        }
-    }
-
-    /// Sync-on path: removes the audio from this iPhone but keeps the synced record in the
-    /// iCloud Library so it can be restored later. Mirrors `deleteAudiobook` but never deletes
-    /// the record.
-    func softDeleteAudiobook(modelContext: ModelContext) {
-        guard let deleteCandidate else { return }
-        do {
-            try LibraryImportService.softDeleteAudiobook(deleteCandidate, modelContext: modelContext)
-            CloudAudioStore.shared.evictLocalCopies(folderName: deleteCandidate.folderName)
-            self.deleteCandidate = nil
-        } catch {
-            presentAlert(message: error.localizedDescription)
-        }
-    }
-
-    /// Removes the Unpaged row and any local download, without deleting server content.
-    /// The book can be added again from Shelves at any time.
-    func deleteAudiobookshelfBook(_ audiobook: Audiobook, modelContext: ModelContext) {
-        do {
-            Task { await ABSDownloadManager.shared.cancel(audiobook.id) }
-            try LibraryImportService.deleteAudiobook(audiobook, deleteFiles: true, modelContext: modelContext)
-        } catch {
-            presentAlert(message: error.localizedDescription)
-        }
-    }
-
-    func deleteFreeBook(_ audiobook: Audiobook, modelContext: ModelContext) {
-        do {
-            if IcloudSyncGate.isEnabled() {
-                // Sync on: keep the synced record in the iCloud Library (same permanence guarantee
-                // as own books) so the user can re-stream it later. Drop local files + archive.
-                try LibraryImportService.archiveFreeBook(audiobook, modelContext: modelContext)
-            } else {
-                // Sync off: no cloud copy to preserve, so hard-delete as before.
-                try LibraryImportService.deleteAudiobook(
-                    audiobook,
-                    deleteFiles: audiobook.isDownloaded,
-                    modelContext: modelContext
-                )
+    /// Runs one button of the candidate's `BookRemovalPlan`. The executor unloads the book from
+    /// the player first and keeps a folder another record shares.
+    func performRemoval(
+        _ action: BookRemovalPlan.Action,
+        player: AudioPlayerManager,
+        modelContext: ModelContext
+    ) {
+        guard let book = deleteCandidate else { return }
+        deleteCandidate = nil
+        Task {
+            do {
+                try await BookRemovalExecutor.perform(action, book: book, player: player, modelContext: modelContext)
+            } catch {
+                presentAlert(message: error.localizedDescription)
             }
-        } catch {
-            presentAlert(message: error.localizedDescription)
         }
     }
 
