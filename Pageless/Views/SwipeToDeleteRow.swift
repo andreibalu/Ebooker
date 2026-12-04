@@ -64,8 +64,10 @@ struct SwipeToDeleteRow<Content: View>: View {
         .gesture(
             HorizontalPanGesture(
                 isEnabled: isEnabled,
+                isOpen: isOpen,
                 onChange: dragChanged,
-                onEnd: dragEnded
+                onEnd: dragEnded,
+                onCancel: dragCancelled
             )
         )
         .onChange(of: openRowID) { _, newValue in
@@ -139,6 +141,14 @@ struct SwipeToDeleteRow<Content: View>: View {
         }
     }
 
+    /// The system took the touch (an alert, a back swipe) or the recognizer failed: put the row
+    /// away. A full swipe in progress never turns into a delete.
+    private func dragCancelled() {
+        dragStart = nil
+        didCrossFullSwipe = false
+        close(velocity: 0)
+    }
+
     private func close(velocity: CGFloat) {
         settle(to: 0, velocity: velocity)
         if openRowID == id { openRowID = nil }
@@ -173,12 +183,27 @@ struct SwipeToDeleteRow<Content: View>: View {
     }
 }
 
+/// When a row's pan may begin. A closed row starts only on a leftward drag, so a rightward drag
+/// from the screen edge stays with the interactive back gesture; an open row also takes a
+/// rightward drag to close. Either way the drag must be mostly horizontal.
+enum SwipeRowGesture {
+    static func shouldBegin(translation: CGPoint, velocity: CGPoint, isOpen: Bool) -> Bool {
+        // Before UIKit has any travel to report, the first velocity stands in for it. A drag with
+        // only vertical travel has a zero `x`, so it falls to the velocity only when nothing moved.
+        let basis = translation != .zero ? translation : velocity
+        guard abs(basis.x) > abs(basis.y) * 1.2 else { return false }
+        return basis.x < 0 || isOpen
+    }
+}
+
 /// A pan that begins only when the finger moves mostly sideways, so a vertical drag still
 /// scrolls the page. UIKit's pan waits for its own ~10 pt slop before it begins.
 private struct HorizontalPanGesture: UIGestureRecognizerRepresentable {
     var isEnabled: Bool
+    var isOpen: Bool
     var onChange: (CGFloat) -> Void
     var onEnd: (CGFloat, CGFloat) -> Void
+    var onCancel: () -> Void
 
     func makeCoordinator(converter: CoordinateSpaceConverter) -> Coordinator { Coordinator() }
 
@@ -191,6 +216,7 @@ private struct HorizontalPanGesture: UIGestureRecognizerRepresentable {
 
     func updateUIGestureRecognizer(_ recognizer: UIPanGestureRecognizer, context: Context) {
         recognizer.isEnabled = isEnabled
+        context.coordinator.isOpen = isOpen
     }
 
     func handleUIGestureRecognizerAction(_ recognizer: UIPanGestureRecognizer, context: Context) {
@@ -198,21 +224,25 @@ private struct HorizontalPanGesture: UIGestureRecognizerRepresentable {
         switch recognizer.state {
         case .began, .changed:
             onChange(translation)
-        case .ended, .cancelled, .failed:
+        case .ended:
             onEnd(translation, recognizer.velocity(in: recognizer.view).x)
+        case .cancelled, .failed:
+            onCancel()
         default:
             break
         }
     }
 
     final class Coordinator: NSObject, UIGestureRecognizerDelegate {
+        var isOpen = false
+
         func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
             guard let pan = gestureRecognizer as? UIPanGestureRecognizer else { return false }
-            let velocity = pan.velocity(in: pan.view)
-            let translation = pan.translation(in: pan.view)
-            let dx = abs(translation.x) > 0 ? abs(translation.x) : abs(velocity.x)
-            let dy = abs(translation.x) > 0 ? abs(translation.y) : abs(velocity.y)
-            return dx > dy * 1.2
+            return SwipeRowGesture.shouldBegin(
+                translation: pan.translation(in: pan.view),
+                velocity: pan.velocity(in: pan.view),
+                isOpen: isOpen
+            )
         }
     }
 }
