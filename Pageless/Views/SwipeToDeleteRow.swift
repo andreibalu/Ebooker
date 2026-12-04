@@ -44,7 +44,9 @@ struct SwipeToDeleteRow<Content: View>: View {
                 trashButton
             }
             content
-                .background(Color.cardWhite)
+                // A plain rectangle: a bare `.background(Color)` takes the card's rounded
+                // container shape and draws each row as a tile of its own.
+                .background { Rectangle().fill(Color.cardWhite) }
                 .offset(x: offset)
                 .overlay {
                     // While open, a tap on the row closes it instead of acting on the row.
@@ -72,6 +74,7 @@ struct SwipeToDeleteRow<Content: View>: View {
         .onChange(of: isEnabled) { _, enabled in
             if !enabled { close(velocity: 0) }
         }
+        .contentShape(.contextMenuPreview, Rectangle())
         .contextMenu {
             if isEnabled {
                 Button(actionName, systemImage: "trash", role: .destructive) { onDelete() }
@@ -87,7 +90,7 @@ struct SwipeToDeleteRow<Content: View>: View {
                 .font(.body.weight(.semibold))
                 .foregroundStyle(.white)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .background(Color(UIColor.systemRed))
+                .background { Rectangle().fill(Color(UIColor.systemRed)) }
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)

@@ -141,6 +141,8 @@ struct SettingsOtherFilesView: View {
             .fixedSize(horizontal: false, vertical: true)
             .padding(.horizontal, 4)
             .padding(.bottom, 18)
+            // Explanatory copy, capped like the total so the rows stay in reach.
+            .dynamicTypeSize(...DynamicTypeSize.accessibility2)
             .accessibilityIdentifier("otherFiles.header")
 
         if items.contains(where: { $0.status == .waitingForICloud }) {
@@ -165,7 +167,10 @@ struct SettingsOtherFilesView: View {
                         .transition(reduceMotion ? .opacity : .opacity.combined(with: .scale(scale: 0.98, anchor: .top)))
                     }
                 }
+                // One opaque layer, so the card's shadow outlines the card, not each row's fill.
+                .background { Rectangle().fill(Color.cardWhite) }
                 .clipShape(RoundedRectangle(cornerRadius: SettingsDesign.cardCornerRadius, style: .continuous))
+                .compositingGroup()
             }
 
             deleteAllButton(items)

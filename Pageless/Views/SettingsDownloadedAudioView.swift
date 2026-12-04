@@ -128,7 +128,10 @@ struct SettingsDownloadedAudioView: View {
                         .transition(reduceMotion ? .opacity : .opacity.combined(with: .scale(scale: 0.98, anchor: .top)))
                     }
                 }
+                // One opaque layer, so the card's shadow outlines the card, not each row's fill.
+                .background { Rectangle().fill(Color.cardWhite) }
                 .clipShape(RoundedRectangle(cornerRadius: SettingsDesign.cardCornerRadius, style: .continuous))
+                .compositingGroup()
             }
 
             Text("Swipe left on a book to remove it from this iPhone.")
