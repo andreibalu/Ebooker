@@ -198,9 +198,12 @@ enum E2EFixtures {
             }
             try context.save()
         }
+        E2EDownloadedAudioFixtures.launchHook()
         let marker = try storeDirectoryWithoutReset()
             .appendingPathComponent("seeded")
         guard !FileManager.default.fileExists(atPath: marker.path) else { return }
+        // Before the standard book writes its folder: earlier runs' files would read as leftovers.
+        if E2EDownloadedAudioFixtures.enabled { try E2EDownloadedAudioFixtures.resetRoots() }
         if ProcessInfo.processInfo.arguments.contains("-guide-clean-library") {
             for row in catalogRows {
                 context.insert(LibriVoxBook(id: row.id, title: row.title, authorDisplay: row.author,
@@ -402,6 +405,10 @@ enum E2EFixtures {
         }
         if downloadCardsEnabled {
             try seedDownloadCardBooks(context)
+        }
+        if E2EDownloadedAudioFixtures.enabled {
+            try E2EDownloadedAudioFixtures.seedFiles()
+            try E2EDownloadedAudioFixtures.seedRecords(context)
         }
         let calendar = Calendar.current
         if ProcessInfo.processInfo.arguments.contains("-e2e-reading-streak-yesterday") {
@@ -882,7 +889,7 @@ enum E2EFixtures {
     }
 
     /// Real PCM audio exercises AVPlayer, track transitions, seeking and EQ without downloads.
-    private static func silenceWAV(seconds: Int) -> Data {
+    static func silenceWAV(seconds: Int) -> Data {
         let samples = seconds * 8_000
         let byteCount = UInt32(samples * 2)
         var data = Data()
