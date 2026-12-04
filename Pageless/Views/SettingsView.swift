@@ -977,6 +977,8 @@ private struct SettingsShortcutsRow: View {
         let spokenPhrase: String
     }
 
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+
     private static let shortcuts: [Shortcut] = [
         Shortcut(
             id: "saveMoment",
@@ -1018,11 +1020,11 @@ private struct SettingsShortcutsRow: View {
                 }
                 actionButtonNote
             }
-            .padding(.leading, 50)
+            // Under the title; at accessibility sizes the header stacks, so the list takes the width.
+            .padding(.leading, dynamicTypeSize.isAccessibilitySize ? 14 : 50)
             .padding(.trailing, 14)
             .padding(.bottom, 14)
         }
-        .accessibilityIdentifier("settings.shortcuts")
     }
 
     private func shortcutLine(_ shortcut: Shortcut) -> some View {
@@ -1038,7 +1040,7 @@ private struct SettingsShortcutsRow: View {
                     .font(.footnote.weight(.semibold))
                     .foregroundStyle(.primary)
                 shortcut.phrase
-                    .font(.footnote)
+                    .font(.caption)
                     .foregroundStyle(SettingsDesign.secondaryLabel)
                     .fixedSize(horizontal: false, vertical: true)
             }

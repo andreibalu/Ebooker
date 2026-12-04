@@ -130,6 +130,8 @@ struct SettingsSheetHeader: View {
         case subview
     }
 
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+
     var body: some View {
         HStack {
             if let backLabel, let onBack {
@@ -137,13 +139,18 @@ struct SettingsSheetHeader: View {
                     HStack(spacing: 2) {
                         Image(systemName: "chevron.left")
                             .font(.callout.weight(.semibold))
-                        Text(backLabel)
-                            .font(.subheadline)
-                            .opacity(0.7)
-                            .lineLimit(1)
+                        // At accessibility sizes the chevron alone leaves the title and Done room.
+                        if !dynamicTypeSize.isAccessibilitySize {
+                            Text(backLabel)
+                                .font(.subheadline)
+                                .opacity(0.7)
+                                .lineLimit(1)
+                        }
                     }
                     .foregroundStyle(.primary)
                 }
+                .accessibilityLabel(backLabel)
+                .accessibilityIdentifier("settings.back")
             } else {
                 Text(title)
                     .font(.title.weight(.bold))
@@ -172,6 +179,7 @@ struct SettingsSheetHeader: View {
                         .padding(.horizontal, 16)
                         .padding(.vertical, 7)
                         .background(Color.primary, in: Capsule())
+                        .fixedSize()
                 }
                 .buttonStyle(.plain)
             }
@@ -330,7 +338,7 @@ struct SettingsTextLinkButton: View {
     var body: some View {
         Button(action: action) {
             Text(title)
-                .font(.subheadline.weight(.semibold))
+                .font(.footnote.weight(.semibold))
                 .foregroundStyle(.primary)
                 .frame(maxWidth: .infinity)
                 .padding(.vertical, 8)

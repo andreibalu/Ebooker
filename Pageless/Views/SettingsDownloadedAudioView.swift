@@ -92,7 +92,6 @@ struct SettingsDownloadedAudioView: View {
                 .tracking(-0.6)
                 .monospacedDigit()
                 .foregroundStyle(.primary)
-                .accessibilityIdentifier("downloadedAudio.total")
             Text(summaryCaption(bookCount: bookCount, isEmpty: breakdown.rows.isEmpty))
                 .font(.footnote)
                 .foregroundStyle(SettingsDesign.secondaryLabel)
@@ -102,7 +101,11 @@ struct SettingsDownloadedAudioView: View {
         .padding(.horizontal, 4)
         .padding(.top, 6)
         .dynamicTypeSize(...DynamicTypeSize.accessibility2)
-        .accessibilityElement(children: .combine)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Total. \(summaryCaption(bookCount: bookCount, isEmpty: breakdown.rows.isEmpty))")
+        .accessibilityValue(DownloadedAudioStorage.displayString(bytes: breakdown.totalBytes))
+        .accessibilityAddTraits(.isHeader)
+        .accessibilityIdentifier("downloadedAudio.total")
     }
 
     private func summaryCaption(bookCount: Int, isEmpty: Bool) -> String {
@@ -183,12 +186,15 @@ private struct DownloadedAudioRow<Cover: View>: View {
     @ViewBuilder var cover: Cover
 
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    /// Grows a little with the text, so the cover never shrinks to a speck beside a large title.
+    @ScaledMetric(relativeTo: .subheadline) private var coverSide: CGFloat = 42
 
     var body: some View {
         let stacked = dynamicTypeSize.isAccessibilitySize
+        let side = min(coverSide, 64)
         HStack(alignment: stacked ? .top : .center, spacing: 14) {
             cover
-                .frame(width: 42, height: 42)
+                .frame(width: side, height: side)
                 .clipShape(RoundedRectangle(cornerRadius: 7, style: .continuous))
                 .overlay {
                     RoundedRectangle(cornerRadius: 7, style: .continuous)
@@ -222,11 +228,11 @@ private struct DownloadedAudioRow<Cover: View>: View {
             Text(title)
                 .font(.subheadline.weight(.medium))
                 .foregroundStyle(.primary)
-                .lineLimit(2)
+                .lineLimit(dynamicTypeSize.isAccessibilitySize ? 5 : 2)
             Text(detail)
                 .font(.caption)
                 .foregroundStyle(SettingsDesign.secondaryLabel)
-                .lineLimit(2)
+                .lineLimit(dynamicTypeSize.isAccessibilitySize ? 4 : 2)
         }
     }
 
