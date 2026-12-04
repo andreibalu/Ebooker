@@ -112,8 +112,11 @@ nonisolated enum DownloadedAudioStorage {
 
     /// Walks one entry again, off the main actor, so a delete decides on fresh dates.
     @concurrent
-    static func rescan(_ entry: DownloadedAudioUsage.Entry) async -> DownloadedAudioUsage.Entry {
-        let url = directory(for: entry.root).appendingPathComponent(entry.name)
+    static func rescan(
+        _ entry: DownloadedAudioUsage.Entry,
+        in locations: OtherFilesLocations = .live
+    ) async -> DownloadedAudioUsage.Entry {
+        let url = locations.directory(for: entry.root).appendingPathComponent(entry.name)
         guard FileManager.default.fileExists(atPath: url.path) else {
             return .init(root: entry.root, name: entry.name, bytes: 0)
         }

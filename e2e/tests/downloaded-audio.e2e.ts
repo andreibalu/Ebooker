@@ -106,10 +106,10 @@ test('Downloaded audio lists each source, and Other files names every entry in l
   await expect(screen.getByText(/isn't part of any book in your library/).first()).toBeVisible();
   const named = ['Leftover Saga', 'Orphan Backup Chapter', 'Unfinished library change', 'Restore Part One',
     'Fresh Backup Chapter', 'Claimed Saga', 'Free book download in progress'];
+  // Audiobookshelf names its files by position ("0.mp3"), and a bare number names nothing, so that
+  // row is named by its kind.
+  named.push('Unfinished Audiobookshelf download');
   for (const name of named) await reveal(screen, otherRow(screen, name));
-  // Audiobookshelf names its files by position ("0.mp3"), so the row's name is that file's and the
-  // kind leads its detail line. Found by the kind, which either way is in the row's label.
-  await reveal(screen, screen.getByText(/^Unfinished Audiobookshelf download · 2 files/).first());
 
   // What each may do. A deletable row carries no status; the others say why not.
   await expect(otherRow(screen, 'Restore Part One')).toHaveValue(/Belongs to E2E Restore Book/);

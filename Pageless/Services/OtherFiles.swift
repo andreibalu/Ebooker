@@ -26,6 +26,8 @@ nonisolated struct OtherFilesClaims: Sendable, Equatable {
     var currentBookFolder: String?
     /// `.transactions/<id>` ids still running in this launch.
     var runningTransactions: Set<String> = []
+    /// Trash folders (`OtherFilesRules.trashPrefix…`) whose purge is still running in this launch.
+    var runningTrash: Set<String> = []
 }
 
 /// With sync on, deletes wait for a successful CloudKit import and a signed-in account: an account
@@ -97,6 +99,16 @@ nonisolated enum OtherFilesRules {
     /// An entry touched more recently than this is left alone. A backstop behind the claims.
     static let recencyWindow: TimeInterval = 24 * 60 * 60
 
+    /// Delete moves each entry into `Audiobooks/<trashPrefix><uuid>/` in one quick step, then
+    /// removes that folder off the main actor. A crash in between leaves the folder in the scan as
+    /// an Other files entry, so no bytes go missing from the page.
+    static let trashPrefix = ".other-files-trash-"
+
+    /// A trash folder only ever holds entries that were already judged deletable.
+    static func isTrash(_ entry: DownloadedAudioUsage.Entry) -> Bool {
+        entry.root == .audiobooks && entry.isDirectory && entry.name.hasPrefix(trashPrefix)
+    }
+
     static func kind(of entry: DownloadedAudioUsage.Entry) -> OtherFileKind {
         switch entry.root {
         case .audiobooks:
@@ -158,6 +170,9 @@ nonisolated enum OtherFilesRules {
         if isClaimed(entry, claims: claims) { return .inUse }
         if let restore { return .belongsTo(restore) }
         if !gate.isOpen { return .waitingForICloud }
+        // Left by a delete that was cut short: its contents were judged deletable already, and the
+        // folder itself is new, so the recency backstop would only hide it for a day.
+        if isTrash(entry) { return .deletable }
         // No date read means nothing proves the entry is old.
         guard let newest = entry.newestDate, now.timeIntervalSince(newest) >= recencyWindow else { return .inUse }
         return .deletable
@@ -167,6 +182,7 @@ nonisolated enum OtherFilesRules {
         switch entry.root {
         case .audiobooks:
             if entry.name == ".transactions" { return true }
+            if claims.runningTrash.contains(entry.name) { return true }
             if let id = transactionID(of: entry) { return claims.runningTransactions.contains(id) }
             return claims.bookFolders.contains(entry.name)
                 || claims.freeBookJobFolders.contains(entry.name)
@@ -203,7 +219,9 @@ nonisolated enum OtherFilesRules {
     static func displayName(entry: DownloadedAudioUsage.Entry, kind: OtherFileKind, tags: Tags?) -> String {
         if kind == .looseFile { return (entry.name as NSString).lastPathComponent }
         if let name = nonEmpty(tags?.album) ?? nonEmpty(tags?.title) { return name }
-        if let first = entry.audioFiles.first, let name = readableStoredName(first) { return name }
+        // Audiobookshelf stages its tracks as "0.mp3", "1.mp3": a bare number names nothing.
+        if let first = entry.audioFiles.first, let name = readableStoredName(first),
+           !name.allSatisfy(\.isNumber) { return name }
         return kind.label ?? "Unknown audio"
     }
 
@@ -265,60 +283,210 @@ nonisolated struct OtherFileItem: Sendable, Equatable, Identifiable {
     var bytes: Int64 { entry.bytes }
 }
 
+/// The four scanned roots. Tests point them at a temp folder.
+nonisolated struct OtherFilesLocations: Sendable, Equatable {
+    var audiobooks: URL
+    var absDownloads: URL
+    var libriVoxJobs: URL
+    var legacyFreeBookJobs: URL
+
+    static var live: OtherFilesLocations {
+        OtherFilesLocations(
+            audiobooks: DownloadedAudioStorage.audiobooksDirectory,
+            absDownloads: DownloadedAudioStorage.absDownloadsDirectory,
+            libriVoxJobs: DownloadedAudioStorage.libriVoxJobsDirectory,
+            legacyFreeBookJobs: DownloadedAudioStorage.legacyFreeBookJobsDirectory
+        )
+    }
+
+    func directory(for root: DownloadedAudioUsage.Root) -> URL {
+        switch root {
+        case .audiobooks: audiobooks
+        case .absDownloads: absDownloads
+        case .libriVoxJobs: libriVoxJobs
+        case .legacyFreeBookJobs: legacyFreeBookJobs
+        }
+    }
+}
+
+/// What the job manifests on disk name, read off the main actor. The LibriVox and older free-book
+/// manifests stay raw bytes (their job types live on the main actor), decoded where the claims
+/// are built.
+nonisolated struct OtherFilesJobFiles: Sendable, Equatable {
+    /// Audiobookshelf manifest names (`<bookID>.json`) and the job ids inside them.
+    var absEntries: Set<String> = []
+    /// One element per LibriVox manifest; nil when its bytes couldn't be read. Still a job.
+    var libriVoxManifests: [Data?] = []
+    var legacyManifests: [Data?] = []
+}
+
+/// What is read off the main actor before a decision, so the decision itself stays quick.
+nonisolated struct OtherFilesEvidence: Sendable, Equatable {
+    var jobFiles = OtherFilesJobFiles()
+    /// Record folders that were looked at and are missing or empty. A folder not in here, or one
+    /// that couldn't be read, is never a restore target.
+    var emptyFolders: Set<String> = []
+}
+
+/// File-system reads and moves. Nothing here touches the model, so all of it may run off the main
+/// actor, and every read that can fail says so instead of reading as "nothing there".
+nonisolated enum OtherFilesFiles {
+    enum Occupancy: Equatable {
+        case absent
+        case emptyDirectory
+        /// Files inside, a regular file or link in its place, or a path that can't be listed.
+        case occupied
+    }
+
+    /// `absent` only when nothing is at the path. Anything unreadable or not a plain directory is
+    /// occupied: it must never be treated as empty and removed.
+    static func occupancy(of url: URL) -> Occupancy {
+        let fileManager = FileManager.default
+        if let type = (try? fileManager.attributesOfItem(atPath: url.path))?[.type] as? FileAttributeType {
+            guard type == .typeDirectory else { return .occupied }
+            guard let contents = try? fileManager.contentsOfDirectory(atPath: url.path) else { return .occupied }
+            return contents.isEmpty ? .emptyDirectory : .occupied
+        }
+        // No attributes: nothing there, or something that can't be read.
+        return fileManager.fileExists(atPath: url.path) ? .occupied : .absent
+    }
+
+    /// True when the folder holds files or can't be shown to be empty.
+    static func folderHasFiles(_ folderName: String, root: URL) -> Bool {
+        guard let folder = try? LibraryMutationTransaction.folderURL(for: folderName, rootURL: root) else { return true }
+        return occupancy(of: folder) == .occupied
+    }
+
+    /// A folder's children. A folder that isn't there lists as empty; one that is there and
+    /// can't be read throws, so a caller never mistakes it for empty.
+    static func listing(of directory: URL) throws -> [URL] {
+        let fileManager = FileManager.default
+        guard fileManager.fileExists(atPath: directory.path) else { return [] }
+        return try fileManager.contentsOfDirectory(at: directory, includingPropertiesForKeys: nil)
+    }
+
+    private static func manifestData(in root: URL) throws -> [Data?] {
+        try listing(of: root.appendingPathComponent("Manifests", isDirectory: true))
+            .filter { $0.pathExtension == "json" }
+            .map { try? Data(contentsOf: $0) }
+    }
+
+    @concurrent
+    static func readJobFiles(_ locations: OtherFilesLocations) async throws -> OtherFilesJobFiles {
+        var files = OtherFilesJobFiles()
+        for manifest in try listing(of: locations.absDownloads) where manifest.pathExtension == "json" {
+            files.absEntries.insert(manifest.lastPathComponent)
+            if let data = try? Data(contentsOf: manifest),
+               let job = try? JSONDecoder().decode(ABSDownloadJob.self, from: data) {
+                files.absEntries.insert(job.id.uuidString)
+            }
+        }
+        files.libriVoxManifests = try manifestData(in: locations.libriVoxJobs)
+        files.legacyManifests = try manifestData(in: locations.legacyFreeBookJobs)
+        return files
+    }
+
+    /// The names (of `folderNames`) whose folder exists in the Audiobooks root as nothing or an
+    /// empty directory. Per-book listings can be many, so they run off the main actor.
+    @concurrent
+    static func emptyFolders(_ folderNames: Set<String>, root: URL) async -> Set<String> {
+        var empty: Set<String> = []
+        for name in folderNames {
+            guard let folder = try? LibraryMutationTransaction.folderURL(for: name, rootURL: root) else { continue }
+            if occupancy(of: folder) != .occupied { empty.insert(name) }
+        }
+        return empty
+    }
+
+    /// Removes a folder of entries that were already moved out of the library.
+    @concurrent
+    static func purge(_ folder: URL) async {
+        try? FileManager.default.removeItem(at: folder)
+    }
+
+    /// A transaction folder can go once it lists and holds no `backup*` folder. A listing that
+    /// fails keeps it, since a backup may still be inside.
+    static func transactionHoldsNoBackup(_ transaction: URL) -> Bool {
+        guard let contents = try? FileManager.default.contentsOfDirectory(atPath: transaction.path) else { return false }
+        return !contents.contains { $0.hasPrefix("backup") }
+    }
+}
+
 @MainActor
 enum OtherFilesActions {
-    /// Every claim, read now: records, manifests on disk, the player and running transactions.
-    static func claims(
+    typealias BookFetch = (ModelContext) throws -> [Audiobook]
+
+    /// Every record, archived and cloud-only ones too.
+    static let liveFetch: BookFetch = { try $0.fetch(FetchDescriptor<Audiobook>()) }
+
+    enum ActionError: LocalizedError {
+        /// The records (or the job manifests) couldn't be read, so nothing proves a folder is a
+        /// leftover. Every action stops, and nothing is deletable.
+        case unreadable
+
+        var errorDescription: String? {
+            "Couldn't check what your library still uses, so nothing was changed. Try again."
+        }
+    }
+
+    /// Fail closed: a fetch that throws must never read as "no books".
+    private static func books(_ modelContext: ModelContext, _ fetch: BookFetch) throws -> [Audiobook] {
+        do { return try fetch(modelContext) } catch { throw ActionError.unreadable }
+    }
+
+    /// Trash folders from this launch whose purge hasn't finished.
+    private(set) static var runningTrash: Set<String> = []
+
+    // MARK: - Evidence and status
+
+    /// The reads that touch the disk, done off the main actor, before the decision.
+    static func gather(
+        for entries: [DownloadedAudioUsage.Entry],
         modelContext: ModelContext,
-        currentBook: Audiobook?,
-        libriVoxJobs: URL = DownloadedAudioStorage.libriVoxJobsDirectory,
-        legacyJobs: URL = DownloadedAudioStorage.legacyFreeBookJobsDirectory,
-        absDownloads: URL = DownloadedAudioStorage.absDownloadsDirectory
+        locations: OtherFilesLocations = .live,
+        fetchBooks: BookFetch = liveFetch
+    ) async throws -> OtherFilesEvidence {
+        let folders = Set(try books(modelContext, fetchBooks).map(\.folderName).filter { !$0.isEmpty })
+        var evidence = OtherFilesEvidence()
+        do { evidence.jobFiles = try await OtherFilesFiles.readJobFiles(locations) } catch { throw ActionError.unreadable }
+        if entries.contains(where: { !$0.backupFiles.isEmpty }) {
+            evidence.emptyFolders = await OtherFilesFiles.emptyFolders(folders, root: locations.audiobooks)
+        }
+        return evidence
+    }
+
+    /// Every claim, from records read now, the evidence's manifests, the player and running work.
+    static func claims(
+        books: [Audiobook],
+        jobFiles: OtherFilesJobFiles,
+        currentBook: Audiobook?
     ) -> OtherFilesClaims {
         var claims = OtherFilesClaims()
-        let books = (try? modelContext.fetch(FetchDescriptor<Audiobook>())) ?? []
         claims.bookFolders = Set(books.map(\.folderName).filter { !$0.isEmpty })
         if let currentBook, !currentBook.isDeleted { claims.currentBookFolder = currentBook.folderName }
         claims.runningTransactions = LibraryMutationTransaction.runningIDs
+        claims.runningTrash = runningTrash
 
-        let fileManager = FileManager.default
-        for manifest in (try? fileManager.contentsOfDirectory(at: absDownloads, includingPropertiesForKeys: nil)) ?? []
-        where manifest.pathExtension == "json" {
-            claims.absEntries.insert(manifest.lastPathComponent)
-            if let data = try? Data(contentsOf: manifest),
-               let job = try? JSONDecoder().decode(ABSDownloadJob.self, from: data) {
-                claims.absEntries.insert(job.id.uuidString)
-            }
-        }
+        claims.absEntries = jobFiles.absEntries
         for job in ABSDownloadManager.shared.jobs.values {
             claims.absEntries.insert(job.id.uuidString)
             claims.absEntries.insert("\(job.bookID.uuidString).json")
         }
 
-        let libriVoxManifests = manifests(in: libriVoxJobs)
-        for url in libriVoxManifests {
-            guard let data = try? Data(contentsOf: url),
-                  let job = try? JSONDecoder().decode(LibriVoxDownloadJob.self, from: data) else { continue }
+        for data in jobFiles.libriVoxManifests {
+            guard let data, let job = try? JSONDecoder().decode(LibriVoxDownloadJob.self, from: data) else { continue }
             if let destination = job.destinationFolderName { claims.freeBookJobFolders.insert(destination) }
             if case .existing(let id) = job.target, let book = books.first(where: { $0.id == id }) {
                 claims.freeBookJobFolders.insert(book.folderName)
             }
         }
-        let legacyManifests = manifests(in: legacyJobs)
-        for url in legacyManifests {
-            guard let data = try? Data(contentsOf: url),
-                  let job = try? JSONDecoder().decode(LegacyFreeBookDownloadJob.self, from: data) else { continue }
+        for data in jobFiles.legacyManifests {
+            guard let data, let job = try? JSONDecoder().decode(LegacyFreeBookDownloadJob.self, from: data) else { continue }
             claims.freeBookJobFolders.insert(job.folderName)
         }
         // An unreadable manifest still counts: its job may be mid-write.
-        claims.hasFreeBookJobs = !libriVoxManifests.isEmpty || !legacyManifests.isEmpty
+        claims.hasFreeBookJobs = !jobFiles.libriVoxManifests.isEmpty || !jobFiles.legacyManifests.isEmpty
         return claims
-    }
-
-    private static func manifests(in root: URL) -> [URL] {
-        let folder = root.appendingPathComponent("Manifests", isDirectory: true)
-        return ((try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)) ?? [])
-            .filter { $0.pathExtension == "json" }
     }
 
     static func gate() -> OtherFilesGate {
@@ -329,16 +497,15 @@ enum OtherFilesActions {
         )
     }
 
-    /// Records whose folder is missing or empty, the only ones a backup may go back to.
-    static func restoreCandidates(modelContext: ModelContext, root: URL = DownloadedAudioStorage.audiobooksDirectory)
+    /// Records whose folder was seen missing or empty, the only ones a backup may go back to.
+    static func restoreCandidates(books: [Audiobook], emptyFolders: Set<String>)
         -> (candidates: [OtherFilesRestoreCandidate], occupied: Set<String>) {
-        let books = (try? modelContext.fetch(FetchDescriptor<Audiobook>())) ?? []
         var candidates: [OtherFilesRestoreCandidate] = []
         var occupied: Set<String> = []
         for book in books where !book.folderName.isEmpty {
             let names = Set(book.tracks.map(\.storedFileName).filter { !$0.isEmpty })
             guard !names.isEmpty else { continue }
-            if folderHasFiles(book.folderName, root: root) { occupied.insert(book.folderName); continue }
+            guard emptyFolders.contains(book.folderName) else { occupied.insert(book.folderName); continue }
             candidates.append(.init(
                 bookID: book.id,
                 title: book.title,
@@ -350,21 +517,18 @@ enum OtherFilesActions {
         return (candidates, occupied)
     }
 
-    private static func folderHasFiles(_ folderName: String, root: URL) -> Bool {
-        guard let folder = try? LibraryMutationTransaction.folderURL(for: folderName, rootURL: root) else { return false }
-        return !((try? FileManager.default.contentsOfDirectory(atPath: folder.path)) ?? []).isEmpty
-    }
-
-    /// Classifies entries with claims read now.
-    static func statuses(
-        for entries: [DownloadedAudioUsage.Entry],
-        modelContext: ModelContext,
+    /// The decision, synchronous: no suspension point between reading the records and the caller
+    /// acting on the answer.
+    static func evaluate(
+        _ entries: [DownloadedAudioUsage.Entry],
+        books: [Audiobook],
+        evidence: OtherFilesEvidence,
         currentBook: Audiobook?,
         now: Date = .now
     ) -> [String: OtherFileStatus] {
-        let claims = claims(modelContext: modelContext, currentBook: currentBook)
+        let claims = claims(books: books, jobFiles: evidence.jobFiles, currentBook: currentBook)
         let gate = gate()
-        let restore = restoreCandidates(modelContext: modelContext)
+        let restore = restoreCandidates(books: books, emptyFolders: evidence.emptyFolders)
         var result: [String: OtherFileStatus] = [:]
         for entry in entries {
             let match = OtherFilesRules.restoreMatch(
@@ -375,30 +539,77 @@ enum OtherFilesActions {
         return result
     }
 
-    /// Deletes the entries that are still deletable: each is walked again off the main actor for
-    /// fresh dates, then judged on the main actor with claims read right then, then removed.
-    /// Returns how many went.
+    /// Classifies entries with claims read now. Throws when the records can't be read.
+    static func statuses(
+        for entries: [DownloadedAudioUsage.Entry],
+        modelContext: ModelContext,
+        currentBook: Audiobook?,
+        locations: OtherFilesLocations = .live,
+        fetchBooks: BookFetch = liveFetch,
+        now: Date = .now
+    ) async throws -> [String: OtherFileStatus] {
+        let evidence = try await gather(for: entries, modelContext: modelContext, locations: locations, fetchBooks: fetchBooks)
+        let books = try books(modelContext, fetchBooks)
+        return evaluate(entries, books: books, evidence: evidence, currentBook: currentBook, now: now)
+    }
+
+    // MARK: - Delete
+
+    /// Moves each URL into a new trash folder beside the books, a rename on the same volume, so it
+    /// is quick enough for the main actor. The caller purges the folder afterwards.
+    static func moveToTrash(_ urls: [URL], in audiobooks: URL) -> (trash: URL, moved: Int)? {
+        guard !urls.isEmpty else { return nil }
+        let fileManager = FileManager.default
+        let name = "\(OtherFilesRules.trashPrefix)\(UUID().uuidString)"
+        let trash = audiobooks.appendingPathComponent(name, isDirectory: true)
+        do { try fileManager.createDirectory(at: trash, withIntermediateDirectories: true) } catch { return nil }
+        runningTrash.insert(name)
+        var moved = 0
+        for (index, url) in urls.enumerated() {
+            do {
+                try fileManager.moveItem(at: url, to: trash.appendingPathComponent("\(index)"))
+                moved += 1
+            } catch { continue }
+        }
+        return (trash, moved)
+    }
+
+    /// Removes a trash folder off the main actor, then stops claiming it.
+    static func purgeTrash(_ trash: URL) async {
+        await OtherFilesFiles.purge(trash)
+        runningTrash.remove(trash.lastPathComponent)
+    }
+
+    /// Deletes the entries that are still deletable. Each is walked again off the main actor for
+    /// fresh dates and the manifests are read off it; then, in one main-actor step with no
+    /// suspension, the records are read, each entry is judged and the deletable ones are renamed
+    /// into a trash folder. The bytes are removed afterwards, off the main actor. Throws, deleting
+    /// nothing, when the records can't be read. Returns how many entries went.
     @discardableResult
     static func delete(
         _ entries: [DownloadedAudioUsage.Entry],
         modelContext: ModelContext,
-        currentBook: Audiobook?
-    ) async -> Int {
+        currentBook: Audiobook?,
+        locations: OtherFilesLocations = .live,
+        fetchBooks: BookFetch = liveFetch,
+        now: Date = .now
+    ) async throws -> Int {
         var fresh: [DownloadedAudioUsage.Entry] = []
-        for entry in entries { fresh.append(await DownloadedAudioStorage.rescan(entry)) }
-        let statuses = statuses(for: fresh, modelContext: modelContext, currentBook: currentBook)
-        var removed = 0
-        for entry in fresh where statuses[entry.id] == .deletable {
-            guard let url = url(of: entry) else { continue }
-            do {
-                try FileManager.default.removeItem(at: url)
-                removed += 1
-            } catch {
-                continue
-            }
-        }
-        return removed
+        for entry in entries { fresh.append(await DownloadedAudioStorage.rescan(entry, in: locations)) }
+        let evidence = try await gather(for: fresh, modelContext: modelContext, locations: locations, fetchBooks: fetchBooks)
+
+        // From here to the moves there is no `await`.
+        let books = try books(modelContext, fetchBooks)
+        let statuses = evaluate(fresh, books: books, evidence: evidence, currentBook: currentBook, now: now)
+        let urls = fresh
+            .filter { statuses[$0.id] == .deletable }
+            .compactMap { url(of: $0, in: locations) }
+        guard let result = moveToTrash(urls, in: locations.audiobooks) else { return 0 }
+        await purgeTrash(result.trash)
+        return result.moved
     }
+
+    // MARK: - Restore
 
     enum RestoreError: LocalizedError {
         case notRestorable
@@ -412,47 +623,58 @@ enum OtherFilesActions {
         }
     }
 
+    /// Moves `source` to `destination` only when nothing is at the destination or an empty,
+    /// listable directory is. A regular file, a link, a folder with files or one that can't be
+    /// listed throws `folderInUse` and is left as it was.
+    static func placeBackup(from source: URL, to destination: URL) throws {
+        let fileManager = FileManager.default
+        switch OtherFilesFiles.occupancy(of: destination) {
+        case .absent: break
+        case .emptyDirectory: try fileManager.removeItem(at: destination)
+        case .occupied: throw RestoreError.folderInUse
+        }
+        try fileManager.moveItem(at: source, to: destination)
+    }
+
     /// Moves a backup back to its book's folder (only when that folder is absent or empty), lets
     /// the book's download state follow its files, and drops the transaction once no backup is
     /// left in it.
     static func restore(
         _ entry: DownloadedAudioUsage.Entry,
         modelContext: ModelContext,
-        currentBook: Audiobook?
+        currentBook: Audiobook?,
+        locations: OtherFilesLocations = .live,
+        fetchBooks: BookFetch = liveFetch
     ) async throws {
-        let fresh = await DownloadedAudioStorage.rescan(entry)
-        guard case .belongsTo(let restore)? = statuses(
-            for: [fresh], modelContext: modelContext, currentBook: currentBook
-        )[fresh.id], let transactionURL = url(of: fresh) else { throw RestoreError.notRestorable }
+        let fresh = await DownloadedAudioStorage.rescan(entry, in: locations)
+        let evidence = try await gather(for: [fresh], modelContext: modelContext, locations: locations, fetchBooks: fetchBooks)
 
-        let root = DownloadedAudioStorage.audiobooksDirectory
+        // One main-actor step: the records, the decision, the move and the book's state.
+        let books = try books(modelContext, fetchBooks)
+        guard case .belongsTo(let restore)? = evaluate(
+            [fresh], books: books, evidence: evidence, currentBook: currentBook
+        )[fresh.id], let transactionURL = url(of: fresh, in: locations) else { throw RestoreError.notRestorable }
+
+        let root = locations.audiobooks
         let destination = try LibraryMutationTransaction.folderURL(for: restore.folderName, rootURL: root)
         let source = transactionURL.appendingPathComponent(restore.backupFolder, isDirectory: true)
-        let fileManager = FileManager.default
-        if fileManager.fileExists(atPath: destination.path) {
-            guard ((try? fileManager.contentsOfDirectory(atPath: destination.path)) ?? []).isEmpty else {
-                throw RestoreError.folderInUse
-            }
-            try fileManager.removeItem(at: destination)
-        }
-        try fileManager.moveItem(at: source, to: destination)
-
-        let id = restore.bookID
-        if let book = try? modelContext.fetch(FetchDescriptor<Audiobook>(predicate: #Predicate { $0.id == id })).first {
+        try placeBackup(from: source, to: destination)
+        if let book = books.first(where: { $0.id == restore.bookID }) {
             book.isDownloaded = book.hasLocalAudio(root: root)
         }
-        let left = (try? fileManager.contentsOfDirectory(atPath: transactionURL.path)) ?? []
-        if !left.contains(where: { $0.hasPrefix("backup") }) {
-            try? fileManager.removeItem(at: transactionURL)
+
+        if OtherFilesFiles.transactionHoldsNoBackup(transactionURL),
+           let result = moveToTrash([transactionURL], in: root) {
+            await purgeTrash(result.trash)
         }
     }
 
     /// The entry's URL, checked to sit inside its root.
-    static func url(of entry: DownloadedAudioUsage.Entry) -> URL? {
+    static func url(of entry: DownloadedAudioUsage.Entry, in locations: OtherFilesLocations = .live) -> URL? {
         let parts = entry.name.split(separator: "/", omittingEmptySubsequences: false)
         guard !parts.isEmpty, parts.count <= 2,
               parts.allSatisfy({ !$0.isEmpty && $0 != "." && $0 != ".." }) else { return nil }
-        let root = DownloadedAudioStorage.directory(for: entry.root).standardizedFileURL
+        let root = locations.directory(for: entry.root).standardizedFileURL
         let url = root.appendingPathComponent(entry.name).standardizedFileURL
         guard url.path.hasPrefix(root.path + "/") else { return nil }
         return url

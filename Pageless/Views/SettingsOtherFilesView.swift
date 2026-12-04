@@ -19,6 +19,8 @@ struct SettingsOtherFilesView: View {
     @EnvironmentObject private var player: AudioPlayerManager
 
     @State private var items: [OtherFileItem]?
+    /// The records or job manifests couldn't be read: no rows are shown and nothing can be deleted.
+    @State private var loadFailed = false
     /// Bumped to rescan; `.task(id:)` cancels a scan still running.
     @State private var reloadToken = 0
     @State private var openRowID: String?
@@ -51,7 +53,10 @@ struct SettingsOtherFilesView: View {
 
             ScrollView {
                 VStack(alignment: .leading, spacing: 0) {
-                    if let items {
+                    if loadFailed {
+                        loadFailure
+                            .transition(.opacity)
+                    } else if let items {
                         content(items)
                             .transition(.opacity)
                     } else {
@@ -187,6 +192,32 @@ struct SettingsOtherFilesView: View {
     }
 
     private var iconSide: CGFloat { min(scaledIconSide, 64) }
+
+    /// Shown instead of rows when the library can't be read: with nothing to check the files
+    /// against, no entry may be offered for delete.
+    private var loadFailure: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            notice(
+                symbol: "exclamationmark.triangle",
+                text: "Couldn't check what your library still uses, so these files aren't listed and nothing can be deleted. Try again."
+            )
+            Button {
+                reloadToken += 1
+            } label: {
+                Text("Try Again")
+                    .font(.callout.weight(.semibold))
+                    .foregroundStyle(.primary)
+                    .frame(maxWidth: .infinity, minHeight: 22)
+                    .padding(.vertical, 12)
+                    .background(Color.cardWhite, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                    .contentShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+            }
+            .buttonStyle(SettingsPressButtonStyle())
+            .accessibilityIdentifier("otherFiles.retry")
+        }
+        .padding(.top, 6)
+        .accessibilityIdentifier("otherFiles.loadFailed")
+    }
 
     private func summary(_ items: [OtherFileItem]) -> some View {
         let total = items.reduce(0) { $0 + $1.bytes }
@@ -348,9 +379,13 @@ struct SettingsOtherFilesView: View {
         openRowID = nil
         isWorking = true
         Task {
-            await OtherFilesActions.delete(
-                items.map(\.entry), modelContext: modelContext, currentBook: player.currentAudiobook
-            )
+            do {
+                try await OtherFilesActions.delete(
+                    items.map(\.entry), modelContext: modelContext, currentBook: player.currentAudiobook
+                )
+            } catch {
+                failure = error.localizedDescription
+            }
             isWorking = false
             reloadToken += 1
         }
@@ -379,16 +414,28 @@ struct SettingsOtherFilesView: View {
     private func load() async {
         let usage = await DownloadedAudioStorage.scan()
         guard !Task.isCancelled else { return }
-        let all = (try? modelContext.fetch(FetchDescriptor<Audiobook>())) ?? []
+        let all: [Audiobook]
+        do { all = try OtherFilesActions.liveFetch(modelContext) } catch {
+            showLoadFailure()
+            return
+        }
         let refs = all.map {
             DownloadedAudioBreakdown.BookRef(id: $0.id, folderName: $0.folderName, isInActiveLibrary: $0.isInActiveLibrary)
         }
         let entries = DownloadedAudioBreakdown.attribute(usage, books: refs).otherEntries
         let described = await Self.describe(entries, now: .now)
         guard !Task.isCancelled else { return }
-        let statuses = OtherFilesActions.statuses(
-            for: entries, modelContext: modelContext, currentBook: player.currentAudiobook
-        )
+        let statuses: [String: OtherFileStatus]
+        do {
+            statuses = try await OtherFilesActions.statuses(
+                for: entries, modelContext: modelContext, currentBook: player.currentAudiobook
+            )
+        } catch {
+            guard !Task.isCancelled else { return }
+            showLoadFailure()
+            return
+        }
+        guard !Task.isCancelled else { return }
         let result = described.map { item in
             var item = item
             item.status = statuses[item.id] ?? .inUse
@@ -399,7 +446,15 @@ struct SettingsOtherFilesView: View {
             return lhs.id < rhs.id
         }
         withAnimation(AppMotion.stateChangeAnimation(reduceMotion: reduceMotion)) {
+            loadFailed = false
             items = result
+        }
+    }
+
+    private func showLoadFailure() {
+        withAnimation(AppMotion.stateChangeAnimation(reduceMotion: reduceMotion)) {
+            items = nil
+            loadFailed = true
         }
     }
 

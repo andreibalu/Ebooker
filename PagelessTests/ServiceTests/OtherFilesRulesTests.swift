@@ -3,7 +3,9 @@
 //  PagelessTests
 //
 
+import CoreGraphics
 import Foundation
+import SwiftData
 import Testing
 @testable import Pageless
 
@@ -261,5 +263,309 @@ struct BookRemovalPlanTests {
         #expect(plan.choices == [.init(title: "Cancel Download", action: .removeAudiobookshelfDownload)])
         subject.isDownloading = false
         #expect(Plan(subject: subject, context: .storage, syncOn: false).choices.first?.title == "Remove Download")
+    }
+}
+
+/// What Other files may do to the disk when something it relies on fails. Failure modes, written
+/// before the fixes:
+/// 1. A failed fetch of the records reads as "no books", so every book folder is offered for
+///    delete and Delete All removes a library's audio.
+/// 2. A regular file at a book's folder, or a folder that can't be listed, reads as an empty
+///    folder: a restore removes it, and restore candidates include it.
+/// 3. A transaction folder whose listing fails is removed with a `backup*` still inside.
+/// 4. An entry name with `..`, `.` or three parts walks out of its root.
+/// 5. An account change leaves the import flag set, so deletes stay open while every book folder
+///    looks like a leftover again.
+/// 6. A rightward drag on a closed row starts the pan and steals the back swipe; a purely
+///    vertical drag falls back to the velocity check; a bare number names a staging row.
+/// 7. A delete leaves its bytes in the library, or a cut-short delete hides them from the page.
+@MainActor
+struct OtherFilesSafetyTests {
+    private func locations(_ root: URL) -> OtherFilesLocations {
+        OtherFilesLocations(
+            audiobooks: root.appendingPathComponent("Audiobooks", isDirectory: true),
+            absDownloads: root.appendingPathComponent("ABSDownloads", isDirectory: true),
+            libriVoxJobs: root.appendingPathComponent("DownloadJobs", isDirectory: true),
+            legacyFreeBookJobs: root.appendingPathComponent("LegacyFreeBookDownloadJobs", isDirectory: true)
+        )
+    }
+
+    private func makeContainer() throws -> ModelContainer {
+        let schema = Schema([Audiobook.self, AudioTrack.self, Moment.self, ReadingSession.self])
+        let config = ModelConfiguration(schema: schema, isStoredInMemoryOnly: true, cloudKitDatabase: .none)
+        return try ModelContainer(for: schema, configurations: [config])
+    }
+
+    private func write(_ path: String, under base: URL, age: TimeInterval = 3 * 24 * 60 * 60) throws {
+        let url = base.appendingPathComponent(path)
+        try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try Data(repeating: 1, count: 4096).write(to: url)
+        let date = Date().addingTimeInterval(-age)
+        try FileManager.default.setAttributes([.modificationDate: date, .creationDate: date], ofItemAtPath: url.path)
+    }
+
+    /// Dates the folder itself old too, so the whole entry reads as old.
+    private func age(_ folder: URL, by seconds: TimeInterval = 3 * 24 * 60 * 60) throws {
+        let date = Date().addingTimeInterval(-seconds)
+        try FileManager.default.setAttributes([.modificationDate: date, .creationDate: date], ofItemAtPath: folder.path)
+    }
+
+    private func entry(_ name: String, in locations: OtherFilesLocations) throws -> DownloadedAudioUsage.Entry {
+        let usage = DownloadedAudioStorage.scan(audiobooks: locations.audiobooks, absDownloads: locations.absDownloads)
+        return try #require(usage.entries.first { $0.name == name })
+    }
+
+    private func exists(_ url: URL) -> Bool { FileManager.default.fileExists(atPath: url.path) }
+
+    // 4
+
+    @Test func anEntryNameCannotLeaveItsRoot() {
+        func url(_ name: String) -> URL? {
+            OtherFilesActions.url(of: .init(root: .audiobooks, name: name, bytes: 1))
+        }
+        #expect(url("..") == nil)
+        #expect(url(".") == nil)
+        #expect(url("../Other") == nil)
+        #expect(url(".transactions/..") == nil)
+        #expect(url("a/b/c") == nil)
+        #expect(url("") == nil)
+        #expect(url("a//b") == nil)
+        #expect(url("Book")?.lastPathComponent == "Book")
+        #expect(url(".transactions/T1")?.lastPathComponent == "T1")
+    }
+
+    // 2
+
+    @Test func aRegularFileOrAFolderWithFilesIsNeverAnEmptyDestination() throws {
+        let root = try TestAudio.makeTempDirectory("other-files-restore")
+        defer { try? FileManager.default.removeItem(at: root) }
+        let source = root.appendingPathComponent("backup", isDirectory: true)
+        try write("001-a.mp3", under: source)
+
+        let file = root.appendingPathComponent("AFile")
+        try Data([1]).write(to: file)
+        #expect(throws: OtherFilesActions.RestoreError.folderInUse) { try OtherFilesActions.placeBackup(from: source, to: file) }
+        #expect(try Data(contentsOf: file) == Data([1]))
+
+        let occupied = root.appendingPathComponent("Occupied", isDirectory: true)
+        try write("keep.mp3", under: occupied)
+        #expect(throws: OtherFilesActions.RestoreError.folderInUse) { try OtherFilesActions.placeBackup(from: source, to: occupied) }
+        #expect(exists(occupied.appendingPathComponent("keep.mp3")))
+        #expect(exists(source.appendingPathComponent("001-a.mp3")))
+    }
+
+    @Test func aDestinationThatCannotBeListedIsLeftAlone() throws {
+        let root = try TestAudio.makeTempDirectory("other-files-unreadable")
+        let sealed = root.appendingPathComponent("Sealed", isDirectory: true)
+        try write("hidden.mp3", under: sealed)
+        try FileManager.default.setAttributes([.posixPermissions: 0o000], ofItemAtPath: sealed.path)
+        defer {
+            try? FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: sealed.path)
+            try? FileManager.default.removeItem(at: root)
+        }
+        let source = root.appendingPathComponent("backup", isDirectory: true)
+        try write("001-a.mp3", under: source)
+
+        #expect(OtherFilesFiles.occupancy(of: sealed) == .occupied)
+        #expect(throws: OtherFilesActions.RestoreError.folderInUse) { try OtherFilesActions.placeBackup(from: source, to: sealed) }
+        #expect(exists(source.appendingPathComponent("001-a.mp3")))
+    }
+
+    @Test func emptyOrMissingDestinationsTakeTheBackup() throws {
+        let root = try TestAudio.makeTempDirectory("other-files-place")
+        defer { try? FileManager.default.removeItem(at: root) }
+        let empty = root.appendingPathComponent("Empty", isDirectory: true)
+        try FileManager.default.createDirectory(at: empty, withIntermediateDirectories: true)
+
+        for (index, destination) in [empty, root.appendingPathComponent("Missing", isDirectory: true)].enumerated() {
+            let source = root.appendingPathComponent("backup\(index)", isDirectory: true)
+            try write("001-a.mp3", under: source)
+            try OtherFilesActions.placeBackup(from: source, to: destination)
+            #expect(exists(destination.appendingPathComponent("001-a.mp3")))
+            #expect(!exists(source))
+        }
+    }
+
+    @Test func folderHasFilesTreatsWhatItCannotReadAsOccupied() throws {
+        let root = try TestAudio.makeTempDirectory("other-files-occupied")
+        let sealed = root.appendingPathComponent("Sealed", isDirectory: true)
+        try write("hidden.mp3", under: sealed)
+        try FileManager.default.setAttributes([.posixPermissions: 0o000], ofItemAtPath: sealed.path)
+        defer {
+            try? FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: sealed.path)
+            try? FileManager.default.removeItem(at: root)
+        }
+        try Data([1]).write(to: root.appendingPathComponent("AFile"))
+        try FileManager.default.createDirectory(at: root.appendingPathComponent("Empty"), withIntermediateDirectories: true)
+
+        #expect(OtherFilesFiles.folderHasFiles("Sealed", root: root))
+        #expect(OtherFilesFiles.folderHasFiles("AFile", root: root))
+        // A name that can't be a folder name proves nothing, so it is occupied too.
+        #expect(OtherFilesFiles.folderHasFiles("../Escape", root: root))
+        #expect(!OtherFilesFiles.folderHasFiles("Empty", root: root))
+        #expect(!OtherFilesFiles.folderHasFiles("Missing", root: root))
+    }
+
+    // 3
+
+    @Test func aTransactionThatCannotBeListedKeepsItsBackup() throws {
+        let root = try TestAudio.makeTempDirectory("other-files-transaction")
+        let sealed = root.appendingPathComponent("Sealed", isDirectory: true)
+        try write("backup/001-a.mp3", under: sealed)
+        let done = root.appendingPathComponent("Done", isDirectory: true)
+        try write("staging/x.mp3", under: done)
+        let withBackup = root.appendingPathComponent("WithBackup", isDirectory: true)
+        try write("backup-1/001-a.mp3", under: withBackup)
+        try FileManager.default.setAttributes([.posixPermissions: 0o000], ofItemAtPath: sealed.path)
+        defer {
+            try? FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: sealed.path)
+            try? FileManager.default.removeItem(at: root)
+        }
+        #expect(!OtherFilesFiles.transactionHoldsNoBackup(sealed))
+        #expect(!OtherFilesFiles.transactionHoldsNoBackup(withBackup))
+        #expect(OtherFilesFiles.transactionHoldsNoBackup(done))
+    }
+
+    // 1
+
+    @Test func deleteFailsClosedWhenTheRecordsCannotBeRead() async throws {
+        let root = try TestAudio.makeTempDirectory("other-files-failclosed")
+        defer { try? FileManager.default.removeItem(at: root) }
+        let places = locations(root)
+        try write("Leftover/001-a.mp3", under: places.audiobooks)
+        try age(places.audiobooks.appendingPathComponent("Leftover"))
+        let leftover = try entry("Leftover", in: places)
+        let container = try makeContainer()
+        let context = container.mainContext
+        let broken: OtherFilesActions.BookFetch = { _ in throw CocoaError(.fileReadUnknown) }
+
+        await #expect(throws: OtherFilesActions.ActionError.self) {
+            try await OtherFilesActions.delete([leftover], modelContext: context, currentBook: nil, locations: places, fetchBooks: broken)
+        }
+        await #expect(throws: OtherFilesActions.ActionError.self) {
+            _ = try await OtherFilesActions.statuses(for: [leftover], modelContext: context, currentBook: nil, locations: places, fetchBooks: broken)
+        }
+        await #expect(throws: OtherFilesActions.ActionError.self) {
+            try await OtherFilesActions.restore(leftover, modelContext: context, currentBook: nil, locations: places, fetchBooks: broken)
+        }
+        #expect(exists(places.audiobooks.appendingPathComponent("Leftover/001-a.mp3")))
+    }
+
+    @Test func aJobFolderThatCannotBeListedFailsClosedToo() async throws {
+        let root = try TestAudio.makeTempDirectory("other-files-jobs")
+        let places = locations(root)
+        try write("Leftover/001-a.mp3", under: places.audiobooks)
+        try age(places.audiobooks.appendingPathComponent("Leftover"))
+        try write("x.json", under: places.absDownloads)
+        try FileManager.default.setAttributes([.posixPermissions: 0o000], ofItemAtPath: places.absDownloads.path)
+        defer {
+            try? FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: places.absDownloads.path)
+            try? FileManager.default.removeItem(at: root)
+        }
+        let leftover = try entry("Leftover", in: places)
+        let container = try makeContainer()
+        let context = container.mainContext
+
+        await #expect(throws: OtherFilesActions.ActionError.self) {
+            try await OtherFilesActions.delete([leftover], modelContext: context, currentBook: nil, locations: places)
+        }
+        #expect(exists(places.audiobooks.appendingPathComponent("Leftover/001-a.mp3")))
+    }
+
+    // 7
+
+    @Test func deleteRemovesOnlyUnclaimedOldEntriesAndLeavesNoTrash() async throws {
+        let root = try TestAudio.makeTempDirectory("other-files-delete")
+        defer { try? FileManager.default.removeItem(at: root) }
+        let places = locations(root)
+        try write("Leftover/001-a.mp3", under: places.audiobooks)
+        try write("Kept/001-a.mp3", under: places.audiobooks)
+        try write("Fresh/001-a.mp3", under: places.audiobooks, age: 60)
+        try age(places.audiobooks.appendingPathComponent("Leftover"))
+        try age(places.audiobooks.appendingPathComponent("Kept"))
+        let entries = [try entry("Leftover", in: places), try entry("Kept", in: places), try entry("Fresh", in: places)]
+        let container = try makeContainer()
+        let context = container.mainContext
+        context.insert(Audiobook(title: "Kept Book", folderName: "Kept", isDownloaded: true))
+        try context.save()
+
+        let removed = try await OtherFilesActions.delete(entries, modelContext: context, currentBook: nil, locations: places)
+
+        #expect(removed == 1)
+        #expect(!exists(places.audiobooks.appendingPathComponent("Leftover")))
+        #expect(exists(places.audiobooks.appendingPathComponent("Kept/001-a.mp3")))
+        #expect(exists(places.audiobooks.appendingPathComponent("Fresh/001-a.mp3")))
+        let names = try FileManager.default.contentsOfDirectory(atPath: places.audiobooks.path)
+        #expect(!names.contains { $0.hasPrefix(OtherFilesRules.trashPrefix) })
+        #expect(OtherFilesActions.runningTrash.isEmpty)
+    }
+
+    @Test func aCutShortDeleteShowsItsTrashAsDeletable() async throws {
+        let root = try TestAudio.makeTempDirectory("other-files-trash")
+        defer { try? FileManager.default.removeItem(at: root) }
+        let places = locations(root)
+        let victim = places.audiobooks.appendingPathComponent("Victim", isDirectory: true)
+        try write("001-a.mp3", under: victim)
+        let moved = try #require(OtherFilesActions.moveToTrash([victim], in: places.audiobooks))
+        #expect(moved.moved == 1)
+        #expect(!exists(victim))
+        let usage = DownloadedAudioStorage.scan(audiobooks: places.audiobooks, absDownloads: places.absDownloads)
+        let trash = try #require(usage.entries.first { OtherFilesRules.isTrash($0) })
+        #expect(trash.bytes > 0)
+
+        // The folder is minutes old, which the recency backstop would hide for a day.
+        let now = Date()
+        let open = OtherFilesGate(syncOn: false, importSucceeded: false, accountAvailable: false)
+        func status(_ claims: OtherFilesClaims) -> OtherFileStatus {
+            OtherFilesRules.status(of: trash, claims: claims, gate: open, restore: nil, now: now)
+        }
+        #expect(status(.init()) == .deletable)
+        // While this launch's purge is still running, it is claimed.
+        #expect(status(.init(runningTrash: [trash.name])) == .inUse)
+        #expect(OtherFilesActions.runningTrash.contains(trash.name))
+        await OtherFilesActions.purgeTrash(moved.trash)
+        #expect(!exists(moved.trash))
+        #expect(OtherFilesActions.runningTrash.isEmpty)
+    }
+
+    // 5
+
+    @Test func anAccountChangeClearsTheImportFlag() {
+        let status = CloudKitImportStatus.shared
+        status.markImportSucceeded()
+        #expect(status.importSucceededThisLaunch)
+        status.accountDidChange()
+        #expect(!status.importSucceededThisLaunch)
+    }
+
+    // 6
+
+    @Test func aClosedRowBeginsOnlyOnALeftwardHorizontalDrag() {
+        func begins(_ translation: CGPoint, velocity: CGPoint = .zero, open: Bool = false) -> Bool {
+            SwipeRowGesture.shouldBegin(translation: translation, velocity: velocity, isOpen: open)
+        }
+        #expect(begins(CGPoint(x: -20, y: 2)))
+        #expect(!begins(CGPoint(x: 20, y: 2)))
+        // An open row takes a rightward drag, to close.
+        #expect(begins(CGPoint(x: 20, y: 2), open: true))
+        // Mostly vertical, either way.
+        #expect(!begins(CGPoint(x: -10, y: 30)))
+        #expect(!begins(CGPoint(x: -10, y: 30), open: true))
+        // Only vertical travel: the velocity must not stand in for the translation.
+        #expect(!begins(CGPoint(x: 0, y: 14), velocity: CGPoint(x: -400, y: 10)))
+        // No travel yet: the velocity decides.
+        #expect(begins(.zero, velocity: CGPoint(x: -400, y: 10)))
+        #expect(!begins(.zero, velocity: CGPoint(x: 400, y: 10)))
+    }
+
+    @Test func aBareNumberDoesNotNameARow() {
+        let staging = DownloadedAudioUsage.Entry(
+            root: .absDownloads, name: "JOB", bytes: 1, fileCount: 2, audioFiles: ["0.mp3", "1.mp3"], isDirectory: true
+        )
+        #expect(OtherFilesRules.displayName(entry: staging, kind: .audiobookshelfStaging, tags: nil) == "Unfinished Audiobookshelf download")
+        let leftover = DownloadedAudioUsage.Entry(root: .audiobooks, name: "L", bytes: 1, audioFiles: ["7.mp3"], isDirectory: true)
+        #expect(OtherFilesRules.displayName(entry: leftover, kind: .leftoverBook, tags: nil) == "Unknown audio")
+        let named = DownloadedAudioUsage.Entry(root: .audiobooks, name: "L", bytes: 1, audioFiles: ["01-Part 2.mp3"], isDirectory: true)
+        #expect(OtherFilesRules.displayName(entry: named, kind: .leftoverBook, tags: nil) == "Part 2")
     }
 }
