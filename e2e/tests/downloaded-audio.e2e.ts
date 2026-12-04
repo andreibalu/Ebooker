@@ -146,7 +146,7 @@ test('A backup that belongs to a book offers Restore, not Delete, and Restore br
   expect(filesIn('Audiobooks', 'E2E-Restore-Book')).toEqual([]);
 
   await tapVisibleCenter(screen.getByTestId('otherFiles.restore.Restore Part One'));
-  await tapVisibleCenter(screen.getByTestId('otherFiles.confirmRestore'));
+  await tapVisibleCenter(screen.getByTestId('otherFiles.confirmRestore').last());
   await expect(otherRow(screen, 'Restore Part One')).toBeHidden({ timeout: 30_000 });
 
   // The files are back where the book looks for them, and the transaction left nothing behind.
