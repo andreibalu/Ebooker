@@ -36,6 +36,8 @@ struct SettingsDownloadedAudioView: View {
     /// The one row whose trash button is showing.
     @State private var openRowID: String?
     @State private var pendingRemoval: PendingRemoval?
+    /// Why the last removal didn't finish, shown the way the Other files page shows its failures.
+    @State private var failure: String?
 
     private struct PendingRemoval: Identifiable {
         let bookID: UUID
@@ -104,6 +106,14 @@ struct SettingsDownloadedAudioView: View {
             Button("Cancel", role: .cancel) { openRowID = nil }
         } message: { removal in
             Text(removal.plan.message)
+        }
+        .alert(
+            "Couldn't Finish",
+            isPresented: Binding(get: { failure != nil }, set: { if !$0 { failure = nil } })
+        ) {
+            Button("OK", role: .cancel) {}
+        } message: {
+            Text(failure ?? "")
         }
         .onChange(of: scenePhase) { _, phase in
             // A background download may have moved on while the app was away.
@@ -304,11 +314,17 @@ struct SettingsDownloadedAudioView: View {
         pendingRemoval = nil
         openRowID = nil
         guard let book = liveBook(bookID) else { reloadToken += 1; return }
+        // Audiobookshelf reports a file error through `storageError` rather than throwing, so a
+        // message that appears during this removal is this removal's.
+        let storageErrorBefore = ABSDownloadManager.shared.storageError
         Task {
             do {
                 try await BookRemovalExecutor.perform(action, book: book, player: player, modelContext: modelContext)
+                let storageError = ABSDownloadManager.shared.storageError
+                if let storageError, storageError != storageErrorBefore { failure = storageError }
             } catch {
                 // The row stays: the rescan below finds its bytes still there.
+                failure = error.localizedDescription
             }
             reloadToken += 1
         }

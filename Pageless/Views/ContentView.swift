@@ -136,6 +136,9 @@ struct ContentView: View {
 
     @State private var statsToday: Date = .now
     @State private var viewModel = LibraryViewModel()
+    /// Built once when a book is picked for removal: `make` fetches and reads iCloud state, which a
+    /// computed property would repeat on every body pass while the alert is up.
+    @State private var deletePlan: BookRemovalPlan?
     @State private var browseViewModel = BrowseLibriVoxViewModel()
     @State private var absAccount = ABSAccount.shared
     @State private var absDownloads = ABSDownloadManager.shared
@@ -398,6 +401,11 @@ struct ContentView: View {
             }
         } message: { plan in
             Text(plan.message)
+        }
+        .onChange(of: viewModel.deleteCandidate?.id, initial: true) { _, _ in
+            deletePlan = viewModel.deleteCandidate.map {
+                BookRemovalPlan.make(for: $0, context: .library, modelContext: modelContext)
+            }
         }
         .confirmationDialog(
             "Reset Progress?",
@@ -1430,15 +1438,14 @@ struct ContentView: View {
     }
 
     /// The Library's removal choices for the candidate (`BookRemovalPlan`, docs/ios/library.md).
-    private var deletePlan: BookRemovalPlan? {
-        viewModel.deleteCandidate.map { BookRemovalPlan.make(for: $0, context: .library, modelContext: modelContext) }
-    }
-
     private var deleteConfirmationBinding: Binding<Bool> {
         Binding(
-            get: { viewModel.deleteCandidate != nil },
+            get: { deletePlan != nil },
             set: { newValue in
-                if !newValue { viewModel.deleteCandidate = nil }
+                if !newValue {
+                    viewModel.deleteCandidate = nil
+                    deletePlan = nil
+                }
             }
         )
     }
