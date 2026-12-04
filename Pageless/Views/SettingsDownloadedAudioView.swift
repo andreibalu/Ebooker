@@ -23,6 +23,16 @@ struct SettingsDownloadedAudioView: View {
     /// Value snapshots, never live models: a CloudKit delete while this page is open must not
     /// leave a row reading a deleted `Audiobook` (docs/ios/system-surfaces.md).
     @State private var books: [UUID: BookSnapshot] = [:]
+    /// Decoded thumbnails kept across reloads, keyed by book id and cover byte count, so a
+    /// foreground rescan decodes nothing that hasn't changed.
+    @State private var thumbnails: [ThumbnailKey: UIImage] = [:]
+    /// Bumped on returning to the foreground; `.task(id:)` cancels a scan still running.
+    @State private var reloadToken = 0
+
+    nonisolated private struct ThumbnailKey: Hashable, Sendable {
+        let id: UUID
+        let byteCount: Int
+    }
 
     private struct BookSnapshot {
         let title: String
@@ -63,10 +73,10 @@ struct SettingsDownloadedAudioView: View {
         .navigationBarBackButtonHidden(true)
         .toolbar(.hidden, for: .navigationBar)
         .settingsInteractiveBackGesture()
-        .task { await load() }
+        .task(id: reloadToken) { await load() }
         .onChange(of: scenePhase) { _, phase in
             // A background download may have moved on while the app was away.
-            if phase == .active { Task { await load() } }
+            if phase == .active { reloadToken += 1 }
         }
     }
 
@@ -190,30 +200,67 @@ struct SettingsDownloadedAudioView: View {
     /// id so a row whose book vanished between the two folds into nothing rather than a blank.
     private func load() async {
         let usage = await DownloadedAudioStorage.scan()
+        guard !Task.isCancelled else { return }
         let all = (try? modelContext.fetch(FetchDescriptor<Audiobook>())) ?? []
         let refs = all.map {
             DownloadedAudioBreakdown.BookRef(id: $0.id, folderName: $0.folderName, isInActiveLibrary: $0.isInActiveLibrary)
         }
         let result = DownloadedAudioBreakdown.attribute(usage, books: refs)
-        // Snapshot only the books that own a row; covers decode at thumbnail size.
+        // Snapshot only the books that own a row. Cover bytes are read here, on the main actor,
+        // and decoded off it, like Spotlight's thumbnails.
         let owners = Set(result.rows.compactMap { row -> UUID? in
             if case .book(let id) = row.owner { return id } else { return nil }
         })
         var lookup: [UUID: BookSnapshot] = [:]
+        var coverKeys: [UUID: ThumbnailKey] = [:]
+        var toDecode: [ThumbnailKey: Data] = [:]
         for book in all where owners.contains(book.id) && lookup[book.id] == nil {
             lookup[book.id] = BookSnapshot(
                 title: book.title,
                 author: book.author,
                 sourceTitle: LibrarySourceFilter.source(of: book).title,
-                cover: book.coverArtData
-                    .flatMap(UIImage.init(data:))?
-                    .preparingThumbnail(of: CGSize(width: 192, height: 192))
+                cover: nil
+            )
+            if let data = book.coverArtData {
+                let key = ThumbnailKey(id: book.id, byteCount: data.count)
+                coverKeys[book.id] = key
+                if thumbnails[key] == nil { toDecode[key] = data }
+            }
+        }
+        let decoded = await Self.decodeThumbnails(toDecode)
+        guard !Task.isCancelled else { return }
+        var kept: [ThumbnailKey: UIImage] = [:]
+        for key in coverKeys.values {
+            if let image = thumbnails[key] ?? decoded[key] { kept[key] = image }
+        }
+        thumbnails = kept
+        for (id, key) in coverKeys {
+            guard let snapshot = lookup[id], let image = kept[key] else { continue }
+            lookup[id] = BookSnapshot(
+                title: snapshot.title,
+                author: snapshot.author,
+                sourceTitle: snapshot.sourceTitle,
+                cover: image
             )
         }
         books = lookup
         withAnimation(AppMotion.stateChangeAnimation(reduceMotion: reduceMotion)) {
             breakdown = result
         }
+    }
+}
+
+extension SettingsDownloadedAudioView {
+    /// Full-size cover decodes cost tens of milliseconds each; keep them off the main actor.
+    @concurrent
+    private static func decodeThumbnails(_ covers: [ThumbnailKey: Data]) async -> [ThumbnailKey: UIImage] {
+        var result: [ThumbnailKey: UIImage] = [:]
+        for (key, data) in covers {
+            if let image = UIImage(data: data)?.preparingThumbnail(of: CGSize(width: 192, height: 192)) {
+                result[key] = image
+            }
+        }
+        return result
     }
 }
 
