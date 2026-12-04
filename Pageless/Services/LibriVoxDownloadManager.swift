@@ -165,6 +165,11 @@ final class LibriVoxDownloadManager {
 
     private(set) var entries: [String: Entry] = [:]
 
+    /// `entries` with progress floored to whole percent. The Library grid reads this instead of
+    /// `entries`, so a byte callback that doesn't move the percent doesn't redraw the grid.
+    /// Every path that writes `entries` republishes it (`synchronizeActivity()` does).
+    private(set) var libraryEntries: [String: Entry] = [:]
+
     typealias CompletionRemoval = @MainActor @Sendable (
         _ remove: @escaping @MainActor @Sendable () -> Void
     ) async -> Void
@@ -244,6 +249,31 @@ final class LibriVoxDownloadManager {
         entries[catalogID]
     }
 
+    func libraryEntry(for catalogID: String) -> Entry? {
+        libraryEntries[catalogID]
+    }
+
+    /// The entry with its track fraction trimmed so `progress` lands on a whole percent (floored,
+    /// so 100 % means every byte is in).
+    static func quantizedForLibrary(_ entry: Entry) -> Entry {
+        var quantized = entry
+        guard entry.totalTracks > 0 else {
+            quantized.currentTrackFraction = 0
+            return quantized
+        }
+        let percent = (entry.progress * 100).rounded(.down) / 100
+        quantized.currentTrackFraction = min(
+            1,
+            max(0, percent * Double(entry.totalTracks) - Double(entry.completedTracks))
+        )
+        return quantized
+    }
+
+    private func publishLibraryEntries() {
+        let next = entries.mapValues(Self.quantizedForLibrary)
+        if next != libraryEntries { libraryEntries = next }
+    }
+
     /// Registers synchronously before the executor is allowed to begin preparation.
     @discardableResult
     func start(request: Request) -> Bool {
@@ -288,6 +318,7 @@ final class LibriVoxDownloadManager {
             return true
         }
 
+        publishLibraryEntries()
         let attempt = (attempts[request.catalogID] ?? 0) &+ 1
         attempts[request.catalogID] = attempt
         tasks[request.catalogID] = makeTask(request: request, attempt: attempt)
@@ -373,6 +404,7 @@ final class LibriVoxDownloadManager {
             return true
         }
 
+        publishLibraryEntries()
         let attempt = (attempts[catalogID] ?? 0) &+ 1
         attempts[catalogID] = attempt
         tasks[catalogID] = makeTask(request: entry.request, attempt: attempt)
@@ -564,6 +596,7 @@ final class LibriVoxDownloadManager {
     }
 
     private func synchronizeActivity() {
+        publishLibraryEntries()
         if let activityHub {
             activityHub.update(source: .librivox, entries: Array(entries.values))
             return

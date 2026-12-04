@@ -53,7 +53,7 @@ Settings uses no system blue or green. Amber is for icons and filled buttons (`S
 
 `UnpagedRoute` parses the `unpaged` URL scheme and Spotlight `CSSearchableItemActionType` activities (`UnpagedRouter.open(userActivity:)` on `PagelessRootView`, held in `router.pendingRoute` so cold launches keep them until `onboarding.isComplete`):
 
-- `unpaged://resume` (play latest via `AppDelegate.playLatestBook()`), `unpaged://library`, and `unpaged://library/downloads` (the Library tab's pinned downloads section).
+- `unpaged://resume` (play latest via `AppDelegate.playLatestBook()`), `unpaged://library`, and `unpaged://library/downloads` (the Library tab, scrolled to its downloading cards; `library.md` → Downloads on the cards).
 - `unpaged://book/<uuid>` and `unpaged://moment/<uuid>` (and Spotlight taps mapped from `book.<uuid>` / `moment.<uuid>`), resolved via `UnpagedRouteDestination.resolve` with `isDeleted`-safe lookups and `LibraryBookVisibility` — **never autoplays**:
   - Visible book → `AudiobookDetailView`.
   - Moment of a visible book → `AudiobookDetailView` with the moments list expanded, filters cleared if they hid it, scrolled and outlined in amber (`audiobookDetail.highlightedMoment`).

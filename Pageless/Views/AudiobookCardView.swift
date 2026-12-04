@@ -10,7 +10,9 @@ struct AudiobookCardView: View {
     let audiobook: Audiobook
     let isCurrentlyPlaying: Bool
     let isLoadingPlayback: Bool
-    let downloadEntry: LibriVoxDownloadManager.Entry?
+    /// The book's LibriVox or Audiobookshelf download. The cover's overlay is drawn by the grid
+    /// on the card's link (`LibraryDownloadCoverOverlay`); the card shows the caption.
+    let downloadState: LibraryDownloadState?
 
     @Environment(\.modelContext) private var modelContext
     @State private var folderSizeMB: Int?
@@ -98,6 +100,9 @@ struct AudiobookCardView: View {
                     }
                 }
             }
+            // The badges' Spacers would otherwise take any extra height the grid row offers and
+            // push the heart below the cover; the download overlay relies on this height too.
+            .frame(height: LibraryCardMetrics.coverHeight)
 
             VStack(alignment: .leading, spacing: 4) {
                 Text(audiobook.title)
@@ -118,21 +123,23 @@ struct AudiobookCardView: View {
                         .font(.caption2)
                         .foregroundStyle(.secondary)
 
-                    if let status = LibriVoxDownloadPresentation.cardStatus(
-                        entry: downloadEntry,
-                        isStreamingOnly: audiobook.isStreamingOnly
-                    ) {
+                    // A finished download goes straight back to the size: "Downloaded" would
+                    // truncate beside the duration for the two seconds the entry lingers.
+                    if let downloadState, downloadState.phase != .complete {
+                        Text("·")
+                            .font(.caption2)
+                            .foregroundStyle(.secondary)
+                        LibraryDownloadCaption(state: downloadState)
+                    } else if audiobook.isStreamingOnly {
                         Text("·")
                             .font(.caption2)
                             .foregroundStyle(.secondary)
                         HStack(spacing: 2) {
-                            Image(systemName: downloadEntry == nil
-                                  ? "antenna.radiowaves.left.and.right"
-                                  : "arrow.down.circle")
+                            Image(systemName: "antenna.radiowaves.left.and.right")
                                 .font(.caption2)
                                 .foregroundStyle(.secondary)
                                 .accessibilityHidden(true)
-                            Text(status)
+                            Text("Stream")
                                 .font(.caption2)
                                 .foregroundStyle(.secondary)
                         }
@@ -146,9 +153,20 @@ struct AudiobookCardView: View {
                             .foregroundStyle(.secondary)
                     }
                 }
+
+                if downloadState?.phase == .failed, let message = downloadState?.failureMessage {
+                    Text(message)
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(2)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
             }
             // Half-width grid card: past accessibility1 the title fits two or three letters a line.
             .dynamicTypeSize(...DynamicTypeSize.accessibility1)
+
+            // A taller neighbour stretches the card; the capsule stays on its bottom edge.
+            Spacer(minLength: 0)
 
             // Custom slim progress capsule
             GeometryReader { geo in
@@ -163,8 +181,12 @@ struct AudiobookCardView: View {
             }
             .frame(height: 4)
         }
-        .padding(14)
-        .background(Color.cardWhite, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+        .padding(LibraryCardMetrics.padding)
+        .frame(maxHeight: .infinity, alignment: .top)
+        .background(
+            Color.cardWhite,
+            in: RoundedRectangle(cornerRadius: LibraryCardMetrics.cardCornerRadius, style: .continuous)
+        )
         .shadow(color: .black.opacity(0.07), radius: 12, x: 0, y: 4)
         .alert("Could Not Save Favorite", isPresented: Binding(
             get: { favoriteSaveError != nil },
@@ -174,7 +196,8 @@ struct AudiobookCardView: View {
         } message: {
             Text(favoriteSaveError ?? "")
         }
-        .onAppear {
+        // Re-measured when a download lands, not only on appear.
+        .task(id: audiobook.isDownloaded && (downloadState == nil || downloadState?.phase == .complete)) {
             folderSizeMB = LibraryImportService.folderSizeMB(for: audiobook)
         }
     }
@@ -183,19 +206,26 @@ struct AudiobookCardView: View {
         // Use a fixed-size container as the layout anchor, then overlay the image.
         // This prevents scaledToFill from inflating the card height via its ideal size.
         Color.clear
-            .frame(maxWidth: .infinity, minHeight: 185, maxHeight: 185)
+            .frame(
+                maxWidth: .infinity,
+                minHeight: LibraryCardMetrics.coverHeight,
+                maxHeight: LibraryCardMetrics.coverHeight
+            )
             .overlay {
-                if let coverArtData = audiobook.coverArtData,
-                   let image = UIImage(data: coverArtData)
-                {
-                    Image(uiImage: image)
-                        .resizable()
-                        .scaledToFill()
-                } else {
-                    GeneratedCoverView(title: audiobook.title)
+                Group {
+                    if let coverArtData = audiobook.coverArtData,
+                       let image = UIImage(data: coverArtData)
+                    {
+                        Image(uiImage: image)
+                            .resizable()
+                            .scaledToFill()
+                    } else {
+                        GeneratedCoverView(title: audiobook.title)
+                    }
                 }
+                .libraryDownloadCoverTreatment(downloadState)
             }
-            .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+            .clipShape(RoundedRectangle(cornerRadius: LibraryCardMetrics.coverCornerRadius, style: .continuous))
     }
 
 }

@@ -138,6 +138,9 @@ struct ContentView: View {
     @State private var viewModel = LibraryViewModel()
     @State private var browseViewModel = BrowseLibriVoxViewModel()
     @State private var absAccount = ABSAccount.shared
+    @State private var absDownloads = ABSDownloadManager.shared
+    /// Pairs a fresh download's placeholder card with the book card that replaces it.
+    @Namespace private var downloadCardNamespace
     @State private var isABSConnectPresented = false
     @State private var selectedTab: LibraryTab = .favorites
     @State private var didApplyInitialTab = false
@@ -173,8 +176,9 @@ struct ContentView: View {
     private let screenHeight = UIScreen.main.bounds.height
 
     var body: some View {
+        // `libraryEntry` moves only by whole percents, so a byte callback doesn't redraw the grid.
         let overview = LibraryOverview(books: audiobooks) { audiobook in
-            audiobook.catalogId.flatMap(downloadManager.entry(for:))
+            audiobook.catalogId.flatMap(downloadManager.libraryEntry(for:))
         }
         ZStack(alignment: .top) {
             VStack(spacing: 0) {
@@ -1000,21 +1004,21 @@ struct ContentView: View {
     private func booksScroll(for tab: LibraryTab, _ overview: LibraryOverview) -> some View {
         let filter = effectiveLibraryFilter(showingSource: overview.showsSource)
         let books = displayedBooks(for: tab, overview, filter: filter)
+        let placeholders = tab == .allBooks ? downloadPlaceholders(visibleBooks: overview.visibleBooks) : []
         ScrollViewReader { proxy in
             ScrollView {
                 LazyVStack(spacing: 16) {
                     if tab == .allBooks {
-                        ABSDownloadsSection()
-                        LibriVoxDownloadSection { catalogID in
-                            selectedLibraryDownloadBook = browseViewModel.catalogBook(
-                                id: catalogID,
-                                modelContext: modelContext
-                            )
-                        }
+                        // `unpaged://library/downloads` lands here when placeholders lead the grid
+                        // or no downloading card is shown. It keeps the gap the pinned downloads
+                        // section's anchor left above the grid.
+                        Color.clear
+                            .frame(height: 0)
+                            .id("library-downloads")
                     }
                     if tab == .favorites { readingActivityHeader }
 
-                    if books.isEmpty {
+                    if books.isEmpty && placeholders.isEmpty {
                         if tab == .allBooks, filter.isActive, !overview.visibleBooks.isEmpty {
                             noMatchingBooksState
                                 .padding(.top, 24)
@@ -1024,9 +1028,21 @@ struct ContentView: View {
                         }
                     } else {
                         LazyVGrid(columns: gridColumns, spacing: 16) {
-                            ForEach(books) { audiobook in
-                                audiobookGridItem(audiobook)
+                            // Downloads that have no book yet lead the grid, outside filters and sort.
+                            ForEach(placeholders) { placeholder in
+                                placeholderGridItem(placeholder)
                             }
+                            ForEach(books) { audiobook in
+                                audiobookGridItem(audiobook, tab: tab)
+                            }
+                        }
+                        .animation(
+                            AppMotion.stateChangeAnimation(reduceMotion: reduceMotion),
+                            value: placeholders.map(\.id)
+                        )
+                        if books.isEmpty, tab == .allBooks, filter.isActive, !overview.visibleBooks.isEmpty {
+                            noMatchingBooksState
+                                .padding(.top, 8)
                         }
                     }
                 }
@@ -1038,10 +1054,140 @@ struct ContentView: View {
             .task(id: isDownloadScrollPending) {
                 guard tab == .allBooks, isDownloadScrollPending else { return }
                 await Task.yield()
-                proxy.scrollTo("library-downloads", anchor: .top)
+                if placeholders.isEmpty,
+                   let downloading = books.first(where: { libraryDownloadState(for: $0) != nil }) {
+                    proxy.scrollTo(downloading.id, anchor: .top)
+                } else {
+                    proxy.scrollTo("library-downloads", anchor: .top)
+                }
                 isDownloadScrollPending = false
             }
         }
+    }
+
+    // MARK: - Download cards
+
+    /// A fresh LibriVox download, shown as a card before its book exists.
+    private struct DownloadPlaceholder: Identifiable {
+        let id: String
+        let title: String
+        let author: String
+        let durationSeconds: Double?
+        let state: LibraryDownloadState
+    }
+
+    /// Fresh downloads with no visible book yet. A finished entry lingers a moment after its book
+    /// appears, so any catalog id a visible book already carries is left out.
+    private func downloadPlaceholders(visibleBooks: [Audiobook]) -> [DownloadPlaceholder] {
+        let fresh = downloadManager.libraryEntries.values.filter { $0.target == .fresh }
+        guard !fresh.isEmpty else { return [] }
+        let visibleCatalogIDs = Set(visibleBooks.compactMap(\.catalogId))
+        return fresh
+            .filter { !visibleCatalogIDs.contains($0.catalogID) }
+            .sorted {
+                $0.metadata.title.localizedStandardCompare($1.metadata.title) == .orderedAscending
+            }
+            .map { entry in
+                let catalog = browseViewModel.catalogBook(id: entry.catalogID, modelContext: modelContext)
+                return DownloadPlaceholder(
+                    id: entry.catalogID,
+                    title: entry.metadata.title,
+                    author: catalog?.authorDisplay ?? "",
+                    durationSeconds: catalog.map { Double($0.totalTimeSecs) },
+                    state: LibraryDownloadState(libriVox: entry)
+                )
+            }
+    }
+
+    /// The book's LibriVox or Audiobookshelf download. iCloud audio downloads never show here:
+    /// those books are hidden from the Library tab until their audio is back.
+    private func libraryDownloadState(for book: Audiobook) -> LibraryDownloadState? {
+        if let catalogID = book.catalogId, let entry = downloadManager.libraryEntry(for: catalogID) {
+            return LibraryDownloadState(libriVox: entry)
+        }
+        guard book.isAudiobookshelfBook else { return nil }
+        return LibraryDownloadState.audiobookshelf(bookID: book.id, manager: absDownloads)
+    }
+
+    private func downloadActions(for state: LibraryDownloadState) -> LibraryDownloadActions {
+        switch state.source {
+        case .librivox(let catalogID):
+            LibraryDownloadActions(
+                cancel: { Task { await downloadManager.cancel(catalogID: catalogID) } },
+                retry: { downloadManager.retry(catalogID: catalogID) },
+                remove: { downloadManager.dismiss(catalogID: catalogID) }
+            )
+        case .audiobookshelf(let bookID):
+            LibraryDownloadActions(
+                cancel: { Task { await absDownloads.cancel(bookID) } },
+                retry: { Task { await absDownloads.retry(bookID) } },
+                remove: { Task { await absDownloads.cancel(bookID) } }
+            )
+        }
+    }
+
+    /// The cover overlay, laid over the card's cover from outside the link's label.
+    private func downloadOverlay(
+        _ state: LibraryDownloadState?,
+        title: String,
+        key: String
+    ) -> some View {
+        LibraryDownloadCoverOverlay(
+            state: state,
+            title: title,
+            actions: state.map(downloadActions(for:)) ?? LibraryDownloadActions(
+                cancel: {}, retry: {}, remove: {}
+            ),
+            accessibilityKey: key
+        )
+        .frame(height: LibraryCardMetrics.coverHeight)
+        .padding([.horizontal, .top], LibraryCardMetrics.padding)
+    }
+
+    @ViewBuilder
+    private func downloadMenuItems(_ state: LibraryDownloadState?) -> some View {
+        if let state {
+            let actions = downloadActions(for: state)
+            if state.canCancel {
+                Button("Cancel Download", systemImage: "stop.circle", role: .destructive) {
+                    actions.cancel()
+                }
+            } else if state.phase == .failed {
+                Button("Retry Download", systemImage: "arrow.clockwise") { actions.retry() }
+                Button("Remove Failed Download", systemImage: "xmark.circle", role: .destructive) {
+                    actions.remove()
+                }
+            }
+        }
+    }
+
+    private func placeholderGridItem(_ placeholder: DownloadPlaceholder) -> some View {
+        let actions = downloadActions(for: placeholder.state)
+        return Button {
+            selectedLibraryDownloadBook = browseViewModel.catalogBook(
+                id: placeholder.id,
+                modelContext: modelContext
+            )
+        } label: {
+            LibraryDownloadPlaceholderCard(
+                title: placeholder.title,
+                author: placeholder.author,
+                durationSeconds: placeholder.durationSeconds,
+                state: placeholder.state
+            )
+        }
+        .buttonStyle(.plain)
+        .accessibilityElement(children: .combine)
+        .accessibilityValue(placeholder.state.accessibilityValue)
+        .accessibilityHint("Opens book details")
+        .accessibilityIdentifier("library.download.placeholder.\(placeholder.id)")
+        .modifier(DownloadCardActions(state: placeholder.state, actions: actions))
+        .overlay(alignment: .top) {
+            downloadOverlay(placeholder.state, title: placeholder.title, key: placeholder.id)
+        }
+        .contextMenu { downloadMenuItems(placeholder.state) }
+        .matchedGeometryEffect(id: "download.\(placeholder.id)", in: downloadCardNamespace)
+        .transition(AppMotion.stateTransition(reduceMotion: reduceMotion, anchor: .center))
     }
 
     @ViewBuilder
@@ -1072,19 +1218,33 @@ struct ContentView: View {
         }
     }
 
-    private func audiobookGridItem(_ audiobook: Audiobook) -> some View {
+    private func audiobookGridItem(_ audiobook: Audiobook, tab: LibraryTab) -> some View {
+        let downloadState = libraryDownloadState(for: audiobook)
         // By value, so the detail screen stays when the book leaves the filter (played, finished).
-        NavigationLink(value: LibraryBookRoute(book: audiobook)) {
+        return NavigationLink(value: LibraryBookRoute(book: audiobook)) {
             AudiobookCardView(
                 audiobook: audiobook,
                 isCurrentlyPlaying: player.currentAudiobook?.id == audiobook.id,
                 isLoadingPlayback: player.isLoadingPlayback(for: audiobook),
-                downloadEntry: audiobook.catalogId.flatMap(downloadManager.entry(for:))
+                downloadState: downloadState
             )
         }
         .buttonStyle(.plain)
         .accessibilityIdentifier("book.card.\(audiobook.folderName)")
+        .accessibilityValue(downloadState?.accessibilityValue ?? "")
+        .modifier(DownloadCardActions(state: downloadState, actions: downloadState.map(downloadActions(for:))))
+        // Outside the link's label, so the ring's tap never opens the book.
+        .overlay(alignment: .top) {
+            downloadOverlay(downloadState, title: audiobook.title, key: audiobook.folderName)
+        }
+        .modifier(PlaceholderMatch(
+            id: audiobook.catalogId.map { "download.\($0)" },
+            namespace: downloadCardNamespace,
+            isEnabled: tab == .allBooks
+        ))
         .contextMenu {
+            downloadMenuItems(downloadState)
+
             Button("Resume", systemImage: "play.fill") {
                 if audiobook.isStreamingOnly {
                     openPlayer()
@@ -1314,7 +1474,7 @@ struct ContentView: View {
         // exact row; Cloud Library remains their normal home.
         if tab == .favorites {
             let favorites = LibraryBookVisibility.visibleBooks(in: audiobooks, tab: .favorites) { audiobook in
-                audiobook.catalogId.flatMap(downloadManager.entry(for:))
+                audiobook.catalogId.flatMap(downloadManager.libraryEntry(for:))
             }
             return viewModel.sorted(favorites, by: favoritesSortRaw, reversed: favoritesSortReversed)
         }
@@ -1443,4 +1603,41 @@ struct ContentView: View {
 private struct RoutedBookDetail: Hashable {
     let book: Audiobook
     let highlightMomentID: UUID?
+}
+
+/// VoiceOver's actions for a card's download: the same as the ring and the context menu.
+private struct DownloadCardActions: ViewModifier {
+    let state: LibraryDownloadState?
+    let actions: LibraryDownloadActions?
+
+    func body(content: Content) -> some View {
+        content.accessibilityActions {
+            if let state, let actions {
+                if state.canCancel {
+                    Button("Cancel Download") { actions.cancel() }
+                }
+                if state.phase == .failed {
+                    Button("Retry Download") { actions.retry() }
+                    Button("Remove Failed Download") { actions.remove() }
+                }
+            }
+        }
+    }
+}
+
+/// Gives a free book's Library card the id its download placeholder used, so the placeholder
+/// turns into the card without a jump. Only on the Library page: Favorites shares the namespace
+/// and would show the same book twice.
+private struct PlaceholderMatch: ViewModifier {
+    let id: String?
+    let namespace: Namespace.ID
+    let isEnabled: Bool
+
+    func body(content: Content) -> some View {
+        if isEnabled, let id {
+            content.matchedGeometryEffect(id: id, in: namespace)
+        } else {
+            content
+        }
+    }
 }

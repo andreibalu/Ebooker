@@ -26,10 +26,19 @@ final class ABSDownloadManager: NSObject {
     private(set) var jobs: [UUID: ABSDownloadJob] = [:]
     private(set) var fractions: [UUID: Double] = [:]
     private(set) var storageError: String?
+    /// `progress(for:)` floored to whole percent, per job. The Library grid reads this instead of
+    /// `fractions`, so a byte callback that doesn't move the percent doesn't redraw the grid.
+    private(set) var libraryProgress: [UUID: Double] = [:]
     @ObservationIgnored private var context: ModelContext?
     @ObservationIgnored private var scheduling: Set<UUID> = []
-    @ObservationIgnored private var preparing: Set<UUID> = []
-    @ObservationIgnored private var completedActivityEntries: [UUID: DownloadActivityItem] = [:]
+    /// Jobs `schedule` leaves alone. Only the DEBUG E2E fixture (`e2eHold`) fills it; empty otherwise.
+    @ObservationIgnored private var heldJobIDs: Set<UUID> = []
+    /// Books whose `start` is checking the connection, before a job exists. Observed: the Library
+    /// card shows them as preparing.
+    private var preparing: Set<UUID> = []
+    /// Jobs that just finished, kept about two seconds for the Live Activity. Observed: the Library
+    /// card animates its completion from it, because `finalize` clears `jobs` at once.
+    private var completedActivityEntries: [UUID: DownloadActivityItem] = [:]
     /// Jobs that failed during this launch. A failure restored from the manifest stays out of the
     /// Live Activity: reported, it would outrank a later `.complete` and pin the activity.
     @ObservationIgnored private var jobsFailedThisSession: Set<UUID> = []
@@ -117,7 +126,20 @@ final class ABSDownloadManager: NSObject {
         return abs(next - (lastReported ?? 0)) >= 0.02
     }
 
+    func isPreparing(_ bookID: UUID) -> Bool { preparing.contains(bookID) }
+
+    func isCompleting(_ bookID: UUID) -> Bool { completedActivityEntries[bookID] != nil }
+
+    private func publishLibraryProgress() {
+        var next: [UUID: Double] = [:]
+        for bookID in jobs.keys {
+            next[bookID] = (progress(for: bookID) * 100).rounded(.down) / 100
+        }
+        if next != libraryProgress { libraryProgress = next }
+    }
+
     private func reportActivity() {
+        publishLibraryProgress()
         let entries = Self.activityEntries(
             jobs: Array(jobs.values),
             fractions: fractions,
@@ -298,7 +320,8 @@ final class ABSDownloadManager: NSObject {
 
     private func schedule(_ job: ABSDownloadJob, client: AudiobookshelfClient? = nil) async {
         let client = client ?? ABSAccount.shared.client
-        guard jobs[job.bookID]?.id == job.id, !scheduling.contains(job.id) else { return }
+        guard jobs[job.bookID]?.id == job.id, !scheduling.contains(job.id),
+              !heldJobIDs.contains(job.id) else { return }
         scheduling.insert(job.id)
         defer { scheduling.remove(job.id) }
         guard let index = job.tracks.indices.first(where: { !job.completed.contains($0) }) else { await finalize(job); return }
@@ -405,6 +428,20 @@ final class ABSDownloadManager: NSObject {
     }
 }
 
+#if DEBUG
+extension ABSDownloadManager {
+    /// E2E only (`-e2e-download-cards`): a job held at a fixed fraction that never starts a transfer.
+    /// Its manifest is written, so Cancel removes it the usual way.
+    func e2eHold(_ job: ABSDownloadJob, fraction: Double) {
+        heldJobIDs.insert(job.id)
+        try? persist(job)
+        jobs[job.bookID] = job
+        fractions[job.bookID] = fraction
+        reportActivity()
+    }
+}
+#endif
+
 extension ABSDownloadManager: URLSessionDownloadDelegate {
     nonisolated func urlSession(_ session: URLSession, downloadTask: URLSessionDownloadTask,
                                didWriteData bytesWritten: Int64, totalBytesWritten: Int64,
@@ -415,6 +452,7 @@ extension ABSDownloadManager: URLSessionDownloadDelegate {
             let nextFraction = totalBytesExpectedToWrite > 0
                 ? min(1, Double(totalBytesWritten) / Double(totalBytesExpectedToWrite)) : 0
             fractions[job.bookID] = nextFraction
+            publishLibraryProgress()
             if Self.shouldReportFraction(next: nextFraction, lastReported: lastReportedFractions[job.bookID]) {
                 lastReportedFractions[job.bookID] = nextFraction
                 reportActivity()

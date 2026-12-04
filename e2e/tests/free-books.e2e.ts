@@ -214,10 +214,14 @@ test('the downloads link opens Library at the download, and cancelling it leaves
     const open = screen.getByRole('button', 'Open');
     await expect.poll(() => open.isVisible(), { timeout: 3_000 }).toBe(true).catch(() => undefined);
     if (await open.isVisible()) await open.tap();
-    await expect(screen.getByText('Downloads · 1').first()).toBeVisible({ timeout: 15_000 });
-    await expect(screen.getByText('War of the Worlds', { exact: true }).first()).toBeVisible();
-    await screen.getByRole('button', 'Cancel download').tap();
-    await expect(screen.getByText('Downloads · 1')).toBeHidden({ timeout: 30_000 });
+    // A fresh download has no book yet, so Library shows a placeholder card with its ring.
+    const placeholder = screen.getByTestId('library.download.placeholder.436');
+    await expect(placeholder).toBeVisible({ timeout: 15_000 });
+    await expect(placeholder).toHaveAccessibleName(/^War of the Worlds, /);
+    await tapVisibleCenter(screen.getByTestId('library.download.ring.436'));
+    // The ring and the dialog's button share a name; the dialog's comes last.
+    await tapVisibleCenter(screen.getByRole('button', 'Cancel Download').last());
+    await expect(placeholder).toBeHidden({ timeout: 30_000 });
     await expect(screen.getByText('War of the Worlds', { exact: true })).toBeHidden();
 
     await device.openApp(bundle, { relaunch: true, launchArguments: online });

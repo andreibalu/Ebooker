@@ -178,8 +178,15 @@ final class AppDelegate: NSObject, UIApplicationDelegate {
             modelContext: modelContainer.mainContext
         )
         #endif
+        #if DEBUG
+        let runtimeCoordinator: LibriVoxDownloadCoordinating = E2EFixtures.downloadCardsCoordinator(
+            modelContext: modelContainer.mainContext
+        ) ?? libriVoxDownloadCoordinator
+        #else
+        let runtimeCoordinator: LibriVoxDownloadCoordinating = libriVoxDownloadCoordinator
+        #endif
         self.libriVoxDownloadRuntime = LibriVoxDownloadRuntime(
-            coordinator: libriVoxDownloadCoordinator,
+            coordinator: runtimeCoordinator,
             activityController: DownloadLiveActivityController(),
             isAppActive: { UIApplication.shared.applicationState == .active }
         )
@@ -205,6 +212,12 @@ final class AppDelegate: NSObject, UIApplicationDelegate {
         // the Inbox here.
         LibraryMutationTransaction.sweepInterruptedTransactions(rootURL: LibraryMutationTransaction.defaultAudiobooksRoot())
         ABSDownloadManager.shared.configure(context: modelContainer.mainContext)
+        #if DEBUG
+        E2EFixtures.startDownloadCards(
+            libriVox: libriVoxDownloadRuntime.manager,
+            context: modelContainer.mainContext
+        )
+        #endif
         ABSBookmarkSync.shared.configure(modelContainer: modelContainer)
         FingerprintBackfillService.runIfNeeded(modelContainer: modelContainer)
         OrphanDetectionService.runIfNeeded(modelContainer: modelContainer)

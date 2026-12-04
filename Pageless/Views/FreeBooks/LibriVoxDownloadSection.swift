@@ -47,28 +47,6 @@ struct LibriVoxDownloadPresentation {
     var canCancel: Bool { entry.phase == .preparing || entry.phase == .downloading }
     var canRetry: Bool { entry.phase == .failed }
     var canDismiss: Bool { entry.phase == .failed }
-
-    static func cardStatus(
-        entry: LibriVoxDownloadManager.Entry?,
-        isStreamingOnly: Bool
-    ) -> String? {
-        guard let entry else { return isStreamingOnly ? "Stream" : nil }
-        switch entry.phase {
-        case .preparing: return "Preparing"
-        case .downloading:
-            let presentation = LibriVoxDownloadPresentation(entry: entry)
-            if presentation.isFinishing {
-                return "Finishing download"
-            }
-            if let currentTrackNumber = presentation.currentTrackNumber {
-                return "Downloading track \(currentTrackNumber) of \(entry.totalTracks)"
-            }
-            return "Downloading"
-        case .cancelling: return "Cancelling"
-        case .failed: return "Download Failed"
-        case .complete: return "Downloaded"
-        }
-    }
 }
 
 @MainActor
@@ -87,7 +65,7 @@ struct LibriVoxDownloadAnimationKey: Equatable {
     }
 }
 
-/// Shared, compact download surface used by Shelves and the Library tab.
+/// The compact download list at the top of Shelves. The Library tab shows downloads on its cards.
 struct LibriVoxDownloadSection: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(LibriVoxDownloadManager.self) private var manager
@@ -111,10 +89,6 @@ struct LibriVoxDownloadSection: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            Color.clear
-                .frame(height: 0)
-                .id("library-downloads")
-
             if !entries.isEmpty {
                 HStack(spacing: 10) {
                     Text("Downloads · \(entries.count)")
