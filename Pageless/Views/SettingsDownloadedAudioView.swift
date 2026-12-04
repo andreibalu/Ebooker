@@ -17,6 +17,8 @@ struct SettingsDownloadedAudioView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     @State private var breakdown: DownloadedAudioBreakdown?
+    /// Grows a little with the text, so the cover never shrinks to a speck beside a large title.
+    @ScaledMetric(relativeTo: .subheadline) private var scaledCoverSide: CGFloat = 42
     @State private var books: [UUID: Audiobook] = [:]
 
     var body: some View {
@@ -67,7 +69,8 @@ struct SettingsDownloadedAudioView: View {
                     ForEach(Array(breakdown.rows.enumerated()), id: \.element.id) { index, row in
                         if index > 0 {
                             // Inset to the text column, like a system list.
-                            SettingsHairline().padding(.leading, 70)
+                            SettingsHairline()
+                                .padding(.leading, DownloadedAudioRow<EmptyView>.textInset(coverSide: coverSide))
                         }
                         rowView(row)
                     }
@@ -83,6 +86,8 @@ struct SettingsDownloadedAudioView: View {
                 .padding(.top, 10)
         }
     }
+
+    private var coverSide: CGFloat { min(scaledCoverSide, 64) }
 
     private func summary(_ breakdown: DownloadedAudioBreakdown) -> some View {
         let bookCount = breakdown.rows.filter { $0.owner != .other }.count
@@ -128,7 +133,8 @@ struct SettingsDownloadedAudioView: View {
                     title: book.title,
                     detail: detail(for: book, isDownloading: row.isDownloading),
                     bytes: row.bytes,
-                    identifier: "downloadedAudio.row.\(book.title)"
+                    identifier: "downloadedAudio.row.\(book.title)",
+                    coverSide: coverSide
                 ) {
                     SearchBookCover(book: book)
                 }
@@ -138,7 +144,8 @@ struct SettingsDownloadedAudioView: View {
                 title: "Other files",
                 detail: "Not part of a book in your library",
                 bytes: row.bytes,
-                identifier: "downloadedAudio.other"
+                identifier: "downloadedAudio.other",
+                coverSide: coverSide
             ) {
                 ZStack {
                     SettingsDesign.chipFill
@@ -183,18 +190,24 @@ private struct DownloadedAudioRow<Cover: View>: View {
     let detail: String
     let bytes: Int64
     let identifier: String
+    let coverSide: CGFloat
     @ViewBuilder var cover: Cover
 
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
-    /// Grows a little with the text, so the cover never shrinks to a speck beside a large title.
-    @ScaledMetric(relativeTo: .subheadline) private var coverSide: CGFloat = 42
+
+    private static var horizontalPadding: CGFloat { 14 }
+    private static var spacing: CGFloat { 14 }
+
+    /// Where the text column starts, so separators line up with it at every text size.
+    static func textInset(coverSide: CGFloat) -> CGFloat {
+        horizontalPadding + coverSide + spacing
+    }
 
     var body: some View {
         let stacked = dynamicTypeSize.isAccessibilitySize
-        let side = min(coverSide, 64)
-        HStack(alignment: stacked ? .top : .center, spacing: 14) {
+        HStack(alignment: stacked ? .top : .center, spacing: Self.spacing) {
             cover
-                .frame(width: side, height: side)
+                .frame(width: coverSide, height: coverSide)
                 .clipShape(RoundedRectangle(cornerRadius: 7, style: .continuous))
                 .overlay {
                     RoundedRectangle(cornerRadius: 7, style: .continuous)
@@ -215,7 +228,7 @@ private struct DownloadedAudioRow<Cover: View>: View {
                 size
             }
         }
-        .padding(.horizontal, 14)
+        .padding(.horizontal, Self.horizontalPadding)
         .padding(.vertical, 11)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("\(title), \(detail)")

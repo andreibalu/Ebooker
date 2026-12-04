@@ -1029,12 +1029,7 @@ private struct SettingsShortcutsRow: View {
 
     private func shortcutLine(_ shortcut: Shortcut) -> some View {
         HStack(alignment: .firstTextBaseline, spacing: 10) {
-            Image(systemName: shortcut.symbol)
-                .font(.footnote.weight(.semibold))
-                .foregroundStyle(SettingsDesign.secondaryLabel)
-                .frame(width: 20)
-                .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
-                .accessibilityHidden(true)
+            glyph(shortcut.symbol)
             VStack(alignment: .leading, spacing: 1) {
                 Text(shortcut.title)
                     .font(.footnote.weight(.semibold))
@@ -1052,16 +1047,24 @@ private struct SettingsShortcutsRow: View {
         .accessibilityIdentifier("settings.shortcuts.\(shortcut.id)")
     }
 
-    /// The Action Button runs a shortcut picked in iOS Settings; there is no link into that page.
-    private var actionButtonNote: some View {
-        HStack(alignment: .firstTextBaseline, spacing: 10) {
-            Image(systemName: "button.programmable")
+    /// A small leading symbol in the text column's gutter. At accessibility sizes the lines take
+    /// the whole width and the symbols go: capped, they shrink to specks beside the large text.
+    @ViewBuilder
+    private func glyph(_ symbol: String) -> some View {
+        if !dynamicTypeSize.isAccessibilitySize {
+            Image(systemName: symbol)
                 .font(.footnote.weight(.semibold))
                 .foregroundStyle(SettingsDesign.secondaryLabel)
                 .frame(width: 20)
-                .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
                 .accessibilityHidden(true)
-            Text("On iPhones with an Action Button, open Settings \u{203A} Action Button \u{203A} Shortcut, then pick an Unpaged action.")
+        }
+    }
+
+    /// The Action Button runs a shortcut picked in iOS Settings; there is no link into that page.
+    private var actionButtonNote: some View {
+        HStack(alignment: .firstTextBaseline, spacing: 10) {
+            glyph("button.programmable")
+            Text("On iPhones with an Action Button, open iOS Settings \u{203A} Action Button \u{203A} Shortcut, then pick an Unpaged action.")
                 .font(.caption2)
                 .foregroundStyle(SettingsDesign.secondaryLabel)
                 .lineSpacing(1)
