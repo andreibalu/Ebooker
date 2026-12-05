@@ -19,7 +19,7 @@ The `custom-page` link opens the Audiobookshelf custom product page (`ppid`, see
 
 ## Where each link goes
 
-- **audiobookshelf-directory:** the directory entry in audiobookshelf/audiobookshelf-docs#59 links to the website, because the maintainers' other entries link to project pages. The entry can switch to this link in a later update.
+- **audiobookshelf-directory:** the [directory entry](https://audiobookshelf.org/docs/documentation/community/community-apps/) is live (submitted in audiobookshelf/audiobookshelf-docs#59, merged in #93 on 2026-12-04). It links to the website, because the maintainers' other entries link to project pages. A later PR to `communityAppsData.js` can switch it to this link.
 - **reddit:** new posts and replies only. Links in already published posts can't be tagged after the fact.
 - **website:** the site's App Store badges and buttons (`appStoreLink` in `site/site.config.json`).
 - **custom-page:** any link meant for Audiobookshelf users.

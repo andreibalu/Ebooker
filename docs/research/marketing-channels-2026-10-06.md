@@ -18,7 +18,7 @@ Local inspection of `site/src/pages/index.html`, `site/build.mjs`, and `site/sit
 
 | Rank | Channel and concrete next action | Why it is a good candidate | Estimated effort / cash | What would support continuing |
 |---|---|---|---|---|
-| 1 | Audiobookshelf ecosystem: prepare an entry for the official third-party app directory; use the existing Reddit update to answer real questions | Users already own the server and need a compatible client | 2–4 hours; $0 | Directory acceptance, real setup reports, attributed downloads and returning users |
+| 1 | Audiobookshelf ecosystem: ~~prepare an entry for the official third-party app directory~~ (done, live since 2026-12-04); use the existing Reddit update to answer real questions | Users already own the server and need a compatible client | 2–4 hours; $0 | Directory acceptance, real setup reports, attributed downloads and returning users |
 | 2 | App Store conversion: prepare an ABS-specific custom product page; review search metadata and the first three screenshots | Makes the store destination match the reason people clicked | 4–8 hours; $0 excluding existing Apple membership | More relevant search/referral downloads and stronger conversion without weaker retention |
 | 3 | Two practical setup guides with short screen recordings | Reusable answers to specific listener problems; useful in community replies and reviewer pitches | 6–10 hours; $0 | Search impressions/clicks and attributable installs; evaluate over 6–8 weeks |
 | 4 | Small, relevant creator/reviewer outreach: shortlist five people who have actually covered ABS, self-hosting on iPhone, or audiobook apps | A demonstration can reach an audience already interested in the task | 3–5 hours; $0 initially | Testing replies, independent coverage and attributed downloads; follower count alone is insufficient |
@@ -27,11 +27,9 @@ Local inspection of `site/src/pages/index.html`, `site/build.mjs`, and `site/sit
 
 Effort and budgets are planning estimates, not quotes or measured results.
 
-### 1. The directory is the most concrete overlooked opportunity
+### 1. The directory entry is live
 
-Unpaged was absent from the official ABS third-party apps directory when checked. The maintainers explicitly invite app creators to add their clients through a documentation PR. They require a stable, relatively mature client and ask maintainers to keep their own entry current. A listing is not an endorsement or a security review. [Official directory and submission instructions](https://audiobookshelf.org/docs/documentation/community/community-apps/), [source file for entries](https://github.com/audiobookshelf/audiobookshelf-docs/blob/master/src/components/CommunityAppsPage/communityAppsData.js)
-
-Prepare a short factual entry: iOS, audiobooks, streaming, progress synchronization, username/password and API key. State streaming-only clearly. Do not label unsupported podcasts, OIDC, or downloads. Check the published client guidelines before submitting: describe compatibility without suggesting ABS affiliation, use its prescribed name spelling, and do not use its branding to encourage piracy. [Client app guidelines](https://audiobookshelf.org/docs/faq/app/)
+Done. Unpaged is listed in the official [ABS third-party apps directory](https://audiobookshelf.org/docs/documentation/community/community-apps/), submitted in audiobookshelf/audiobookshelf-docs#59 and merged in #93 on 2026-12-04. The maintainers ask app owners to keep their own entry current: update the entry in [`communityAppsData.js`](https://github.com/audiobookshelf/audiobookshelf-docs/blob/main/src/components/CommunityAppsPage/communityAppsData.js) when supported features change. `store-listing/CAMPAIGN-LINKS.md` covers switching it to the campaign link.
 
 The directory also links the official Discord. Investigate its current community rules before drafting any introduction. Answering a relevant user question is a better first interaction than pasting the same launch announcement everywhere. The user must review each new external post/message before it is sent.
 
@@ -84,7 +82,7 @@ Apple's displayed App Store conversion rate is total downloads/preorders divided
 
 1. **Days 1–2:** record the prior two weeks' ASC baseline and territory mix, using the required ASC analytics integration. Prepare real campaign links for future channels. Collect setup questions from the two approved Reddit posts.
 2. **Days 3–5:** prepare the ABS directory entry and compatibility notes, one actual 30-second demo, and the ABS-specific store-page storyboard. Show all proposed external text to Andrei before publishing.
-3. **Days 6–9:** draft and verify the ABS setup guide; reuse its screenshots/video in tailored reviewer pitches. Qualify five reviewers/creators. Submit approved directory/store material only with scoped authorization.
+3. **Days 6–9:** draft and verify the ABS setup guide; reuse its screenshots/video in tailored reviewer pitches. Qualify five reviewers/creators. Submit approved store material only with scoped authorization. (The directory entry is already live.)
 4. **Days 10–14:** compare attributable downloads and opt-in usage with baseline, review actual questions/bugs, and prepare the local-file guide. Continue the channel producing useful returning listeners. Treat SEO as a longer experiment and the tiny initial cohorts as preliminary evidence.
 
 Spend $0 on distribution in these first two weeks. The next decision is whether a measured $50 Apple Ads trial is worthwhile, not a broad paid social campaign. Generic Product Hunt launches, posting in many unrelated communities, and daily unspecific social updates are lower-priority hypotheses until the focused tests produce evidence.
