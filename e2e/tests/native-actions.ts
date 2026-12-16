@@ -89,12 +89,33 @@ export async function expandEqualizerSheet(options: { allowVisibleControls?: boo
 }
 
 /**
+ * Waits until `target`'s box reads the same three times running, and `ready` (if given) holds. A node
+ * is visible as soon as its sheet, cover or kinetic scroll starts moving, and a tap or drag sent then
+ * lands on nothing or only stops the scroll. Gives up after four seconds, so a box that never holds
+ * still is left to the action that follows to report.
+ */
+export async function waitUntilStill(target: Locator, ready?: () => Promise<boolean>): Promise<void> {
+  const deadline = Date.now() + 4_000;
+  let previous = '';
+  let still = 0;
+  while (still < 2 && Date.now() < deadline) {
+    const box = await target.boundingBox();
+    const current = box ? `${box.x},${box.y},${box.width},${box.height}` : '';
+    still = current && current === previous ? still + 1 : 0;
+    previous = current;
+    if (still >= 2 && ready && !(await ready())) still = 0;
+    await delay(150);
+  }
+}
+
+/**
  * The simulator AX ref hit test falsely reports uncovered Settings controls as
  * covered; direct XCTest presses at their current bounds were verified. Use the
  * documented locator position action, deriving the point from a fresh box.
  */
 export async function tapVisibleCenter(target: Locator): Promise<void> {
   await expect(target).toBeVisible();
+  await waitUntilStill(target);
   const box = await target.boundingBox();
   if (!box || box.width <= 0 || box.height <= 0) throw new Error('Visible native control has no actionable bounds');
   await target.tap({ position: { x: box.width / 2, y: box.height / 2 } });
@@ -116,7 +137,8 @@ export async function longPressVisibleTop(target: Locator): Promise<void> {
 export async function expectShareSheetThenDismiss(screen: Screen): Promise<void> {
   const shareSheet = screen.getByTestId('ActivityListView');
   await expect(shareSheet).toBeVisible();
-  const dismissRegion = screen.getByTestId('PopoverDismissRegion');
+  // iOS can list one region per presentation level; the last is the topmost.
+  const dismissRegion = screen.getByTestId('PopoverDismissRegion').last();
   const dismissBox = await dismissRegion.boundingBox();
   if (dismissBox) {
     await dismissRegion.tap({ position: { x: dismissBox.width / 2, y: 80 } });
@@ -137,25 +159,13 @@ export async function expandSheet(screen: Screen) {
  * on appear, and iOS then morphs the search bar from the drawer (below the title) into the active bar:
  * higher, narrower, with a Close button, about a second later. `fill` taps the point of the box the
  * locator read first, so a read taken before the morph finds no text input there ("no text input found
- * at the provided coordinates to clear"). Wait for the active bar (Close button) with its box held still
- * for three reads. Under load the autofocus can lag or never land, so after four seconds fill anyway:
- * its own tap focuses the field.
+ * at the provided coordinates to clear"). Wait for the active bar (Close button) to hold still. Under
+ * load the autofocus can lag or never land, so after `waitUntilStill`'s deadline fill anyway: its own
+ * tap focuses the field.
  */
 export async function fillSearchWhenSettled(screen: Screen, placeholder: string, text: string): Promise<void> {
   const field = screen.getByPlaceholder(placeholder);
-  const close = screen.getByRole('button', 'Close');
-  const deadline = Date.now() + 4_000;
-  let previous = '';
-  let still = 0;
-  // Past the deadline, fill whatever is there: a box that never holds still must not hang the test.
-  while (still < 3 && Date.now() < deadline) {
-    const box = await field.boundingBox();
-    const current = box ? `${box.x},${box.y},${box.width},${box.height}` : '';
-    still = current && current === previous ? still + 1 : 0;
-    previous = current;
-    if (still >= 3 && !(await close.isVisible())) still = 0;
-    await delay(150);
-  }
+  await waitUntilStill(field, () => screen.getByRole('button', 'Close').isVisible());
   try {
     await field.fill(text);
   } catch (error) {
@@ -173,7 +183,7 @@ export async function fillSearchWhenSettled(screen: Screen, placeholder: string,
  * clears an existing value when asked, types into the focused field through the pinned native
  * client and checks the value. Never use it on a secure field, whose value is masked.
  */
-export async function typeInto(field: Locator, text: string, options: { clear?: boolean; confirm?: Locator } = {}): Promise<void> {
+export async function typeInto(field: Locator, text: string, options: { clear?: boolean } = {}): Promise<void> {
   const client = createAgentDeviceClient({ session: NATIVE_WORKER_SESSION });
   // The previous field's keyboard shifts the form, which can leave the node read a moment ago stale.
   for (let attempt = 1; ; attempt += 1) {
@@ -187,8 +197,7 @@ export async function typeInto(field: Locator, text: string, options: { clear?: 
   }
   if (options.clear) await field.clear();
   await client.interactions.type({ text });
-  // A field named by its value (an alert's) no longer matches `field` once it holds `text`.
-  await expect(options.confirm ?? field).toHaveValue(text);
+  await expect(field).toHaveValue(text);
 }
 
 /**
@@ -216,7 +225,10 @@ export async function dragUntilVisible(screen: Screen, target: Locator, attempts
  */
 export async function openLibrarySearch(screen: Screen, scope: 'books' | 'moments' = 'books'): Promise<void> {
   await tapVisibleCenter(screen.getByTestId('librarySearchButton'));
-  await tapVisibleCenter(await scopeSegment(screen, scope));
+  const segment = await scopeSegment(screen, scope);
+  // The segments ride the search bar's morph into its focused place, so a tap sent before it misses.
+  await waitUntilStill(segment, () => screen.getByRole('button', 'Close').isVisible());
+  await tapVisibleCenter(segment);
   await expect(screen.getByPlaceholder(scope === 'books' ? 'Search books' : 'Search saved moments')).toBeVisible();
 }
 

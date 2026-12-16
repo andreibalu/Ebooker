@@ -336,9 +336,11 @@ test('Add to Up Next and a new list put books on lists the List chip filters by,
   await screen.getByRole('button', 'Lists…').tap();
   await screen.getByTestId('listPicker.menu.Road Trip').tap();
   await screen.getByRole('button', 'Rename…').tap();
-  // An alert's field carries no identifier: it is the only text box named for the list, holding its name.
-  await typeInto(screen.getByRole('textbox', 'Road Trip'), 'Holiday', { clear: true, confirm: screen.getByRole('textbox', 'Holiday') });
-  await tapVisibleCenter(screen.getByTestId('listPicker.renameSave'));
+  // An alert's field carries no identifier, only its placeholder. It opens holding the list's name.
+  const renameField = screen.getByPlaceholder('List name');
+  await expect(renameField).toHaveValue('Road Trip');
+  await typeInto(renameField, 'Holiday', { clear: true });
+  await tapVisibleCenter(screen.getByTestId('listPicker.renameSave').last());
   await expect(screen.getByTestId('listPicker.row.Holiday')).toBeVisible();
   await expect(screen.getByTestId('listPicker.row.Road Trip')).toBeHidden();
   await tapVisibleCenter(screen.getByTestId('listPicker.done'));
@@ -352,7 +354,7 @@ test('Add to Up Next and a new list put books on lists the List chip filters by,
   await screen.getByTestId('listPicker.menu.Holiday').tap();
   await screen.getByRole('button', 'Delete List…').tap();
   await expect(screen.getByText(/Removes the list from 2 books\. The books stay in your library\./).first()).toBeVisible();
-  await screen.getByTestId('listPicker.deleteConfirm').tap();
+  await screen.getByTestId('listPicker.deleteConfirm').last().tap();
   await expect(screen.getByTestId('listPicker.row.Holiday')).toBeHidden();
   await tapVisibleCenter(screen.getByTestId('listPicker.done'));
   // Up Next can't be deleted, and the books stay.
@@ -506,12 +508,13 @@ test('a List filter follows its list through a rename, and a blank name can\'t b
   await screen.getByTestId('listPicker.menu.Road Trip').tap();
   await screen.getByRole('button', 'Rename…').tap();
   // Clearing the field leaves nothing to save.
-  const alertField = screen.getByRole('textbox', 'Road Trip');
+  const alertField = screen.getByPlaceholder('List name');
+  await expect(alertField).toHaveValue('Road Trip');
   await tapVisibleCenter(alertField);
   await alertField.clear();
-  await expect(screen.getByTestId('listPicker.renameSave')).toBeDisabled();
-  await typeInto(screen.getByRole('textbox').last(), 'Holiday');
-  await tapVisibleCenter(screen.getByTestId('listPicker.renameSave'));
+  await expect(screen.getByTestId('listPicker.renameSave').last()).toBeDisabled();
+  await typeInto(alertField, 'Holiday');
+  await tapVisibleCenter(screen.getByTestId('listPicker.renameSave').last());
   await expect(screen.getByTestId('listPicker.row.Holiday')).toBeVisible();
   await tapVisibleCenter(screen.getByTestId('listPicker.done'));
 

@@ -6,7 +6,7 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 import { join } from 'node:path';
 import { NATIVE_WORKER_SESSION } from '../session.js';
-import { test, tapVisibleCenter, dragUntilVisible } from './native-actions.js';
+import { test, tapVisibleCenter, dragUntilVisible, waitUntilStill } from './native-actions.js';
 import { addMedia, appDataPath, bundle, terminate, udid } from '../support/simulator.js';
 
 // Slice 08: folders and Open In reach the import sheet, the sheet edits the track list and the
@@ -34,6 +34,8 @@ function evidence(name: string): void {
 async function openImportSheet(screen: Screen): Promise<void> {
   await tapVisibleCenter(screen.getByTestId('importButton'));
   await expect(screen.getByText('Import Audiobook').first()).toBeVisible({ timeout: 30_000 });
+  // The sheet is still rising when its title appears, and a swipe sent then misses it.
+  await waitUntilStill(screen.getByTestId('importSheetCancel'));
 }
 
 /** A form row (`Files`, `Total length`) reads as one node named "label, value". */
@@ -116,8 +118,8 @@ test('tracks reorder and delete with the count and length following, Save needs 
   await tapVisibleCenter(screen.getByTestId('importTracksEdit'));
   await expect(screen.getByTestId('importTracksEdit')).toHaveAccessibleName('Edit');
   expect(await visibleOrder(screen, naturalOrder)).toEqual(['Disc 2 · Chapter 1', 'Disc 1 · Chapter 1', 'Disc 1 · Chapter 10']);
-  await dragUntilVisible(screen, screen.getByLabel(/^Files, \d+$/).first(), 6, -300).catch(() => undefined);
-  await screen.swipe({ from: { x: 8, y: 300 }, to: { x: 8, y: 700 } });
+  // Drag down only while the row is off screen: a drag on a form already at its top dismisses the sheet.
+  await dragUntilVisible(screen, screen.getByLabel(/^Files, \d+$/).first(), 6, -300);
   await expectDetail(screen, 'Files', '3');
   await expectDetail(screen, 'Total length', '10m');
 

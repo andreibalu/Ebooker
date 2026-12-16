@@ -392,6 +392,8 @@ test('large text with Button Shapes and Bold Text keeps the speed sheet default 
   await screen.getByTestId('player.speed').tap();
   await screen.getByTestId('player.speed.custom').tap();
   for (const id of ['speed.setDefault', 'speed.applyAll']) {
+    // The sheet opens at half height, which ignores a synthesized scroll. Drag it up as a user would.
+    await dragUntilVisible(screen, screen.getByTestId(id));
     await expectInsideScreen(screen, id);
   }
   await app.screenshot('a11y-layout-speed-defaults');
