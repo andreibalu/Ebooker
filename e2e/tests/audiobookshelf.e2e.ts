@@ -312,6 +312,8 @@ test('Play Latest Book resumes an ABS book from its saved marker, not an earlier
     await expect(screen.getByTestId('miniPlayer.title')).toHaveText('The Fixture Hobbit', { timeout: 15_000 });
     await screen.getByTestId('miniPlayer.playPause').tap();
     await tapVisibleCenter(screen.getByTestId('miniPlayer.title'));
+    // inputValue reads once, so wait for the player cover to arrive.
+    await expect(screen.getByTestId('player.scrubber')).toBeVisible();
     const resumed = Number((await screen.getByTestId('player.scrubber').inputValue()).match(/^00:(\d+) of /)?.[1]);
     expect(resumed).toBeGreaterThanOrEqual(saved - 1);
   });

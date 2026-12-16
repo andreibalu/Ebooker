@@ -140,7 +140,9 @@ test('a book search result opens its detail, and its Play button opens the playe
   await screen.getByTestId('book.play').tap();
   await expect(screen.getByTestId('player.title')).toHaveText('E2E Another Book');
   await expect(screen.getByTestId('player.playPause')).toHaveAccessibleName('Pause playback');
-  await screen.getByTestId('player.playPause').tap();
+  // The player cover is still rising: a tap now can land on the button below Play.
+  await tapVisibleCenter(screen.getByTestId('player.playPause'));
+  await expect(screen.getByTestId('player.playPause')).toHaveAccessibleName('Play playback');
   await screen.getByRole('button', 'Close player').tap();
   await expect(screen.getByTestId('librarySearchButton')).toBeVisible();
   await expect(screen.getByTestId('librarySearchButton')).toBeVisible();
@@ -458,7 +460,10 @@ test('a Play that finishes loading after the search sheet closed opens the playe
 
   // The user asked to play, so the late request opens the player directly.
   await expect(screen.getByTestId('player.title')).toHaveText('E2E Another Book', { timeout: 30_000 });
-  await screen.getByTestId('player.playPause').tap();
+  await expect(screen.getByTestId('player.playPause')).toHaveAccessibleName('Pause playback');
+  // The player cover is still rising: a tap now can land on the button below Play.
+  await tapVisibleCenter(screen.getByTestId('player.playPause'));
+  await expect(screen.getByTestId('player.playPause')).toHaveAccessibleName('Play playback');
   await screen.getByRole('button', 'Close player').tap();
   await expect(screen.getByTestId('librarySearchButton')).toBeVisible();
 
