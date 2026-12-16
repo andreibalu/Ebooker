@@ -1,7 +1,7 @@
 import { expect, type Screen } from 'e2e';
 import { createAgentDeviceClient } from 'agent-device';
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdirSync, readdirSync, rmSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdirSync, readdirSync, rmSync } from 'node:fs';
 import { setTimeout as delay } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 import { join } from 'node:path';
@@ -19,6 +19,8 @@ const folderLaunch = [...reset, '-e2e-import-folder', folderName];
 /** The folder fixture in natural order. Every subfolder track carries its folder because two titles match. */
 const naturalOrder = ['Disc 1 · Chapter 1', 'Disc 1 · Chapter 2', 'Disc 1 · Chapter 10', 'Disc 2 · Chapter 1'];
 const photo = fileURLToPath(new URL('../fixtures/cover.png', import.meta.url));
+/** 65 s of silence tagged title "Chapter 1" and album_artist "Frank Herbert", with no album or artist. */
+const genericTitleAudio = fileURLToPath(new URL('../fixtures/generic-title.m4a', import.meta.url));
 const evidenceDirectory = '/tmp/unpaged-s08-e2e';
 
 type Locator = ReturnType<Screen['getByTestId']>;
@@ -286,6 +288,28 @@ test('the single-file import button still imports one file into one book', async
   await expect(screen.getByText('Import Audiobook').first()).toBeHidden({ timeout: 60_000 });
   await screen.getByTestId('libraryTab').tap();
   await expect(screen.getByText('E2E Import').first()).toBeVisible();
+});
+
+test('one file with a generic title tag takes its filename and album artist, and a long name keeps the duration on one line', async ({ device, screen }) => {
+  const bookName = '6. Chapterhouse Dune, Book 6 [17] (Unabridged)';
+  const fileName = `${bookName}.m4a`;
+  // A reset launch empties the fixture folder, so wait for launch to finish before copying the file.
+  await device.openApp(bundle, { relaunch: true, launchArguments: reset });
+  await expect(screen.getByTestId('importButton')).toBeVisible();
+  copyFileSync(genericTitleAudio, join(appDataPath(), 'Library', 'Application Support', 'E2EFixtures', fileName));
+  await device.openApp(bundle, { relaunch: true, launchArguments: [...fixture, '-e2e-import', '-e2e-import-file', fileName] });
+  await openImportSheet(screen);
+  await expect(screen.getByPlaceholder('Title')).toHaveValue(bookName);
+  await expect(screen.getByPlaceholder('Author')).toHaveValue('Frank Herbert');
+  await scrollToTracks(screen);
+  evidence('10-generic-title-sheet');
+  // The track takes the filename stem too, so "Chapter 1" is nowhere on the sheet.
+  await expect(screen.getByText(bookName, { exact: true }).first()).toBeVisible();
+  await expect(screen.getByText('Chapter 1', { exact: true })).toBeHidden();
+  // A squeezed duration wraps into a tall, narrow column.
+  const duration = await screen.getByText('01:05', { exact: true }).first().boundingBox();
+  if (!duration) throw new Error('No duration on the track row');
+  expect(duration.width).toBeGreaterThan(duration.height);
 });
 
 /** The imported books' folders (UUID names) in the app's Audiobooks directory. */

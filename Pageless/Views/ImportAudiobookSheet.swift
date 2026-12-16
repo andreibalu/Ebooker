@@ -292,7 +292,10 @@ struct ImportAudiobookSheet: View {
             HStack {
                 names.layoutPriority(1)
                 Spacer()
+                // A long file name would otherwise squeeze the duration into a vertical column.
                 duration
+                    .lineLimit(1)
+                    .fixedSize(horizontal: true, vertical: false)
             }
         }
     }

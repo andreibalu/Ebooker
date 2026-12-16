@@ -72,6 +72,8 @@ nonisolated enum LibraryImportError: LocalizedError {
 private struct ExtractedTrackMetadata {
     var title: String?
     var artist: String?
+    var author: String?
+    var albumArtist: String?
     var albumName: String?
     var artworkData: Data?
 }
@@ -99,7 +101,10 @@ enum LibraryImportService {
             let url = candidate.url
             do {
                 try await ImportFileAccess.makeReadable(url)
-                let (duration, metadata) = try await loadDurationAndMetadata(for: url)
+                // Only the first playable file can end up as the sole track in a folder.
+                let (duration, metadata) = try await loadDurationAndMetadata(
+                    for: url, readAuthorFallbacks: previews.isEmpty
+                )
                 let embeddedTitle = metadata.title?.trimmingCharacters(in: .whitespacesAndNewlines)
                 let trackTitle = (embeddedTitle?.isEmpty == false ? embeddedTitle! : url.deletingPathExtension().lastPathComponent)
                 let fingerprint = await fingerprint(url: url, durationSeconds: duration)
@@ -125,7 +130,10 @@ enum LibraryImportService {
 
         guard !previews.isEmpty else { throw LibraryImportError.noAudioFiles }
 
-        let titles = ImportSelectionExpander.disambiguatedTitles(previews.map(\.title), subfolders: subfolders)
+        var titles = ImportSelectionExpander.disambiguatedTitles(previews.map(\.title), subfolders: subfolders)
+        if previews.count == 1, isPartLabel(titles[0]) {
+            titles = [previews[0].sourceURL.deletingPathExtension().lastPathComponent]
+        }
         let tracks = zip(previews, titles).map { preview, title in
             TrackImportPreview(
                 sourceURL: preview.sourceURL,
@@ -138,9 +146,13 @@ enum LibraryImportService {
 
         let audioURLs = tracks.map(\.sourceURL)
         let coverArtData = metadatas.compactMap(\.artworkData).first
-        let suggestedAuthor = metadatas
+        var suggestedAuthor = metadatas
             .compactMap { $0.artist?.trimmingCharacters(in: .whitespacesAndNewlines) }
             .first { !$0.isEmpty } ?? ""
+        // A one-file book often names its author only in these tags. The composer is often the narrator.
+        if suggestedAuthor.isEmpty, metadatas.count == 1, let only = metadatas.first {
+            suggestedAuthor = only.author ?? only.albumArtist ?? ""
+        }
         let suggestedTitle = suggestedTitle(from: metadatas, audioURLs: audioURLs, folderName: expansion.folderName)
 
         return PendingImportSelection(
@@ -159,17 +171,19 @@ enum LibraryImportService {
         audioURLs: [URL],
         folderName: String?
     ) -> String {
+        // With one file, a "Chapter 1" tag names a part, not the book.
+        let isSingleFile = audioURLs.count == 1
         let albumNames = metadatas
             .compactMap { $0.albumName?.trimmingCharacters(in: .whitespacesAndNewlines) }
-            .filter { !$0.isEmpty }
+            .filter { !$0.isEmpty && !(isSingleFile && isPartLabel($0)) }
         let uniqueAlbums = Set(albumNames)
         if uniqueAlbums.count == 1, let album = uniqueAlbums.first {
             return album
         }
 
-        if audioURLs.count == 1,
+        if isSingleFile,
            let single = metadatas.first?.title?.trimmingCharacters(in: .whitespacesAndNewlines),
-           !single.isEmpty {
+           !single.isEmpty, !isPartLabel(single) {
             return single
         }
 
@@ -178,6 +192,15 @@ enum LibraryImportService {
         }
 
         return titleSuggestion(for: audioURLs)
+    }
+
+    /// True when the whole name is a numbered part ("Chapter 1", "Ch. 02", "CD 1"). Deliberately
+    /// narrow: a bare number ("1984") or a longer word ("Chapterhouse") can be a book's title.
+    private static func isPartLabel(_ name: String) -> Bool {
+        name.range(
+            of: #"^(chapter|ch\.?|track|part|disc|cd)\s*[0-9]+$"#,
+            options: [.regularExpression, .caseInsensitive]
+        ) != nil
     }
 
     typealias BackgroundTaskStarter =
@@ -640,7 +663,9 @@ enum LibraryImportService {
         }
     }
 
-    private static func loadDurationAndMetadata(for url: URL) async throws -> (Double, ExtractedTrackMetadata) {
+    private static func loadDurationAndMetadata(
+        for url: URL, readAuthorFallbacks: Bool
+    ) async throws -> (Double, ExtractedTrackMetadata) {
         try await withSecurityScopedAccess(to: url) {
             let asset = AVURLAsset(url: url)
             let duration: CMTime
@@ -654,12 +679,12 @@ enum LibraryImportService {
                 if Task.isCancelled { throw CancellationError() }
                 throw LibraryImportError.unsupportedFormat(url)
             }
-            let metadata = await extractMetadata(from: asset)
+            let metadata = await extractMetadata(from: asset, readAuthorFallbacks: readAuthorFallbacks)
             return (max(duration.seconds, 0), metadata)
         }
     }
 
-    private static func extractMetadata(from asset: AVURLAsset) async -> ExtractedTrackMetadata {
+    private static func extractMetadata(from asset: AVURLAsset, readAuthorFallbacks: Bool) async -> ExtractedTrackMetadata {
         var meta = ExtractedTrackMetadata()
         guard let items = try? await asset.load(.commonMetadata) else { return meta }
 
@@ -674,6 +699,10 @@ enum LibraryImportService {
                 if let trimmed = await trimmedString(from: item) {
                     meta.artist = trimmed
                 }
+            case .commonKeyAuthor where readAuthorFallbacks:
+                if let trimmed = await trimmedString(from: item) {
+                    meta.author = trimmed
+                }
             case .commonKeyAlbumName:
                 if let trimmed = await trimmedString(from: item) {
                     meta.albumName = trimmed
@@ -685,6 +714,13 @@ enum LibraryImportService {
             default:
                 break
             }
+        }
+
+        // The iTunes album artist has no common key.
+        if readAuthorFallbacks, meta.artist == nil, meta.author == nil,
+           let allItems = try? await asset.load(.metadata),
+           let item = AVMetadataItem.metadataItems(from: allItems, filteredByIdentifier: .iTunesMetadataAlbumArtist).first {
+            meta.albumArtist = await trimmedString(from: item)
         }
 
         return meta
