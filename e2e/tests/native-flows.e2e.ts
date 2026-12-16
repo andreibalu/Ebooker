@@ -1,6 +1,6 @@
 import { test } from '@e2e-dev/mobile';
 import { expect } from 'e2e';
-import { expandEqualizerSheet, tapVisibleCenter } from './native-actions.js';
+import { expandEqualizerSheet, tapVisibleCenter, waitUntilStill } from './native-actions.js';
 
 const bundle = 'andreibaludev.Pageless';
 const fixture = ['-e2e-fixture', '-onboardingComplete', 'YES', '-startOnFreeBooks', 'NO', '-shelvesSource', 'librivox'];
@@ -193,7 +193,10 @@ test('own-book delete cancellation preserves book then confirmed removal persist
   await screen.getByTestId('book.card.E2E-Listening-Book').longPress();
   await screen.getByRole('button', 'Delete').tap();
   await screen.getByRole('button', 'Cancel').tap();
+  // A long press sent while the dialog is still leaving opens no menu.
+  await expect(screen.getByRole('button', 'Also Delete Files')).toBeHidden();
   await expect(screen.getByTestId('book.card.E2E-Listening-Book')).toBeVisible();
+  await waitUntilStill(screen.getByTestId('book.card.E2E-Listening-Book'));
   await screen.getByTestId('book.card.E2E-Listening-Book').longPress();
   await screen.getByRole('button', 'Delete').tap();
   await screen.getByRole('button', 'Also Delete Files').tap();

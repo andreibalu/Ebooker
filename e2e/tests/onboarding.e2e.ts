@@ -24,10 +24,10 @@ test('allowing both permissions flips the cards and moves on by itself', async (
   await screen.getByTestId('onboarding.choice.own').tap();
   await expect(screen.getByText('Two quick permissions.').first()).toBeVisible();
 
-  await screen.getByTestId('onboarding.permission.microphone').tap();
+  await tapVisibleCenter(screen.getByTestId('onboarding.permission.microphone'));
   await answerSystemAlert(device, 'accept');
   await expect(screen.getByTestId('onboarding.permission.microphone')).toHaveAccessibleName('Microphone allowed');
-  await screen.getByTestId('onboarding.permission.speech').tap();
+  await tapVisibleCenter(screen.getByTestId('onboarding.permission.speech'));
   await answerSystemAlert(device, 'accept');
   // The second grant schedules the automatic advance to the Playback scene.
   await expect(screen.getByText('Set up listening.').first()).toBeVisible({ timeout: 10_000 });
@@ -41,13 +41,13 @@ test('a denied permission routes to Settings and a grant there is picked up on r
   await device.openApp(bundle, { relaunch: true, launchArguments: [...onboarding, '-e2e-reset-fixture'] });
   await screen.getByTestId('onboarding.choice.own').tap();
   await expect(screen.getByText('Two quick permissions.').first()).toBeVisible();
-  await screen.getByTestId('onboarding.permission.microphone').tap();
+  await tapVisibleCenter(screen.getByTestId('onboarding.permission.microphone'));
   await answerSystemAlert(device, 'dismiss');
   await expect(screen.getByTestId('onboarding.permission.microphone')).toHaveAccessibleName('Allow Microphone');
   await expect(screen.getByText('Set up listening.')).toBeHidden();
 
   // The system prompt cannot appear twice, so the same button now opens the Settings app.
-  await screen.getByTestId('onboarding.permission.microphone').tap();
+  await tapVisibleCenter(screen.getByTestId('onboarding.permission.microphone'));
   expect(await waitUntilRunning('com.apple.Preferences')).toBe(true);
   // Changing a permission terminates the app, on a real iPhone as here, so the return trip
   // is a cold start that must read the new grant rather than remember the denial.

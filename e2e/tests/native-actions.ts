@@ -91,8 +91,9 @@ export async function expandEqualizerSheet(options: { allowVisibleControls?: boo
 /**
  * Waits until `target`'s box reads the same three times running, and `ready` (if given) holds. A node
  * is visible as soon as its sheet, cover or kinetic scroll starts moving, and a tap or drag sent then
- * lands on nothing or only stops the scroll. Gives up after four seconds, so a box that never holds
- * still is left to the action that follows to report.
+ * lands on nothing or only stops the scroll. iOS can report the final frame as soon as a transition
+ * starts, so the three reads also stand in for a short settle. Gives up after four seconds, so a box
+ * that never holds still is left to the action that follows to report.
  */
 export async function waitUntilStill(target: Locator, ready?: () => Promise<boolean>): Promise<void> {
   const deadline = Date.now() + 4_000;

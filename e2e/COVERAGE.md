@@ -8,6 +8,14 @@ This matrix covers every iOS feature except Apple Intelligence and CloudKit itse
 - `support/fake-audiobookshelf.ts` serves an Audiobookshelf server on localhost.
 - The local `Products.storekit` configuration stands in for the App Store.
 
+## Validation, iOS 27.2 suite repair (Xcode 27.3, `agent-device` 0.21.45)
+
+`Unpaged e2e` (iPhone 18 Pro, iOS 27.2), branch `fix/import-book-title`, build installed from `a6e0d71` (app code unchanged since), files run serially one at a time. Across the 26 files: 250 of 253 passed and 3 skipped (the two opt-in real-model cases and `live-catalog.e2e.ts`).
+
+- The eight files that had 34 failures (`accessibility-layout`, `audiobookshelf`, `cover`, `deep-links`, `library-search-filters`, `local-import`, `moment-search`, `moments`): 106 of 106 at `e4299eb`.
+- The other 18 files at `e4299eb`: three cases failed there, each a tap or long press sent during an animation. After those test fixes, `equalizer-defaults`, `native-flows` and `onboarding` passed whole (24 of 24).
+- One pass, not repeated. The newer driver returns from an action sooner than the old one, so another tap that lands mid-animation may still show up in a later run.
+
 ## Validation, slice 09 (Audiobookshelf and LibriVox polish, bookmark sync)
 
 `Unpaged e2e` (iPhone 18 Pro, iOS 27.2, Xcode 27.2), branch `feat/09-abs-and-librivox-polish`. The app was built and installed from `42a1399` plus the reset-key change in `E2EFixtures.swift` (committed as `21cc626`; no other app source changed through `990d32b`). Files ran serially. Evidence is outside Git: `/tmp/unpaged-s09-e2e-evidence/` (per run: revision, patch, log, JSON and JUnit reports, screenshots).
