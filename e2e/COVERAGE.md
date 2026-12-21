@@ -8,6 +8,13 @@ This matrix covers every iOS feature except Apple Intelligence and CloudKit itse
 - `support/fake-audiobookshelf.ts` serves an Audiobookshelf server on localhost.
 - The local `Products.storekit` configuration stands in for the App Store.
 
+## Follow-up before the next iOS release
+
+The full serial run at `d952184` for internal TestFlight 1.8.1 (143) finished with 249 E2E passes, three opt-in skips and one failure. Swift finished with 752 passes and one skip. The two player timing failures from the previous full run passed.
+
+- Investigate the remaining failure in `audiobookshelf.e2e.ts`, “ABS detail: series rows name the series, with the book number when there is one.” The iOS automation runner hit its main-thread watchdog while pressing `abs.browse.search`. Rerun the focused case on the dedicated simulator, preserve the series and book number assertions, then run the full serial release gate.
+- The run's reports were in a temporary folder that no longer exists, so reproduce the failure with a fresh run.
+
 ## Validation, iOS 27.2 suite repair (Xcode 27.3, `agent-device` 0.21.45)
 
 `Unpaged e2e` (iPhone 18 Pro, iOS 27.2), branch `fix/import-book-title`, build installed from `a6e0d71` (app code unchanged since), files run serially one at a time. Across the 26 files: 250 of 253 passed and 3 skipped (the two opt-in real-model cases and `live-catalog.e2e.ts`).
