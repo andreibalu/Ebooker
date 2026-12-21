@@ -2,7 +2,7 @@
   "devDependencies": {
     "@e2e-dev/mobile": "0.9.2",
     "@types/node": "24.10.1",
-    "agent-device": "0.21.20",
+    "agent-device": "0.21.45",
     "e2e": "0.17.0",
     "typescript": "5.9.3"
   },
@@ -15,5 +15,8 @@
     "typecheck": "tsc --noEmit",
     "doctor": "agent-device doctor",
     "build:install": "bash scripts/build-install.sh"
+  },
+  "overrides": {
+    "agent-device": "$agent-device"
   }
 }

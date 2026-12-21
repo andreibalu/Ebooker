@@ -226,7 +226,7 @@ test('Apply to All Books changes another book\'s speed and audio settings', asyn
   await press(screen.getByTestId('speed.applyAll'));
   // The alert names the value and the count of books in the library.
   await expect(screen.getByText(/^Play All Books at 1[.,]5×\?$/).first()).toBeVisible();
-  await screen.getByRole('button', 'Apply').last().tap();
+  await tapVisibleCenter(screen.getByRole('button', 'Apply').last());
   await expect(screen.getByText(/(Applied to|Updated) \d+ books?/).first()).toBeVisible();
   await press(screen.getByRole('button', 'Done'));
 
@@ -237,7 +237,7 @@ test('Apply to All Books changes another book\'s speed and audio settings', asyn
   await screen.scrollUntilVisible(applyAll);
   await tapVisibleCenter(applyAll);
   await expect(screen.getByText(/^Apply to All Books\?$/).first()).toBeVisible();
-  await screen.getByRole('button', 'Apply').last().tap();
+  await tapVisibleCenter(screen.getByRole('button', 'Apply').last());
   await expect(screen.getByText(/(Applied to|Updated) \d+ books?|Every book already matches/).first()).toBeVisible();
   await tapVisibleCenter(screen.getByRole('button', 'Done'));
   await screen.getByRole('button', 'Close player').tap();

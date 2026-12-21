@@ -312,6 +312,8 @@ test('Play Latest Book resumes an ABS book from its saved marker, not an earlier
     await expect(screen.getByTestId('miniPlayer.title')).toHaveText('The Fixture Hobbit', { timeout: 15_000 });
     await screen.getByTestId('miniPlayer.playPause').tap();
     await tapVisibleCenter(screen.getByTestId('miniPlayer.title'));
+    // inputValue reads once, so wait for the player cover to arrive.
+    await expect(screen.getByTestId('player.scrubber')).toBeVisible();
     const resumed = Number((await screen.getByTestId('player.scrubber').inputValue()).match(/^00:(\d+) of /)?.[1]);
     expect(resumed).toBeGreaterThanOrEqual(saved - 1);
   });
@@ -564,7 +566,8 @@ test('ABS storage controls keep downloads on disconnect and remove all audio wit
     await tapVisibleCenter(screen.getByTestId('abs.settings.removeDownloads'));
     await expect(screen.getByText('Your books, progress, moments, and EQ stay in Unpaged. Audio will stream from your server.')).toBeVisible();
     // The dialog presents as a popover with no Cancel button; tapping outside it cancels.
-    const dismissRegion = screen.getByTestId('PopoverDismissRegion');
+    // iOS lists one dismiss region per presentation level; the popover's is the last.
+    const dismissRegion = screen.getByTestId('PopoverDismissRegion').last();
     const dismissBox = await dismissRegion.boundingBox();
     if (!dismissBox) throw new Error('Confirmation popover dismiss region has no bounds');
     await dismissRegion.tap({ position: { x: dismissBox.width / 2, y: 80 } });

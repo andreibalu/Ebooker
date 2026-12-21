@@ -32,7 +32,7 @@ test('a picked and cropped cover photo replaces the generated cover, survives re
   await screen.getByRole('button', 'Change cover').tap();
   await pickNewestPhoto(screen);
   await expect(screen.getByText('Pinch to zoom  ·  Drag to reposition').first()).toBeVisible({ timeout: 15_000 });
-  await screen.getByRole('button', 'Cancel').tap();
+  await tapVisibleCenter(screen.getByRole('button', 'Cancel'));
   await expect(screen.getByText(generatedCover).first()).toBeVisible();
 
   await screen.getByRole('button', 'Change cover').tap();
