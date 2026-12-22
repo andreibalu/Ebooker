@@ -11,14 +11,11 @@ struct SleepTimerSheet: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
-    @AppStorage(SleepTimerSettingsKey.lastSeconds.rawValue)
-    private var lastSleepTimerSeconds: Double = 0
+    @AppStorage(AppSettings.lastSleepTimerSeconds) private var lastSleepTimerSeconds
 
-    @AppStorage(SleepTimerSettingsKey.rewindSeconds.rawValue)
-    private var rewindSeconds: Double = SleepTimerRewindOption.thirty.rawValue
+    @AppStorage(AppSettings.sleepTimerRewindSeconds) private var rewindSeconds
 
-    @AppStorage(SleepTimerSettingsKey.shakeToExtend.rawValue)
-    private var shakeToExtend: Bool = false
+    @AppStorage(AppSettings.sleepTimerShakeToExtend) private var shakeToExtend
 
     @State private var selectionHaptic = UISelectionFeedbackGenerator()
     @State private var isCustomExpanded = false

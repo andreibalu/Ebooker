@@ -28,18 +28,17 @@ struct SettingsView: View {
     @State private var showResetConfirmation = false
     @State private var expandedPicker: PlaybackPicker?
 
-    @AppStorage("resumeBacktrackSeconds") private var resumeBacktrackSeconds = ResumeBacktrackOption.oneMinute.rawValue
-    @AppStorage("skipBackSeconds") private var skipBackSeconds = SkipIntervalOption.thirty.rawValue
-    @AppStorage("skipForwardSeconds") private var skipForwardSeconds = SkipIntervalOption.thirty.rawValue
-    @AppStorage("momentBacktrackSeconds") private var momentBacktrackSeconds = MomentBacktrackOption.exact.rawValue
-    @AppStorage("startOnFreeBooks") private var startOnFreeBooks = false
-    @AppStorage(PlaybackSettingKey.welcomeBackCards.rawValue) private var welcomeBackCards = true
-    @AppStorage(PlaybackSettingKey.defaultPlaybackRate.rawValue) private var defaultPlaybackRate = 1.0
+    @AppStorage(AppSettings.resumeBacktrackSeconds) private var resumeBacktrackSeconds
+    @AppStorage(AppSettings.skipBackSeconds) private var skipBackSeconds
+    @AppStorage(AppSettings.skipForwardSeconds) private var skipForwardSeconds
+    @AppStorage(AppSettings.momentBacktrackSeconds) private var momentBacktrackSeconds
+    @AppStorage(AppSettings.startOnFreeBooks) private var startOnFreeBooks
+    @AppStorage(AppSettings.welcomeBackCards) private var welcomeBackCards
+    @AppStorage(AppSettings.defaultPlaybackRate) private var defaultPlaybackRate
     /// Read only so the Reset row redraws when the EQ default changes; `AudioDefaults` decodes it.
-    @AppStorage(PlaybackSettingKey.defaultEqualizerConfigurationJSON.rawValue)
-    private var defaultEqualizerJSON = ""
-    @AppStorage(AppAppearance.storageKey) private var appearance = AppAppearance.system
-    @AppStorage(IcloudSyncGate.preferenceKey) private var iCloudSyncEnabled = false
+    @AppStorage(AppSettings.defaultEqualizerConfigurationJSON) private var defaultEqualizerJSON
+    @AppStorage(AppSettings.appAppearance) private var appearance
+    @AppStorage(AppSettings.iCloudSyncEnabled) private var iCloudSyncEnabled
 
     /// Identifies which inline playback picker (if any) is currently expanded, so only one
     /// option tray is open at a time.
@@ -869,7 +868,7 @@ private struct HomeTabRow: View {
 
 // MARK: - Appearance selector
 
-/// System / Light / Dark, styled like `HomeTabRow`. Stored under `AppAppearance.storageKey` and
+/// System / Light / Dark, styled like `HomeTabRow`. Stored under `AppSettings.appAppearance` and
 /// applied at the window by `PagelessApp`, so every option works whatever the phone is set to.
 private struct AppearanceRow: View {
     @Binding var appearance: AppAppearance

@@ -36,3 +36,17 @@ custom_rules:
     match_kinds: identifier
     message: "Use an os.Logger. print output is lost on a user's device."
     severity: error
+  settings_registry:
+    name: "Settings come from AppSettings"
+    included: 'Pageless/.*\.swift'
+    regex: '@AppStorage\((?!\s*AppSettings\.)'
+    excluded_match_kinds: [comment, doccomment, string]
+    message: "Declare the setting in Models/AppSettings.swift and use @AppStorage(AppSettings.x)."
+    severity: error
+  no_literal_defaults_key:
+    name: "No literal storage key"
+    included: '(Pageless|PagelessDownloadActivity)/.*\.swift'
+    regex: 'forKey:\s*"'
+    excluded_match_kinds: [comment, doccomment]
+    message: "Use defaults.value(for: AppSettings.x) for a setting, or one named constant on the type that owns the key."
+    severity: error

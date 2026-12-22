@@ -76,7 +76,7 @@ struct AudioPlayerManagerSleepTimerTests {
     @Test func expiryWhilePausedOpensNoShakeGrace() async {
         let detector = FakeShakeDetector()
         let (player, _) = await loadedPlayer(trackCount: 1, trackIndex: 0, time: 50, shakeDetector: detector)
-        player.settingsDefaults.set(true, forKey: SleepTimerSettingsKey.shakeToExtend.rawValue)
+        player.settingsDefaults.set(true, for: AppSettings.sleepTimerShakeToExtend)
 
         player.expireSleepTimerForTesting()
 
@@ -88,7 +88,7 @@ struct AudioPlayerManagerSleepTimerTests {
     @Test func expiryWhilePlayingOpensTheShakeGrace() async {
         let detector = FakeShakeDetector()
         let (player, _) = await loadedPlayer(trackCount: 1, trackIndex: 0, time: 50, shakeDetector: detector)
-        player.settingsDefaults.set(true, forKey: SleepTimerSettingsKey.shakeToExtend.rawValue)
+        player.settingsDefaults.set(true, for: AppSettings.sleepTimerShakeToExtend)
         player.play(reconcileABS: false)
 
         player.expireSleepTimerForTesting()

@@ -320,7 +320,7 @@ nonisolated enum LibriVoxSort: String, CaseIterable, Identifiable, Sendable {
         }
     }
 
-    /// Sorts valid to persist in `@AppStorage("librivoxSort")`. Relevance is never stored.
+    /// Sorts valid to persist as `AppSettings.librivoxSort`. Relevance is never stored.
     static var storedCases: [LibriVoxSort] { [.title, .shortest, .longest] }
 
     static func availableCases(hasTextQuery: Bool) -> [LibriVoxSort] {

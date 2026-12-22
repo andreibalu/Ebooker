@@ -14,12 +14,12 @@ struct AISettingsView: View {
     @Environment(\.dismiss) private var dismiss
     @EnvironmentObject private var plusEntitlement: PlusEntitlementStore
 
-    @AppStorage("useLocalAIFeatures") private var useLocalAIFeatures = false
-    @AppStorage("useSmartMomentNaming") private var useSmartMomentNaming = false
-    @AppStorage("useSmartSummary") private var useSmartSummary = false
-    @AppStorage(AISettingsKey.welcomeBackRecaps.rawValue) private var welcomeBackRecaps = true
-    @AppStorage("shortenSummary") private var shortenSummary = false
-    @AppStorage(PlaybackSettingKey.welcomeBackCards.rawValue) private var welcomeBackCards = true
+    @AppStorage(AppSettings.useLocalAIFeatures) private var useLocalAIFeatures
+    @AppStorage(AppSettings.useSmartMomentNaming) private var useSmartMomentNaming
+    @AppStorage(AppSettings.useSmartSummary) private var useSmartSummary
+    @AppStorage(AppSettings.welcomeBackRecaps) private var welcomeBackRecaps
+    @AppStorage(AppSettings.shortenSummary) private var shortenSummary
+    @AppStorage(AppSettings.welcomeBackCards) private var welcomeBackCards
 
     private var isSmartNamingAvailable: Bool {
         AppleIntelligenceCapability.isSmartNamingAvailable

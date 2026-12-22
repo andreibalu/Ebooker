@@ -19,8 +19,6 @@ import SwiftData
 final class CloudAudioStore {
     static let shared = CloudAudioStore()
 
-    /// Per-device choice: store each new book's audio in iCloud as it is added.
-    static let preferenceKey = "iCloudAudioEnabled"
     /// Work that arrived before iCloud Drive answered this launch: book id → `QueuedUpload`.
     static let pendingUploadsKey = "iCloudAudioPendingUploads"
     /// Folders of books deleted before iCloud Drive answered, whose audio must go too.
@@ -67,7 +65,7 @@ final class CloudAudioStore {
     /// `files` lists everything in iCloud, so "no audio" can be told apart from "not known yet".
     var knowsCloudContents: Bool { (isActive || inspectsWithoutSync) && hasReported }
 
-    var storesNewBooks: Bool { UserDefaults.standard.bool(forKey: Self.preferenceKey) }
+    var storesNewBooks: Bool { UserDefaults.standard.value(for: AppSettings.iCloudAudioEnabled) }
 
     func start(modelContainer: ModelContainer) {
         self.modelContainer = modelContainer

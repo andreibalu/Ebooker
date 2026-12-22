@@ -13,7 +13,7 @@ The flow runs once on first launch and again after Settings → "Reset Onboardin
 
 - One paged vertical `ScrollView` (`.scrollTargetBehavior(.paging)` + `.scrollPosition(id:)`) holds the full-screen scenes, in the order of `sceneLabels`, with a progress-dot rail on the right edge.
 - The active scene index drives every reveal, count-up and stagger: paged rows instantiate before they center, so a bare `.onAppear` fires early. Gate animation starts on `isActive`, as the existing scenes do.
-- Preference controls bind live to the same `@AppStorage` keys Settings uses (`resumeBacktrackSeconds`, `skipBackSeconds`, `skipForwardSeconds`, `momentBacktrackSeconds`), so persistence is automatic and the final summary reads the same source.
+- Preference controls bind live to the same `AppSettings` Settings uses (`resumeBacktrackSeconds`, `skipBackSeconds`, `skipForwardSeconds`, `momentBacktrackSeconds`), so persistence is automatic and the final summary reads the same source.
 - **Home tab.** "Open Library" calls `finish()`, which completes the gate and opens the chosen tab. Choosing Shelves stores `startOnFreeBooks = true`: from then on every launch opens on Shelves (a one-time `.onAppear` guard in `ContentView`) and `LibraryTab.order` becomes Favorites / Shelves / Library, which drives both the tab picker and the swipeable pages. "My books" and legacy users get `false` and Favorites / Library / Shelves. The internal `.allBooks` / `.freeBooks` symbols and stored keys keep their old names.
 - Re-tapping the selected choice card clears it, and the user can scroll on with no choice. `finish()` then opens Shelves for this session but stores `false`, so the next launch uses Library order.
 

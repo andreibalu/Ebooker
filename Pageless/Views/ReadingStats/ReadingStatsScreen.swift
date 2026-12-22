@@ -16,8 +16,8 @@ struct ReadingStatsScreen: View {
     @Environment(\.modelContext) private var modelContext
     @Query(sort: \ReadingSession.date, order: .reverse) private var readingSessions: [ReadingSession]
 
-    @AppStorage(HeatmapPalette.storageKey) private var paletteRaw: String = HeatmapPalette.amber.rawValue
-    @AppStorage(DailyListeningGoal.storageKey) private var dailyGoalMinutes: Int = 0
+    @AppStorage(AppSettings.readingHeatmapPalette) private var paletteRaw
+    @AppStorage(AppSettings.dailyListeningGoalMinutes) private var dailyGoalMinutes
 
     @State private var today: Date = .now
     @State private var bookCovers: [UUID: UIImage] = [:]

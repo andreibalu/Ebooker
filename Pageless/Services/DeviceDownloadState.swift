@@ -199,7 +199,7 @@ nonisolated final class DeviceDownloadState: Observable, @unchecked Sendable {
         #if DEBUG
         // Fixture launches keep their own copy beside the fixture store, which a reset deletes.
         if ProcessInfo.processInfo.arguments.contains("-e2e-fixture")
-            || UserDefaults.standard.bool(forKey: "e2e.stickyFixture") {
+            || UserDefaults.standard.bool(forKey: E2EFixtures.stickyKey) {
             return support.appendingPathComponent("E2EFixtures", isDirectory: true)
                 .appendingPathComponent("DeviceDownloadState.plist")
         }

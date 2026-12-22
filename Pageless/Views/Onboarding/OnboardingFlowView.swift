@@ -22,15 +22,15 @@ struct OnboardingFlowView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     // Live bindings to the same preferences the Settings screen exposes.
-    @AppStorage("resumeBacktrackSeconds") private var resumeBacktrackSeconds = ResumeBacktrackOption.oneMinute.rawValue
-    @AppStorage("skipBackSeconds") private var skipBackSeconds = SkipIntervalOption.thirty.rawValue
-    @AppStorage("skipForwardSeconds") private var skipForwardSeconds = SkipIntervalOption.thirty.rawValue
-    @AppStorage("momentBacktrackSeconds") private var momentBacktrackSeconds = MomentBacktrackOption.exact.rawValue
+    @AppStorage(AppSettings.resumeBacktrackSeconds) private var resumeBacktrackSeconds
+    @AppStorage(AppSettings.skipBackSeconds) private var skipBackSeconds
+    @AppStorage(AppSettings.skipForwardSeconds) private var skipForwardSeconds
+    @AppStorage(AppSettings.momentBacktrackSeconds) private var momentBacktrackSeconds
 
     // Persists the Shelves home choice so relaunched users open there and get the reordered
     // tab layout (Favorites / Shelves / Library). Keep the existing key for returning users.
-    @AppStorage("startOnFreeBooks") private var startOnFreeBooks = false
-    @AppStorage(IcloudSyncGate.preferenceKey) private var iCloudSyncEnabled = false
+    @AppStorage(AppSettings.startOnFreeBooks) private var startOnFreeBooks
+    @AppStorage(AppSettings.iCloudSyncEnabled) private var iCloudSyncEnabled
 
     @State private var choice: OnboardingChoice?
     @State private var activeID: Int? = 0

@@ -150,7 +150,7 @@ final class CarPlayCoordinator: NSObject {
         freeBooks.tabImage = UIImage(systemName: "books.vertical.fill")
         freeBooksTemplate = freeBooks
 
-        let startOnFreeBooks = settingsDefaults.bool(forKey: "startOnFreeBooks")
+        let startOnFreeBooks = settingsDefaults.value(for: AppSettings.startOnFreeBooks)
         let orderedTemplates = LibraryTab.order(startOnFreeBooks: startOnFreeBooks).map { tab -> CPListTemplate in
             switch tab {
             case .favorites: favorites
@@ -241,7 +241,6 @@ final class CarPlayCoordinator: NSObject {
             return
         }
 
-        let sortRaw = settingsDefaults.string(forKey: "librarySortOption") ?? LibrarySortOption.recent.rawValue
         let context = ModelContext(modelContainer)
         let descriptor = FetchDescriptor<Audiobook>()
         guard let all = try? context.fetch(descriptor) else {
@@ -251,12 +250,18 @@ final class CarPlayCoordinator: NSObject {
 
         // Mirror the iPhone grid: only books playable on this device — never cloud-only own
         // orphans or archived (user-removed) free books that live solely in the iCloud Library.
+        // Each list keeps its own tab's sort and direction.
         let library = LibraryBookVisibility.visibleBooks(in: all, tab: .allBooks) { _ in nil }
         let favoriteBooks = libraryViewModel.sorted(
             LibraryBookVisibility.visibleBooks(in: all, tab: .favorites) { _ in nil },
-            by: sortRaw
+            by: settingsDefaults.value(for: AppSettings.favoritesSortOption),
+            reversed: settingsDefaults.value(for: AppSettings.favoritesSortReversed)
         )
-        let sortedAll = libraryViewModel.sorted(library, by: sortRaw)
+        let sortedAll = libraryViewModel.sorted(
+            library,
+            by: settingsDefaults.value(for: AppSettings.librarySortOption),
+            reversed: settingsDefaults.value(for: AppSettings.librarySortReversed)
+        )
 
         carPlayLog.info("refresh: favorites=\(favoriteBooks.count, privacy: .public) all=\(sortedAll.count, privacy: .public)")
 

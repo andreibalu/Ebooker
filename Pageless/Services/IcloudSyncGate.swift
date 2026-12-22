@@ -10,13 +10,12 @@ import Foundation
 /// Every call site that branches on sync availability must go through this gate
 /// rather than reading the toggle directly.
 enum IcloudSyncGate {
-    static let preferenceKey = "iCloudSyncEnabled"
     nonisolated static let containerIdentifier = "iCloud.andreibaludev.Pageless"
 
     /// The SwiftData container is selected once per process. This is the immutable runtime
     /// decision used by every sync-sensitive behavior for the rest of this launch.
     static let enabledAtLaunch = evaluate(
-        desiredPreference: UserDefaults.standard.bool(forKey: preferenceKey),
+        desiredPreference: UserDefaults.standard.value(for: AppSettings.iCloudSyncEnabled),
         hasUbiquityIdentity: hasUbiquityIdentity()
     )
 

@@ -10,7 +10,6 @@ import UniformTypeIdentifiers
 // MARK: - Daily listening goal preference
 
 enum DailyListeningGoal {
-    static let storageKey = "dailyListeningGoalMinutes"
     static let presets: [Int] = [0, 15, 30, 45, 60]
 
     static func label(for minutes: Int) -> String {

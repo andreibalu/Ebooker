@@ -65,8 +65,8 @@ struct BrowseLibriVoxView: View {
     @Environment(LibriVoxDownloadManager.self) private var downloadManager
     @Query private var audiobooks: [Audiobook]
 
-    @AppStorage("freeBooksCollectionsHidden") private var collectionsHiddenStored = false
-    @AppStorage("librivoxSort") private var storedSortRaw = LibriVoxSort.title.rawValue
+    @AppStorage(AppSettings.freeBooksCollectionsHidden) private var collectionsHiddenStored
+    @AppStorage(AppSettings.librivoxSort) private var storedSortRaw
     /// Mirrors `collectionsHiddenStored` — @AppStorage writes don't participate in
     /// animation transactions, so the view animates this local state and persists separately.
     @State private var collectionsHidden = false

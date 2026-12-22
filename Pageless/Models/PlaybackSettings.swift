@@ -34,25 +34,10 @@ enum LibrarySortOption: String, CaseIterable, Identifiable {
     }
 }
 
-/// `@AppStorage` keys of the Library tab's filters, sort direction and search sheet.
-enum LibrarySettingsKey {
-    /// Bool: finished books stay out of the Library grid while Status is All.
-    static let hideFinished = "libraryHideFinished"
-    /// Bool: the Library tab's sort runs in the opposite direction.
-    static let librarySortReversed = "librarySortReversed"
-    /// Bool: the Favorites tab's sort runs in the opposite direction.
-    static let favoritesSortReversed = "favoritesSortReversed"
-    /// `LibrarySearchScope` raw value: the scope the search sheet opens on.
-    static let searchScope = LibrarySearchScope.storageKey
-}
-
-/// The search sheet's segments, stored under `LibrarySettingsKey.searchScope`.
+/// The search sheet's segments, stored as `AppSettings.librarySearchScope`.
 enum LibrarySearchScope: String, CaseIterable, Identifiable {
     case books
     case moments
-
-    /// The `@AppStorage` key that remembers the last scope.
-    static let storageKey = "librarySearchScope"
 
     var id: String { rawValue }
 
@@ -64,8 +49,8 @@ enum LibrarySearchScope: String, CaseIterable, Identifiable {
     }
 }
 
-/// Order of the Audiobookshelf All Books grid and search results, stored in
-/// `@AppStorage("absBrowseSort")`.
+/// Order of the Audiobookshelf All Books grid and search results, stored as
+/// `AppSettings.absBrowseSort`.
 enum ABSBrowseSort: String, CaseIterable {
     case title
     case recentlyAdded
@@ -157,24 +142,11 @@ enum SleepTimerOption: Double, CaseIterable, Identifiable {
     }
 }
 
-/// `@AppStorage` keys of the sleep timer. The UI and `AudioPlayerManager` both read them.
-enum SleepTimerSettingsKey: String {
-    /// Double: how far a minute timer's natural expiry steps back (`SleepTimerRewindOption`).
-    case rewindSeconds = "sleepTimerRewindSeconds"
-    /// Double: the user's last armed choice in seconds. 0 or unset means none, -1 is End of chapter.
-    case lastSeconds = "lastSleepTimerSeconds"
-    /// Bool: shake to add 10 minutes while a timer runs. Default off.
-    case shakeToExtend = "sleepTimerShakeToExtend"
-}
-
 enum SleepTimerRewindOption: Double, CaseIterable, Identifiable {
     case off = 0
     case fifteen = 15
     case thirty = 30
     case sixty = 60
-
-    /// Used while `SleepTimerSettingsKey.rewindSeconds` is unset.
-    static let defaultOption: SleepTimerRewindOption = .thirty
 
     var id: Double { rawValue }
 
@@ -219,37 +191,18 @@ enum SleepTimerDurationScale {
     }
 }
 
-enum AISettingsKey: String {
-    case welcomeBackRecaps
-}
-
-/// `@AppStorage` keys of playback preferences that aren't AI features.
-enum PlaybackSettingKey: String {
-    /// Bool, default on: the welcome-back card on book detail. Off hides the card, AI recap included.
-    case welcomeBackCards
-    /// Double, default 1.0: the speed a new book starts at. Device-local; `AudioDefaults` reads it.
-    case defaultPlaybackRate
-    /// String (`EqualizerConfigurationCodec` JSON), default flat: the EQ a new book starts with,
-    /// Mono and Leveling included. Device-local; `AudioDefaults` reads it.
-    case defaultEqualizerConfigurationJSON
-}
-
-/// The three playback settings the views keep in `@AppStorage`, read straight from `UserDefaults`
-/// (same keys and defaults) for code that runs without a view: CarPlay, and a background launch
-/// by an `AudioPlaybackIntent` where no scene ever mounts.
+/// The three playback settings the player needs, for code that runs without a view: CarPlay, and a
+/// background launch by an `AudioPlaybackIntent` where no scene ever mounts.
 struct StoredPlaybackDefaults: Equatable {
     var resumeBacktrack: Double
     var skipBack: Double
     var skipForward: Double
 
     static func read(from defaults: UserDefaults = .standard) -> StoredPlaybackDefaults {
-        func value(_ key: String, fallback: Double) -> Double {
-            defaults.object(forKey: key) != nil ? defaults.double(forKey: key) : fallback
-        }
-        return StoredPlaybackDefaults(
-            resumeBacktrack: value("resumeBacktrackSeconds", fallback: ResumeBacktrackOption.oneMinute.rawValue),
-            skipBack: value("skipBackSeconds", fallback: SkipIntervalOption.thirty.rawValue),
-            skipForward: value("skipForwardSeconds", fallback: SkipIntervalOption.thirty.rawValue)
+        StoredPlaybackDefaults(
+            resumeBacktrack: defaults.value(for: AppSettings.resumeBacktrackSeconds),
+            skipBack: defaults.value(for: AppSettings.skipBackSeconds),
+            skipForward: defaults.value(for: AppSettings.skipForwardSeconds)
         )
     }
 }

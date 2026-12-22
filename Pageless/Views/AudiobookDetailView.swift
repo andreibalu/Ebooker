@@ -20,9 +20,9 @@ struct AudiobookDetailView: View {
     @Environment(LibriVoxDownloadManager.self) private var downloadManager
     @Environment(\.dismiss) private var dismiss
 
-    @AppStorage("useLocalAIFeatures") private var useLocalAIFeatures = false
-    @AppStorage("useSmartSummary") private var useSmartSummary = false
-    @AppStorage("shortenSummary") private var shortenSummary = false
+    @AppStorage(AppSettings.useLocalAIFeatures) private var useLocalAIFeatures
+    @AppStorage(AppSettings.useSmartSummary) private var useSmartSummary
+    @AppStorage(AppSettings.shortenSummary) private var shortenSummary
 
     @State private var viewModel: AudiobookDetailViewModel
     @State private var selectedCoverItem: PhotosPickerItem?

@@ -15,7 +15,7 @@ struct PagelessApp: App {
     @StateObject private var coffeeTipStore = CoffeeTipStore()
     @State private var onboardingManager = OnboardingManager()
     @Environment(\.scenePhase) private var scenePhase
-    @AppStorage(AppAppearance.storageKey) private var appearance = AppAppearance.system
+    @AppStorage(AppSettings.appAppearance) private var appearance
 
     init() {
         // Must run before the @AppStorage above is first read in `body`.
@@ -79,10 +79,10 @@ struct PagelessApp: App {
             )
         }
 
-        guard UserDefaults.standard.bool(forKey: "intent.playLatestBook")
-            || sharedDefaults?.bool(forKey: "intent.playLatestBook") == true else { return }
-        sharedDefaults?.removeObject(forKey: "intent.playLatestBook")
-        UserDefaults.standard.removeObject(forKey: "intent.playLatestBook")
+        guard UserDefaults.standard.bool(forKey: PlayLatestBookEngine.intentFlagKey)
+            || sharedDefaults?.bool(forKey: PlayLatestBookEngine.intentFlagKey) == true else { return }
+        sharedDefaults?.removeObject(forKey: PlayLatestBookEngine.intentFlagKey)
+        UserDefaults.standard.removeObject(forKey: PlayLatestBookEngine.intentFlagKey)
         // The flag path has no one to show an error to; the intents report theirs.
         Task { @MainActor in
             try? await appDelegate.playLatestBook()
@@ -107,7 +107,7 @@ private struct PagelessRootView: View {
                 }
                 // The innermost onOpenURL receives the URL, so `.resume` hands off to PagelessApp here.
                 if UnpagedRoute(url: url) == .resume {
-                    UserDefaults.standard.set(true, forKey: "intent.playLatestBook")
+                    UserDefaults.standard.set(true, forKey: PlayLatestBookEngine.intentFlagKey)
                     NotificationCenter.default.post(name: Notification.Name("UnpagedPlayLatestBook"), object: nil)
                 } else {
                     router.open(url)

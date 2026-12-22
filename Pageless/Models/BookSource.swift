@@ -36,7 +36,6 @@ enum BookSourceRegistry {
 }
 
 enum ShelvesSourcePreference {
-    static let storageKey = "shelvesSource"
     static let defaultSourceID = BookSourceRegistry.librivox.id
 
     /// Falls back to LibriVox when the stored id names a source that no longer exists or is not yet

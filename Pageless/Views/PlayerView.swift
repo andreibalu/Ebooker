@@ -17,12 +17,12 @@ struct PlayerView: View {
     @EnvironmentObject private var plusEntitlement: PlusEntitlementStore
     @EnvironmentObject private var equalizer: AudioEqualizerService
 
-    @AppStorage("skipBackSeconds") private var skipBackSeconds = SkipIntervalOption.thirty.rawValue
-    @AppStorage("skipForwardSeconds") private var skipForwardSeconds = SkipIntervalOption.thirty.rawValue
-    @AppStorage("momentBacktrackSeconds") private var momentBacktrackSeconds = MomentBacktrackOption.exact.rawValue
-    @AppStorage("useLocalAIFeatures") private var useLocalAIFeatures = false
-    @AppStorage("useSmartMomentNaming") private var useSmartMomentNaming = false
-    @AppStorage("playerScrubberShowsChapter") private var scrubberShowsChapter = false
+    @AppStorage(AppSettings.skipBackSeconds) private var skipBackSeconds
+    @AppStorage(AppSettings.skipForwardSeconds) private var skipForwardSeconds
+    @AppStorage(AppSettings.momentBacktrackSeconds) private var momentBacktrackSeconds
+    @AppStorage(AppSettings.useLocalAIFeatures) private var useLocalAIFeatures
+    @AppStorage(AppSettings.useSmartMomentNaming) private var useSmartMomentNaming
+    @AppStorage(AppSettings.playerScrubberShowsChapter) private var scrubberShowsChapter
 
     @State private var viewModel = PlayerViewModel()
     @State private var scrubValue: Double = 0

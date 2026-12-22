@@ -118,21 +118,20 @@ struct ContentView: View {
 
     // Each library tab keeps its own sort preference. "librarySortOption" remains the Library
     // key so existing users keep their saved choice; Favorites gets its own independent key.
-    @AppStorage("librarySortOption") private var allBooksSortRaw = LibrarySortOption.recent.rawValue
-    @AppStorage("favoritesSortOption") private var favoritesSortRaw = LibrarySortOption.recent.rawValue
-    @AppStorage(LibrarySettingsKey.librarySortReversed) private var allBooksSortReversed = false
-    @AppStorage(LibrarySettingsKey.favoritesSortReversed) private var favoritesSortReversed = false
-    @AppStorage(LibrarySettingsKey.hideFinished) private var hideFinished = false
+    @AppStorage(AppSettings.librarySortOption) private var allBooksSortRaw
+    @AppStorage(AppSettings.favoritesSortOption) private var favoritesSortRaw
+    @AppStorage(AppSettings.librarySortReversed) private var allBooksSortReversed
+    @AppStorage(AppSettings.favoritesSortReversed) private var favoritesSortReversed
+    @AppStorage(AppSettings.libraryHideFinished) private var hideFinished
     // When the user chose Shelves in onboarding, the app always opens there and the tabs reorder
     // to Favorites / Shelves / Library. Keep the existing key for returning users.
-    @AppStorage("startOnFreeBooks") private var startOnFreeBooks = false
-    @AppStorage(ShelvesSourcePreference.storageKey)
-    private var storedShelvesSourceID = ShelvesSourcePreference.defaultSourceID
-    @AppStorage("resumeBacktrackSeconds") private var resumeBacktrackSeconds = ResumeBacktrackOption.oneMinute.rawValue
-    @AppStorage("skipBackSeconds") private var skipBackSeconds = SkipIntervalOption.thirty.rawValue
-    @AppStorage("skipForwardSeconds") private var skipForwardSeconds = SkipIntervalOption.thirty.rawValue
-    @AppStorage(HeatmapPalette.storageKey) private var heatmapPaletteRaw = HeatmapPalette.amber.rawValue
-    @AppStorage(DailyListeningGoal.storageKey) private var dailyListeningGoalMinutes = 0
+    @AppStorage(AppSettings.startOnFreeBooks) private var startOnFreeBooks
+    @AppStorage(AppSettings.shelvesSource) private var storedShelvesSourceID
+    @AppStorage(AppSettings.resumeBacktrackSeconds) private var resumeBacktrackSeconds
+    @AppStorage(AppSettings.skipBackSeconds) private var skipBackSeconds
+    @AppStorage(AppSettings.skipForwardSeconds) private var skipForwardSeconds
+    @AppStorage(AppSettings.readingHeatmapPalette) private var heatmapPaletteRaw
+    @AppStorage(AppSettings.dailyListeningGoalMinutes) private var dailyListeningGoalMinutes
 
     @State private var statsToday: Date = .now
     @State private var viewModel = LibraryViewModel()

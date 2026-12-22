@@ -12,6 +12,9 @@ import UIKit
 
 @MainActor
 enum PlayLatestBookEngine {
+    /// Set when a link or an older widget asks for the last book before the app can play it.
+    static let intentFlagKey = "intent.playLatestBook"
+
     /// What a Play/Pause request does to the player right now.
     enum ToggleAction: Equatable {
         case play
@@ -120,7 +123,7 @@ enum PlayLatestBookEngine {
             return
         }
         guard player.isPlaying else { throw PlaybackIntentError.nothingPlaying }
-        let last = player.settingsDefaults.double(forKey: SleepTimerSettingsKey.lastSeconds.rawValue)
+        let last = player.settingsDefaults.value(for: AppSettings.lastSleepTimerSeconds)
         let usable = last == SleepTimerOption.endOfChapter.rawValue || (last.isFinite && last > 0)
         player.setSleepTimer(seconds: usable ? last : SleepTimerOption.fifteenMinutes.rawValue)
     }
