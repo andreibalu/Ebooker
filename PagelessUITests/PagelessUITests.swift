@@ -16,12 +16,6 @@ final class PagelessUITests: XCTestCase {
     override func tearDownWithError() throws {
     }
 
-    @MainActor
-    func testExample() throws {
-        let app = XCUIApplication()
-        app.launch()
-    }
-
     /// Guards Apple 3.1.1 reachability: the subscription has to be visible from the header without
     /// signing in to iCloud first. A prior build was rejected for hiding it.
     @MainActor
@@ -77,12 +71,5 @@ final class PagelessUITests: XCTestCase {
             .firstMatch
         XCTAssertTrue(audiobookshelfSource.waitForExistence(timeout: 5))
         XCTAssertTrue(shelvesTab.exists)
-    }
-
-    @MainActor
-    func testLaunchPerformance() throws {
-        measure(metrics: [XCTApplicationLaunchMetric()]) {
-            XCUIApplication().launch()
-        }
     }
 }

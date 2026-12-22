@@ -30,6 +30,8 @@ final class CarPlayCoordinator: NSObject {
     private let audioPlayer: AudioPlayerManager
 
     private let libraryViewModel = LibraryViewModel()
+    /// Where the saved tab order and sorts come from. Tests pass their own suite.
+    var settingsDefaults: UserDefaults = .standard
     private let freeBookDownloader: FreeBookDownloadService
     private let voiceSearch = CarPlayVoiceSearch()
     private let thumbnailCache = NSCache<NSString, UIImage>()
@@ -126,7 +128,7 @@ final class CarPlayCoordinator: NSObject {
 
     // MARK: - Templates
 
-    private func makeRootTemplate() -> CPTemplate {
+    func makeRootTemplate() -> CPTabBarTemplate {
         let favorites = CPListTemplate(
             title: LibraryTab.favorites.title,
             sections: [CPListSection(items: [], header: nil, sectionIndexTitle: nil)]
@@ -148,7 +150,7 @@ final class CarPlayCoordinator: NSObject {
         freeBooks.tabImage = UIImage(systemName: "books.vertical.fill")
         freeBooksTemplate = freeBooks
 
-        let startOnFreeBooks = UserDefaults.standard.bool(forKey: "startOnFreeBooks")
+        let startOnFreeBooks = settingsDefaults.bool(forKey: "startOnFreeBooks")
         let orderedTemplates = LibraryTab.order(startOnFreeBooks: startOnFreeBooks).map { tab -> CPListTemplate in
             switch tab {
             case .favorites: favorites
@@ -231,7 +233,7 @@ final class CarPlayCoordinator: NSObject {
         )
     }
 
-    private func refreshLibraryTemplates() {
+    func refreshLibraryTemplates() {
         guard let favorites = favoritesTemplate,
               let allBooks = allBooksTemplate
         else {
@@ -239,7 +241,7 @@ final class CarPlayCoordinator: NSObject {
             return
         }
 
-        let sortRaw = UserDefaults.standard.string(forKey: "librarySortOption") ?? LibrarySortOption.recent.rawValue
+        let sortRaw = settingsDefaults.string(forKey: "librarySortOption") ?? LibrarySortOption.recent.rawValue
         let context = ModelContext(modelContainer)
         let descriptor = FetchDescriptor<Audiobook>()
         guard let all = try? context.fetch(descriptor) else {
