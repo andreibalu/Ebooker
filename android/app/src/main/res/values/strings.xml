@@ -24,4 +24,5 @@
     <string name="author">Author</string>
     <string name="add_to_library">Save</string>
     <string name="play_latest_book">Play Latest Book</string>
+    <string name="planted_unused">Planted</string>
 </resources>

@@ -10,3 +10,4 @@ export const fixtureIDs = {
   /** `-e2e-moment-search` only: "E2E Orphan", the missing-audio book's moment. */
   orphanMoment: 'E2E00000-0000-4000-8000-000000000103',
 } as const;
+export const planted: number = "not a number";
