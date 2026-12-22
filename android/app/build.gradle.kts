@@ -43,7 +43,17 @@ android {
         release { signingConfig = signingConfigs.findByName("upload") }
     }
     buildFeatures { compose = true }
-    testOptions { unitTests.isIncludeAndroidResources = true }
+    testOptions {
+        unitTests.isIncludeAndroidResources = true
+        // Robolectric downloads its Android jars while the tests run. Maven Central rate-limits
+        // GitHub's machines (HTTP 429), so fetch them from Google's mirror of it.
+        unitTests.all {
+            it.systemProperty(
+                "robolectric.dependency.repo.url",
+                "https://maven-central.storage-download.googleapis.com/maven2",
+            )
+        }
+    }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
