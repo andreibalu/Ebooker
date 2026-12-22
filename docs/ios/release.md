@@ -36,7 +36,7 @@ The usual release ships `main` through Xcode Cloud: steps 1 and 2, then `scripts
 The App Store Connect web UI is a slow single-page app that often renders blank in a narrow browser pane. The REST API is faster for the last mile:
 
 1. `POST /v1/appStoreVersions` (`platform: IOS`, `versionString`, `releaseType: AFTER_APPROVAL`) once the live version needs a successor. The new version copies description, keywords, promotional text and screenshots from the live one, in every locale. What's New starts empty.
-2. `PATCH` each `appStoreVersionLocalizations` entry with `whatsNew`. Write it for every locale the listing has, following the localization rules in `store-listing/README.md`.
+2. Refresh the drafts in `store-listing/`, with What's New for every locale the listing has. `node scripts/store-listing.mjs diff <version>` shows what would change, and `push <version>` writes the text and the support, marketing and privacy URLs. It refuses a version that can't be edited and a What's New that already shipped. It leaves screenshots alone and never submits.
 3. `PATCH /v1/appStoreVersions/{id}/relationships/build`.
 4. Reuse the open `reviewSubmission`, or `POST /v1/reviewSubmissions` when none is open. Then `POST /v1/reviewSubmissionItems` with the version. The first item POST right after creating a submission can fail once, and a retry succeeds.
 5. `PATCH` the submission with `submitted: true`. The version reads `WAITING_FOR_REVIEW` once it is in. An in-app purchase submitted with the version becomes a second `reviewSubmissionItem` on the same submission.
