@@ -1,0 +1,38 @@
+# Correctness rules only; formatting is not linted. Every rule here has zero violations and CI runs
+# with --strict, so fix the code instead of disabling a rule. To add a rule, clear its violations in
+# the same PR.
+included:
+  - Pageless
+  - PagelessDownloadActivity
+  - PagelessStoreKitSetup
+  - PagelessTests
+  - PagelessUITests
+
+only_rules:
+  - class_delegate_protocol
+  - custom_rules
+  - discarded_notification_center_observer
+  - duplicate_conditions
+  - fatal_error_message
+  - force_cast
+  - identical_operands
+  - legacy_random
+  - overridden_super_call
+  - private_swiftui_state
+  - prohibited_super_call
+  - self_in_property_initialization
+  - unhandled_throwing_task
+
+custom_rules:
+  no_swiftlint_disable:
+    name: "No SwiftLint suppressions"
+    regex: 'swiftlint:disable'
+    message: "Fix the violation. If the rule is wrong for this app, change .swiftlint.yml in the PR and say why."
+    severity: error
+  no_print:
+    name: "No print in the app"
+    included: '(Pageless|PagelessDownloadActivity)/.*\.swift'
+    regex: '\b(print|debugPrint|NSLog)\('
+    match_kinds: identifier
+    message: "Use an os.Logger. print output is lost on a user's device."
+    severity: error

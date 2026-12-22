@@ -75,6 +75,12 @@ xcrun simctl io <udid> screenshot shot.png   # then open the png
 - Useful extras: `simctl ui <udid> appearance dark|light`, `simctl status_bar <udid> override --time 9:41`, `simctl privacy <udid> grant microphone andreibaludev.Pageless`, and `simctl uninstall` for a clean-install or onboarding run.
 - The runtime decides what AI code runs. Below iOS 26 a run exercises the `Unavailable…` fallbacks, iOS 26 and later the real `FoundationModels` path, and iOS 27 adds its own error handling (`FoundationModelGeneration`). The simulator's model also needs Apple Intelligence enabled on the host Mac. Without it, a run counts only as non-AI regression coverage.
 
+### Pull request checks
+
+`.github/workflows/checks.yml` runs on every pull request, on GitHub's machines: repo rules, SwiftLint, the E2E typecheck and the site build always, and the Android build, lint and unit tests when `android/` changes. Merge only when `PR gate` is green. It does not build the iOS app or run the Swift tests, the native E2E suite or Android emulator runs.
+
+Run the quick ones before pushing: `node scripts/check-repo.mjs` and `swiftlint lint --strict`. When a check fails, fix the cause; don't loosen the check to get a merge. When a mistake a script could catch happens twice, add it to `scripts/check-repo.mjs` or `.swiftlint.yml` rather than to this file.
+
 ## Architecture
 
 Lightweight MVVM with protocol-typed services. The source tree shows what exists. These are the conventions it can't show.
