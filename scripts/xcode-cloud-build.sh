@@ -19,7 +19,7 @@ if [ $# -eq 0 ]; then
 for w in d["data"]:
     a = w["attributes"]; m = a.get("manualBranchStartCondition") or {}
     branches = [p["pattern"] for p in (m.get("source") or {}).get("patterns", [])]
-    auto = "starts on push" if a.get("branchStartCondition") else "manual only"
+    auto = "starts on push" if a.get("branchStartCondition") else "starts on PR" if a.get("pullRequestStartCondition") else "manual only"
     actions = [x["name"] for x in a["actions"]]
     print(a["name"].ljust(10), auto.ljust(15), "branches=%s actions=%s" % (branches, actions))'
   exit 0

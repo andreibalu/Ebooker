@@ -28,7 +28,7 @@ Read the matching file before changing anything in its area:
 
 - **The repo is public.** API key ids, issuer ids, `.p8` contents, signing files and tokens live outside it (`~/.appstoreconnect/` and similar). Keep every credential out of commits, logs and PR text.
 - **Apple frameworks only.** The iOS app links no third-party package. Build features from system frameworks.
-- **Xcode Cloud builds run only when the owner asks.** Pushes start nothing. `docs/ios/release.md` has the script. One standing request (owner, 2026-11-29): after every feature merges to `main`, start an `Internal` build of that commit and write its TestFlight "What to Test" notes, so the owner can try the feature (`docs/ios/release.md` → Internal build after a feature).
+- **Xcode Cloud TestFlight and App Store builds run only when the owner asks.** Pushes start none. `docs/ios/release.md` has the script. The one automatic workflow is `PR`, which only tests (owner, 2026-12-22; see Pull request checks). One standing request (owner, 2026-11-29): after every feature merges to `main`, start an `Internal` build of that commit and write its TestFlight "What to Test" notes, so the owner can try the feature (`docs/ios/release.md` → Internal build after a feature).
 - **Public docs follow the app.** `support.md`, `privacy-policy.md` and `EULA.md` are the source for the App Store support, privacy and terms pages. The site renders them at `/support/`, `/privacy/` and `/terms/`, and public GitHub Gists mirror them. Update the source in the same commit, then the matching Gist. Each kind of change touches these pages:
   - Permissions (`NS*UsageDescription` in `Info.plist`): support and privacy.
   - Network behavior, third-party services, collected data: privacy.
@@ -38,7 +38,7 @@ Read the matching file before changing anything in its area:
 
 ## Build & Run
 
-iOS builds and tests run only on macOS with Xcode, which means the owner's Mac or Xcode Cloud on request. Read tool and runtime versions from the machine (`xcodebuild -version`, `xcrun simctl list runtimes`). Nothing iOS builds or runs on a Linux host such as a cloud session. Verify by reading code there, and say in the handoff what you could not run.
+iOS builds and tests run only on macOS with Xcode, which means the owner's Mac or Xcode Cloud (automatically on a pull request that changes iOS files, otherwise on request). Read tool and runtime versions from the machine (`xcodebuild -version`, `xcrun simctl list runtimes`). Nothing iOS builds or runs on a Linux host such as a cloud session. There, read the code, open a pull request so Xcode Cloud builds and tests it, and say in the handoff what that doesn't cover (E2E, anything visual).
 
 Build and test with `xcodebuild` through `Bash`:
 
@@ -77,7 +77,11 @@ xcrun simctl io <udid> screenshot shot.png   # then open the png
 
 ### Pull request checks
 
-`.github/workflows/checks.yml` runs on every pull request, on GitHub's machines: repo rules, SwiftLint, the E2E typecheck and the site build always, and the Android build, lint and unit tests when `android/` changes. Merge only when `PR gate` is green. It does not build the iOS app or run the Swift tests, the native E2E suite or Android emulator runs.
+`.github/workflows/checks.yml` runs on every pull request, on GitHub's machines: repo rules, SwiftLint, the E2E typecheck and the site build always, and the Android build, lint and unit tests when `android/` changes.
+
+The Xcode Cloud workflow `PR` builds the app and runs the Swift tests on one iPhone simulator when a pull request into `main` changes iOS files. It shows up on the pull request as `Pageless | PR`, and `PR gate` does not include it. It shares 25 compute hours a month with the TestFlight builds, so push an iOS pull request when it is ready for a run, not after every commit.
+
+Merge only when `PR gate` is green, and `Pageless | PR` too when iOS files changed. Neither runs the native E2E suite or an Android emulator.
 
 Run the quick ones before pushing: `node scripts/check-repo.mjs` and `swiftlint lint --strict`. When a check fails, fix the cause; don't loosen the check to get a merge. When a mistake a script could catch happens twice, add it to `scripts/check-repo.mjs` or `.swiftlint.yml` rather than to this file.
 
