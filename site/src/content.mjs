@@ -34,7 +34,7 @@ export const site = {
     plusIncludes: 'What Plus includes',
     back: 'Back to Unpaged'
   },
-  url: 'https://andreibalu.github.io/Ebooker',
+  url: 'https://getunpaged.app',
   appStore: 'https://apps.apple.com/app/id6761081641',
   title: 'Unpaged · Listen to the book. Keep the moments.',
   description: 'An audiobook player for iPhone. Play your own audiobooks, 20,000+ free LibriVox classics and your Audiobookshelf library, and keep the passages that stay with you.',

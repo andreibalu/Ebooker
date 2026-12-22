@@ -3,6 +3,11 @@
 Static marketing site for the Unpaged iPhone app, published to GitHub Pages by
 `.github/workflows/pages.yml` on pushes to `main` that touch `site/` or the legal docs.
 
+The site's address is `https://getunpaged.app`, set as the custom domain in the repository's Pages settings
+(a workflow deploy needs no `CNAME` file), with DNS at Porkbun. GitHub redirects `www` and the old
+`andreibalu.github.io/Ebooker/…` address to it. Released app versions link to Terms and Support at the old address,
+so keep the repository's name and owner, or those links break.
+
 ```bash
 node site/build.mjs                 # writes site/dist (no npm install needed)
 cd site && npm run preview          # local build + server on http://127.0.0.1:4400
