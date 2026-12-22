@@ -68,4 +68,4 @@ No account. No ads. No analytics or tracking. Unpaged has no server of its own: 
 LibriVox recordings are made by volunteers. Credit and thanks to them.
 
 Payment is charged to your Apple Account at confirmation. Subscriptions renew automatically unless cancelled at least 24 hours before the end of the current period. Manage or cancel in your Apple Account settings.
-Terms of Use: https://andreibalu.github.io/Ebooker/terms/
+Terms of Use: https://getunpaged.app/terms/

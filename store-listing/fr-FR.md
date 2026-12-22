@@ -55,4 +55,4 @@ Un abonnement facultatif, mensuel ou annuel, avec une semaine d’essai gratuit,
 Lecture, synchronisation iCloud, widgets, LibriVox, Audiobookshelf, signets, CarPlay, égaliseur et statistiques sont gratuits. L’app est en anglais. Nécessite iOS 18 ou plus. Unpaged n’a pas de serveur à lui : la synchronisation passe par votre compte iCloud privé, et votre audio ne quitte l’iPhone que si vous choisissez de le stocker dans iCloud.
 
 Le paiement est débité de votre compte Apple. L’abonnement se renouvelle automatiquement sauf résiliation au moins 24 heures avant son échéance. Gérez ou résiliez-le dans les réglages de votre compte Apple.
-Conditions d’utilisation : https://andreibalu.github.io/Ebooker/terms/
+Conditions d’utilisation : https://getunpaged.app/terms/
