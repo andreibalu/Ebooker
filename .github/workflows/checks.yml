@@ -84,6 +84,12 @@ jobs:
           distribution: temurin
           java-version: 21
           cache: gradle
+      # Robolectric downloads its Android jar while the tests run, outside Gradle's cache.
+      - uses: actions/cache@v6
+        with:
+          path: ~/.m2/repository/org/robolectric
+          key: robolectric-${{ hashFiles('android/app/build.gradle.kts') }}
+          restore-keys: robolectric-
       # Lint's OldTargetApi compares targetSdk with the newest installed platform, and GitHub's image
       # installs newer ones. Keep only the platform the app compiles against.
       - name: Keep only the pinned SDK platform
