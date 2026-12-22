@@ -13,8 +13,8 @@ struct ICloudSettingsView: View {
     @Environment(\.dismiss) private var dismiss
     @Query private var books: [Audiobook]
 
-    @AppStorage(IcloudSyncGate.preferenceKey) private var iCloudSyncEnabled = false
-    @AppStorage(CloudAudioStore.preferenceKey) private var storesAudio = false
+    @AppStorage(AppSettings.iCloudSyncEnabled) private var iCloudSyncEnabled
+    @AppStorage(AppSettings.iCloudAudioEnabled) private var storesAudio
 
     @State private var hasUbiquityIdentity = IcloudSyncGate.hasUbiquityIdentity()
     @State private var showRelaunchAlert = false

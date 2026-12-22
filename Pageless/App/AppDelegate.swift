@@ -318,17 +318,13 @@ final class AppDelegate: NSObject, UIApplicationDelegate {
             } else if identifier == LibriVoxBackgroundDownloadCoordinator.sessionIdentifier {
                 restorationSucceeded = await libriVoxDownloadCoordinator.restoreBackgroundSession()
             }
+            let recoveryErrorKey = "BackgroundSessionRecoveryError.\(identifier)"
             if restorationSucceeded {
-                UserDefaults.standard.removeObject(
-                    forKey: "BackgroundSessionRecoveryError.\(identifier)"
-                )
+                UserDefaults.standard.removeObject(forKey: recoveryErrorKey)
                 (handlerReadyBeforeConfiguration
                     ?? backgroundSessionCompletionRegistry.markRestorationReady(for: identifier))?()
             } else {
-                UserDefaults.standard.set(
-                    "Background restoration halted; retry required.",
-                    forKey: "BackgroundSessionRecoveryError.\(identifier)"
-                )
+                UserDefaults.standard.set("Background restoration halted; retry required.", forKey: recoveryErrorKey)
                 backgroundSessionCompletionRegistry.markRestorationFailed(for: identifier)?()
             }
         }

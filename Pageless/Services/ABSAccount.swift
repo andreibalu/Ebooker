@@ -106,16 +106,16 @@ enum ABSProgressReporter {
 
         var account: ABSProgressAccount { ABSProgressAccount(server: server, username: username) }
     }
-    private static let key = "abs.progressOutbox"
+    static let outboxKey = "abs.progressOutbox"
     private static var entries: [String: Entry] = {
-        guard let data = UserDefaults.standard.data(forKey: key),
+        guard let data = UserDefaults.standard.data(forKey: outboxKey),
               let saved = try? JSONDecoder().decode([String: Entry].self, from: data) else { return [:] }
         return saved
     }()
     private static var flushing = false
 
     private static func save() {
-        if let data = try? JSONEncoder().encode(entries) { UserDefaults.standard.set(data, forKey: key) }
+        if let data = try? JSONEncoder().encode(entries) { UserDefaults.standard.set(data, forKey: outboxKey) }
     }
 
     static func connectionChanged(account: ABSProgressAccount?) {

@@ -11,7 +11,6 @@ import UIKit
 enum HeatmapPalette: String, CaseIterable, Sendable {
     case amber, burgundy, mono
 
-    static let storageKey = "readingHeatmapPalette"
     static let levelCount = 5
 
     static func fromStorage(_ raw: String) -> HeatmapPalette {

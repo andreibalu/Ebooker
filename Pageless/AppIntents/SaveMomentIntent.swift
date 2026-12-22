@@ -50,7 +50,7 @@ enum SaveMomentAction {
 
         guard let target else { return nil }
 
-        let backtrack = UserDefaults.standard.double(forKey: "momentBacktrackSeconds")
+        let backtrack = UserDefaults.standard.value(for: AppSettings.momentBacktrackSeconds)
         let savedTime = max(target.rawTime - backtrack, 0)
         let fallback = MomentFallbackNamer.analysis(
             transcript: nil,

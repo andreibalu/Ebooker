@@ -13,8 +13,7 @@ struct EqualizerSheet: View {
     @Environment(\.modelContext) private var modelContext
     @Query private var audiobooks: [Audiobook]
     /// Read only so the view redraws when the default changes; `AudioDefaults` decodes it.
-    @AppStorage(PlaybackSettingKey.defaultEqualizerConfigurationJSON.rawValue)
-    private var storedDefaultJSON = ""
+    @AppStorage(AppSettings.defaultEqualizerConfigurationJSON) private var storedDefaultJSON
 
     var body: some View {
         NavigationStack {

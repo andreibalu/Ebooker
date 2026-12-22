@@ -11,9 +11,9 @@ struct WelcomeBackRecapCard: View {
     @Environment(\.modelContext) private var modelContext
     @EnvironmentObject private var player: AudioPlayerManager
     @EnvironmentObject private var plusEntitlement: PlusEntitlementStore
-    @AppStorage(PlaybackSettingKey.welcomeBackCards.rawValue) private var welcomeBackCards = true
-    @AppStorage(AISettingsKey.welcomeBackRecaps.rawValue) private var welcomeBackRecaps = true
-    @AppStorage("useLocalAIFeatures") private var useLocalAIFeatures = false
+    @AppStorage(AppSettings.welcomeBackCards) private var welcomeBackCards
+    @AppStorage(AppSettings.welcomeBackRecaps) private var welcomeBackRecaps
+    @AppStorage(AppSettings.useLocalAIFeatures) private var useLocalAIFeatures
     @State private var viewModel: WelcomeBackRecapViewModel
 
     init(audiobook: Audiobook, isOffline: Bool = false, openPlayer: @escaping () -> Void) {

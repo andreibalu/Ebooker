@@ -63,8 +63,8 @@ struct AudioDefaultsTests {
     /// Fails if a corrupt stored value or an out-of-range speed reaches a new book.
     @Test func unreadableOrOutOfRangeStoredValuesFallBack() {
         let defaults = makeDefaults()
-        defaults.set("not json", forKey: PlaybackSettingKey.defaultEqualizerConfigurationJSON.rawValue)
-        defaults.set(99.0, forKey: PlaybackSettingKey.defaultPlaybackRate.rawValue)
+        defaults.set("not json", for: AppSettings.defaultEqualizerConfigurationJSON)
+        defaults.set(99.0, for: AppSettings.defaultPlaybackRate)
         #expect(AudioDefaults.equalizerConfiguration(in: defaults) == .flat)
         #expect(AudioDefaults.playbackRate(in: defaults) == AudioPlayerManager.maxPlaybackRate)
     }

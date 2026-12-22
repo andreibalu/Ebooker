@@ -30,6 +30,8 @@ final class CarPlayCoordinator: NSObject {
     private let audioPlayer: AudioPlayerManager
 
     private let libraryViewModel = LibraryViewModel()
+    /// Where the saved tab order and sorts come from. Tests pass their own suite.
+    var settingsDefaults: UserDefaults = .standard
     private let freeBookDownloader: FreeBookDownloadService
     private let voiceSearch = CarPlayVoiceSearch()
     private let thumbnailCache = NSCache<NSString, UIImage>()
@@ -126,7 +128,7 @@ final class CarPlayCoordinator: NSObject {
 
     // MARK: - Templates
 
-    private func makeRootTemplate() -> CPTemplate {
+    func makeRootTemplate() -> CPTabBarTemplate {
         let favorites = CPListTemplate(
             title: LibraryTab.favorites.title,
             sections: [CPListSection(items: [], header: nil, sectionIndexTitle: nil)]
@@ -148,7 +150,7 @@ final class CarPlayCoordinator: NSObject {
         freeBooks.tabImage = UIImage(systemName: "books.vertical.fill")
         freeBooksTemplate = freeBooks
 
-        let startOnFreeBooks = UserDefaults.standard.bool(forKey: "startOnFreeBooks")
+        let startOnFreeBooks = settingsDefaults.value(for: AppSettings.startOnFreeBooks)
         let orderedTemplates = LibraryTab.order(startOnFreeBooks: startOnFreeBooks).map { tab -> CPListTemplate in
             switch tab {
             case .favorites: favorites
@@ -231,7 +233,7 @@ final class CarPlayCoordinator: NSObject {
         )
     }
 
-    private func refreshLibraryTemplates() {
+    func refreshLibraryTemplates() {
         guard let favorites = favoritesTemplate,
               let allBooks = allBooksTemplate
         else {
@@ -239,7 +241,6 @@ final class CarPlayCoordinator: NSObject {
             return
         }
 
-        let sortRaw = UserDefaults.standard.string(forKey: "librarySortOption") ?? LibrarySortOption.recent.rawValue
         let context = ModelContext(modelContainer)
         let descriptor = FetchDescriptor<Audiobook>()
         guard let all = try? context.fetch(descriptor) else {
@@ -249,12 +250,18 @@ final class CarPlayCoordinator: NSObject {
 
         // Mirror the iPhone grid: only books playable on this device — never cloud-only own
         // orphans or archived (user-removed) free books that live solely in the iCloud Library.
+        // Each list keeps its own tab's sort and direction.
         let library = LibraryBookVisibility.visibleBooks(in: all, tab: .allBooks) { _ in nil }
         let favoriteBooks = libraryViewModel.sorted(
             LibraryBookVisibility.visibleBooks(in: all, tab: .favorites) { _ in nil },
-            by: sortRaw
+            by: settingsDefaults.value(for: AppSettings.favoritesSortOption),
+            reversed: settingsDefaults.value(for: AppSettings.favoritesSortReversed)
         )
-        let sortedAll = libraryViewModel.sorted(library, by: sortRaw)
+        let sortedAll = libraryViewModel.sorted(
+            library,
+            by: settingsDefaults.value(for: AppSettings.librarySortOption),
+            reversed: settingsDefaults.value(for: AppSettings.librarySortReversed)
+        )
 
         carPlayLog.info("refresh: favorites=\(favoriteBooks.count, privacy: .public) all=\(sortedAll.count, privacy: .public)")
 

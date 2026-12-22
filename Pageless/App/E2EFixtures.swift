@@ -6,10 +6,12 @@ import SwiftUI
 /// Opt-in fixtures for the dedicated E2E simulator. Shipping builds contain no launch hooks.
 @MainActor
 enum E2EFixtures {
-    /// `e2e.stickyFixture` lets a test launch the app cold from a URL, which carries no launch arguments.
+    /// Lets a test launch the app cold from a URL, which carries no launch arguments.
+    nonisolated static let stickyKey = "e2e.stickyFixture"
+
     static var enabled: Bool {
         ProcessInfo.processInfo.arguments.contains("-e2e-fixture")
-            || UserDefaults.standard.bool(forKey: "e2e.stickyFixture")
+            || UserDefaults.standard.bool(forKey: stickyKey)
     }
 
     static func argument(_ key: String) -> String? {
@@ -106,7 +108,7 @@ enum E2EFixtures {
     static func applyRatingPromptOverrides(to store: RatingPromptStore) {
         if let value = argument("-e2e-rating-install-days"), let days = Double(value) {
             store.defaults.set(Date.now.addingTimeInterval(-days * 86_400).timeIntervalSince1970,
-                               forKey: "ratingPrompt.firstLaunch")
+                               forKey: RatingPromptStore.Key.firstLaunch)
         }
         if let value = argument("-e2e-rating-finished-hours-ago"), let hours = Double(value) {
             store.recordFinishedBook(now: Date.now.addingTimeInterval(-hours * 3_600))
@@ -122,12 +124,6 @@ enum E2EFixtures {
             for key in UserDefaults.standard.dictionaryRepresentation().keys where key.hasPrefix("welcomeBackDismissed.") {
                 UserDefaults.standard.removeObject(forKey: key)
             }
-            UserDefaults.standard.removeObject(forKey: AISettingsKey.welcomeBackRecaps.rawValue)
-            // The cards switch and the AI Features toggles are plain string keys. A reset run starts
-            // with the defaults (cards on, AI off), so a UI toggle in one test never leaks into the next.
-            for key in [PlaybackSettingKey.welcomeBackCards.rawValue, "useLocalAIFeatures", "useSmartMomentNaming", "useSmartSummary"] {
-                UserDefaults.standard.removeObject(forKey: key)
-            }
             // UIKit scene restoration would otherwise reopen whatever screen the previous run
             // ended on (for example Reading stats), so a reset must also start from the root.
             let savedState = support.deletingLastPathComponent()
@@ -140,29 +136,16 @@ enum E2EFixtures {
             try? FileManager.default.removeItem(at: support.appendingPathComponent("ABSDownloads"))
             let cache = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0]
             try? FileManager.default.removeItem(at: cache.appendingPathComponent("Audiobookshelf"))
-            for key in RatingPromptStore.allKeys { UserDefaults.standard.removeObject(forKey: key) }
-            // Onboarding and the ABS library menu write these; a reset run must see the defaults again.
-            for key in ["resumeBacktrackSeconds", "skipBackSeconds", "skipForwardSeconds", "momentBacktrackSeconds",
-                        "playerScrubberShowsChapter",
-                        SleepTimerSettingsKey.rewindSeconds.rawValue, SleepTimerSettingsKey.lastSeconds.rawValue,
-                        SleepTimerSettingsKey.shakeToExtend.rawValue,
-                        "dailyListeningGoalMinutes", "readingHeatmapPalette",
-                        SaveMomentAction.intentFlagKey, SaveMomentAction.intentNoteKey,
-                        "absSelectedLibraryID", "abs.progressOutbox",
-                        IcloudSyncGate.preferenceKey, CloudAudioStore.preferenceKey,
-                        CloudAudioStore.pendingUploadsKey, CloudAudioStore.pendingDeletesKey,
-                        // The global audio defaults a new book is seeded from. Plain strings, not
-                        // `PlaybackSettingKey`, so this file builds whichever layer lands first.
-                        "defaultPlaybackRate", "defaultEqualizerConfigurationJSON",
-                        // Library search and filter state (slice 07). Plain strings for the same
-                        // reason. The sort keys persist across launches too, so a test that picks
-                        // Title would otherwise leave every later reset run sorted by title.
-                        "librarySearchScope", "libraryHideFinished", "librarySortReversed",
-                        "favoritesSortReversed", "librarySortOption", "favoritesSortOption",
-                        // Audiobookshelf sort and bookmark sync, LibriVox sort and Saved for Later
-                        // (slice 09). Plain strings, for the same reason as above.
-                        "absBrowseSort", "abs.bookmarkSync.enabled", "abs.bookmarkSync.scopes",
-                        "abs.bookmarkOutbox", "librivoxSort", "librivox.wishlistIDs"] {
+            // Every setting goes back to its default, so nothing one test chose reaches the next, along
+            // with the state these services keep beside the settings.
+            let serviceKeys = RatingPromptStore.allKeys + [
+                SaveMomentAction.intentFlagKey, SaveMomentAction.intentNoteKey,
+                ABSProgressReporter.outboxKey,
+                CloudAudioStore.pendingUploadsKey, CloudAudioStore.pendingDeletesKey,
+                ABSBookmarkSync.enabledAccountsKey, ABSBookmarkSync.scopesKey, ABSBookmarkSync.outboxKey,
+                LibriVoxWishlist.storageKey
+            ]
+            for key in AppSettingKey.allCases.map(\.rawValue) + serviceKeys {
                 UserDefaults.standard.removeObject(forKey: key)
             }
         }

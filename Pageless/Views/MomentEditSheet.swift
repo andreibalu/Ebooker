@@ -28,7 +28,7 @@ struct MomentEditSheet: View {
     let onSave: () -> Void
     let onCancel: () -> Void
 
-    @AppStorage("useLocalAIFeatures") private var useLocalAIFeatures = false
+    @AppStorage(AppSettings.useLocalAIFeatures) private var useLocalAIFeatures
 
     @State private var newCharacterInput: String = ""
     @State private var isTranscriptExpanded = false

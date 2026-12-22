@@ -6,7 +6,7 @@
 import Foundation
 
 /// Global audio defaults for new books: playback speed and the full EQ configuration (Mono and
-/// Leveling included). Device-local `UserDefaults` keys (`PlaybackSettingKey`), never synced.
+/// Leveling included). Device-local `UserDefaults` settings (`AppSettings`), never synced.
 ///
 /// Seed a row only where a site creates a brand-new `Audiobook`. Never when a site reuses an
 /// existing or streaming row, adopts an orphan, receives a CloudKit arrival, or builds an E2E
@@ -42,21 +42,16 @@ enum AudioDefaults {
     // MARK: - Injectable store
 
     static func playbackRate(in defaults: UserDefaults) -> Double {
-        let key = PlaybackSettingKey.defaultPlaybackRate.rawValue
-        guard defaults.object(forKey: key) != nil else { return factoryPlaybackRate }
-        return AudioPlayerManager.normalizedPlaybackRate(defaults.double(forKey: key))
+        AudioPlayerManager.normalizedPlaybackRate(defaults.value(for: AppSettings.defaultPlaybackRate))
     }
 
     static func setPlaybackRate(_ rate: Double, in defaults: UserDefaults) {
-        defaults.set(
-            AudioPlayerManager.normalizedPlaybackRate(rate),
-            forKey: PlaybackSettingKey.defaultPlaybackRate.rawValue
-        )
+        defaults.set(AudioPlayerManager.normalizedPlaybackRate(rate), for: AppSettings.defaultPlaybackRate)
     }
 
     static func equalizerConfiguration(in defaults: UserDefaults) -> EqualizerConfiguration {
         EqualizerConfigurationCodec.decode(
-            defaults.string(forKey: PlaybackSettingKey.defaultEqualizerConfigurationJSON.rawValue)
+            defaults.value(for: AppSettings.defaultEqualizerConfigurationJSON)
         ) ?? .flat
     }
 
@@ -64,7 +59,7 @@ enum AudioDefaults {
         var clamped = configuration
         clamped.clamp()
         guard let json = EqualizerConfigurationCodec.encode(clamped) else { return }
-        defaults.set(json, forKey: PlaybackSettingKey.defaultEqualizerConfigurationJSON.rawValue)
+        defaults.set(json, for: AppSettings.defaultEqualizerConfigurationJSON)
     }
 
     static func isCustomized(in defaults: UserDefaults) -> Bool {

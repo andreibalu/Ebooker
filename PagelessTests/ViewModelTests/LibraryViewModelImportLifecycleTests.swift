@@ -480,6 +480,7 @@ struct LibraryViewModelImportLifecycleTests {
 
     /// Fails when a Save is accepted while a cancel is still finishing the flow: the new copy starts
     /// after the cancel took its snapshot of the running tasks, so Cancel misses it and the book can land.
+    @available(iOS 26, *)
     @Test func saveWhileACancelIsInFlightIsIgnored() async throws {
         let root = try TestAudio.makeTempDirectory("lifecycle")
         defer { try? FileManager.default.removeItem(at: root) }
@@ -497,9 +498,9 @@ struct LibraryViewModelImportLifecycleTests {
         let pending = try #require(viewModel.pendingImport)
         let sessionID = viewModel.activeSessionID
 
-        // One yield lets the cancel register its task; the task that finishes the flow has not run yet.
-        let cancelling = Task { @MainActor in await viewModel.cancelImport() }
-        await Task.yield()
+        // Runs the cancel up to its first wait, before this test suspends. The task that finishes the
+        // flow can't run until the Save below has been refused.
+        let cancelling = Task.immediate { @MainActor in await viewModel.cancelImport() }
         #expect(viewModel.cancellationsStarted == 1)
         #expect(viewModel.importPhase == .reviewing)
 

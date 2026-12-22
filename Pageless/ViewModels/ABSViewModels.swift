@@ -229,7 +229,7 @@ final class ABSBrowseViewModel {
         }
     }
     var progressFilter: ProgressFilter = .all
-    /// The view writes this from `@AppStorage("absBrowseSort")`.
+    /// The view writes this from `AppSettings.absBrowseSort`.
     var sort: ABSBrowseSort = .title
 
     var searchQuery = ""

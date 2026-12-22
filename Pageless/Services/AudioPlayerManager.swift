@@ -1172,7 +1172,7 @@ final class AudioPlayerManager: NSObject, ObservableObject {
     /// nil for Off. Records the user's choice as `lastSleepTimerSeconds` before the E2E override.
     func setSleepTimer(seconds: Double?) {
         if let seconds, seconds == SleepTimerOption.endOfChapter.rawValue || (seconds.isFinite && seconds > 0) {
-            settingsDefaults.set(seconds, forKey: SleepTimerSettingsKey.lastSeconds.rawValue)
+            settingsDefaults.set(seconds, for: AppSettings.lastSleepTimerSeconds)
         }
         clearSleepTimer(restoringVolume: true)
         endShakeGrace()
@@ -1301,11 +1301,8 @@ final class AudioPlayerManager: NSObject, ObservableObject {
         updateShakeDetector()
     }
 
-    /// `sleepTimerRewindSeconds`, 30 when unset.
     private var sleepTimerRewindSeconds: Double {
-        let key = SleepTimerSettingsKey.rewindSeconds.rawValue
-        guard settingsDefaults.object(forKey: key) != nil else { return SleepTimerRewindOption.defaultOption.rawValue }
-        let value = settingsDefaults.double(forKey: key)
+        let value = settingsDefaults.value(for: AppSettings.sleepTimerRewindSeconds)
         return value.isFinite ? max(value, 0) : 0
     }
 
@@ -1356,7 +1353,7 @@ final class AudioPlayerManager: NSObject, ObservableObject {
     // MARK: Sleep timer shake
 
     private var isShakeToExtendEnabled: Bool {
-        settingsDefaults.bool(forKey: SleepTimerSettingsKey.shakeToExtend.rawValue)
+        settingsDefaults.value(for: AppSettings.sleepTimerShakeToExtend)
     }
 
     /// The detector runs only while the setting is on and a timer is armed or the grace is open.

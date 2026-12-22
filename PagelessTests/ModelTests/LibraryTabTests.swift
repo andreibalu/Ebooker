@@ -10,9 +10,9 @@ struct LibraryTabTests {
         defer { defaults.removePersistentDomain(forName: suiteName) }
 
         let sources = BookSourceRegistry.sources(isAudiobookshelfConfigured: false)
-        defaults.set("unknown-source", forKey: ShelvesSourcePreference.storageKey)
+        defaults.set("unknown-source", for: AppSettings.shelvesSource)
         #expect(ShelvesSourcePreference.resolvedSourceID(
-            defaults.string(forKey: ShelvesSourcePreference.storageKey) ?? "",
+            defaults.value(for: AppSettings.shelvesSource),
             from: sources
         ) == "librivox")
     }

@@ -19,7 +19,6 @@ enum AppAppearance: String, CaseIterable, Identifiable {
     case light
     case dark
 
-    static let storageKey = "appAppearance"
     /// Pre-1.5 boolean toggle. `true` migrates to `.dark`; `false` to `.system`.
     static let legacyDarkModeKey = "forceDarkMode"
 
@@ -51,9 +50,9 @@ enum AppAppearance: String, CaseIterable, Identifiable {
 
     /// Writes the new key from the legacy toggle once. Safe to call on every launch.
     static func migrateLegacyPreference(in defaults: UserDefaults = .standard) {
-        guard defaults.object(forKey: storageKey) == nil else { return }
+        guard !defaults.isSet(AppSettings.appAppearance) else { return }
         if defaults.bool(forKey: legacyDarkModeKey) {
-            defaults.set(AppAppearance.dark.rawValue, forKey: storageKey)
+            defaults.set(.dark, for: AppSettings.appAppearance)
         }
     }
 }

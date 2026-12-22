@@ -125,7 +125,7 @@ final class BrowseLibriVoxViewModel {
     var availableLanguages: [String] = []
     var availableGenres: [String] = []
 
-    /// Persisted sort preference synced from `@AppStorage("librivoxSort")`. Never `.relevance`.
+    /// Persisted sort preference synced from `AppSettings.librivoxSort`. Never `.relevance`.
     var storedSort: LibriVoxSort = .title {
         didSet {
             if storedSort == .relevance {
@@ -163,7 +163,7 @@ final class BrowseLibriVoxViewModel {
         return storedSort == .relevance ? .title : storedSort
     }
 
-    /// Updates the active sort, returns the value to persist in `@AppStorage("librivoxSort")`
+    /// Updates the active sort, returns the value to persist as `AppSettings.librivoxSort`
     /// (nil for `.relevance`, which is never stored), and reruns the active query.
     @discardableResult
     func selectSort(_ sort: LibriVoxSort, modelContext: ModelContext) -> LibriVoxSort? {

@@ -157,7 +157,7 @@ struct RatingPromptSettling {
 struct RatingPromptStore {
     static let standard = RatingPromptStore(defaults: .standard)
 
-    private enum Key {
+    enum Key {
         static let firstLaunch = "ratingPrompt.firstLaunch"
         static let requestVersion = "ratingPrompt.lastRequestVersion"
         static let requestDate = "ratingPrompt.lastRequestDate"

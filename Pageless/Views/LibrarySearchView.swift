@@ -13,7 +13,7 @@ struct LibrarySearchView: View {
     let onOpenPlayer: () -> Void
 
     @Environment(\.dismiss) private var dismiss
-    @AppStorage(LibrarySettingsKey.searchScope) private var scopeRaw = LibrarySearchScope.books.rawValue
+    @AppStorage(AppSettings.librarySearchScope) private var scopeRaw
     @State private var query = ""
     /// One moment to show alone in the Moments scope: a link or Spotlight tap to a moment whose
     /// book the Library hides (archived). Typing or switching scope drops it. The stored scope

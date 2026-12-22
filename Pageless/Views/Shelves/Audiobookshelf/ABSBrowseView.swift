@@ -15,8 +15,8 @@ struct ABSBrowseView: View {
     @Query private var libraryBooks: [Audiobook]
     @State private var viewModel = ABSBrowseViewModel()
     @State private var isReconnectPresented = false
-    @AppStorage("absSelectedLibraryID") private var storedLibraryID = ""
-    @AppStorage("absBrowseSort") private var storedSort: ABSBrowseSort = .title
+    @AppStorage(AppSettings.absSelectedLibraryID) private var storedLibraryID
+    @AppStorage(AppSettings.absBrowseSort) private var storedSort
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private let gridColumns = Array(repeating: GridItem(.flexible(), spacing: 16, alignment: .top), count: 3)

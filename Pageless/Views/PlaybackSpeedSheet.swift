@@ -13,7 +13,7 @@ struct PlaybackSpeedSheet: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.modelContext) private var modelContext
     @Query private var audiobooks: [Audiobook]
-    @AppStorage(PlaybackSettingKey.defaultPlaybackRate.rawValue) private var defaultPlaybackRate = 1.0
+    @AppStorage(AppSettings.defaultPlaybackRate) private var defaultPlaybackRate
 
     @State private var selectionHaptic = UISelectionFeedbackGenerator()
     /// The player's preset speeds; Settings → Default Speed offers the same list.

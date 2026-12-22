@@ -115,11 +115,11 @@ struct FreeBookIdentityServiceTests {
     /// library would silently reset its own speed and EQ to the global default. E2E covers only
     /// a brand-new row getting seeded.
     @Test func reAddingAnExistingBookKeepsItsSpeedAndEqualizerWhileNewRowsGetTheDefault() async throws {
-        let savedRate = UserDefaults.standard.object(forKey: PlaybackSettingKey.defaultPlaybackRate.rawValue)
-        let savedEQ = UserDefaults.standard.object(forKey: PlaybackSettingKey.defaultEqualizerConfigurationJSON.rawValue)
+        let savedRate = UserDefaults.standard.object(forKey: AppSettingKey.defaultPlaybackRate.rawValue)
+        let savedEQ = UserDefaults.standard.object(forKey: AppSettingKey.defaultEqualizerConfigurationJSON.rawValue)
         defer {
-            UserDefaults.standard.set(savedRate, forKey: PlaybackSettingKey.defaultPlaybackRate.rawValue)
-            UserDefaults.standard.set(savedEQ, forKey: PlaybackSettingKey.defaultEqualizerConfigurationJSON.rawValue)
+            UserDefaults.standard.set(savedRate, forKey: AppSettingKey.defaultPlaybackRate.rawValue)
+            UserDefaults.standard.set(savedEQ, forKey: AppSettingKey.defaultEqualizerConfigurationJSON.rawValue)
         }
         var defaultEQ = EqualizerConfiguration.flat
         defaultEQ.preampDB = 6
