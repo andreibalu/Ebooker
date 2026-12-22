@@ -6,6 +6,8 @@ Each locale needs a name and subtitle (app info localization) plus promotional t
 
 Limits: name and subtitle 30 characters, keywords 100, promotional text 170, description and What's New 4,000. Keywords are comma-separated with no spaces and repeat no word from the name or subtitle.
 
+`node scripts/store-listing.mjs check` tests the drafts against these rules offline, `diff` compares them with App Store Connect, and `push <version>` uploads them (`docs/ios/release.md`). The support, marketing and privacy URLs come from `siteUrl` in `site/site.config.json`, not from the drafts.
+
 Once a version ships, delete or refresh any draft here that it used, so this folder never describes a submitted version.
 
 ## Other marketing records
