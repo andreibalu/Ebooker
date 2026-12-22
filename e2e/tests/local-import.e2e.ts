@@ -9,7 +9,7 @@ import { NATIVE_WORKER_SESSION } from '../session.js';
 import { test, tapVisibleCenter, dragUntilVisible, waitUntilStill } from './native-actions.js';
 import { addMedia, appDataPath, bundle, terminate, udid } from '../support/simulator.js';
 
-// Slice 08: folders and Open In reach the import sheet, the sheet edits the track list and the
+// Folders and Open In reach the import sheet, the sheet edits the track list and the
 // cover, and the copy runs off the main thread with progress and Cancel. The fixture hooks
 // (`-e2e-import-folder`, `-e2e-open-in`) generate their own audio, so no file is copied in.
 const fixture = ['-e2e-fixture', '-onboardingComplete', 'YES', '-startOnFreeBooks', 'NO', '-shelvesSource', 'librivox'];

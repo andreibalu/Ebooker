@@ -2,7 +2,7 @@ import Foundation
 import Testing
 @testable import Pageless
 
-/// Pure `ReadingStats.compute` math (slice 01, D1–D3). Every test uses a fixed UTC calendar so the
+/// Pure `ReadingStats.compute` math. Every test uses a fixed UTC calendar so the
 /// result never depends on the machine's time zone.
 struct ReadingStatsTests {
     private static let calendar: Calendar = {

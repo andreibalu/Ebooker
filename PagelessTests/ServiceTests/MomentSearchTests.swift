@@ -2,8 +2,6 @@
 //  MomentSearchTests.swift
 //  PagelessTests
 //
-//  Created for Slice 02: Moments Transcripts, Inline Metadata & Quote Sharing.
-//
 
 import Foundation
 import SwiftData

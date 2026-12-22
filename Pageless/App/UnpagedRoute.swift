@@ -166,7 +166,7 @@ final class UnpagedRouter {
     }
 }
 
-/// Where a book or moment route lands (slice 10, decision 6). Lookups go by the model's UUID and
+/// Where a book or moment route lands. Lookups go by the model's UUID and
 /// skip a row already marked deleted, so a link to a book iCloud just removed lands on the Library
 /// instead of trapping on a dead model.
 enum UnpagedRouteDestination: Equatable {

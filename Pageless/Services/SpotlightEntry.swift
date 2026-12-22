@@ -12,7 +12,7 @@ import UniformTypeIdentifiers
 /// What one book or moment puts into the on-device Spotlight index, built from the model with no
 /// side effects so the privacy rule can be tested.
 ///
-/// Privacy (slice 10, decision 5): only what the user sees as the book's or moment's name goes in.
+/// Privacy: only what the user sees as the book's or moment's name goes in.
 /// Never a transcript, a `contentURL`, an Audiobookshelf server, username or item id, a remote
 /// track URL or a file path. A new attribute goes through `attributeValues` so the privacy test
 /// sees it.

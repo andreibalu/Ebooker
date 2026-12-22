@@ -2,7 +2,7 @@
 //  LibraryOrganizationTests.swift
 //  PagelessTests
 //
-//  Slice 07: listening status, filters, sorts, book search, lists and the details edit.
+//  Listening status, filters, sorts, book search, lists and the details edit.
 //
 
 import Foundation

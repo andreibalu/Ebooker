@@ -11,8 +11,8 @@ import SwiftData
 import UIKit
 import UniformTypeIdentifiers
 
-/// Keeps the on-device Spotlight index equal to the Library-visible books and their moments
-/// (slice 10, decision 5). It reconciles rather than rebuilds: each pass builds the current set,
+/// Keeps the on-device Spotlight index equal to the Library-visible books and their moments.
+/// It reconciles rather than rebuilds: each pass builds the current set,
 /// sends only new or changed items and deletes ids that left. What it last sent is recorded in a
 /// Caches file on this device (never in the synced store), so a restore or a purge simply
 /// re-indexes everything.

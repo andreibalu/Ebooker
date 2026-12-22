@@ -330,7 +330,7 @@ test('large text with Button Shapes and Bold Text keeps the Undo jump pill off P
   }
 });
 
-// Slice 06 added Volume Boost's always-on card, the Clarity switches, and Set as Default / Apply to
+// Covers Volume Boost's always-on card, the Clarity switches, and Set as Default / Apply to
 // All Books actions to the equalizer and speed sheets, plus Default Speed in Settings. At the
 // largest text size every new control must stay inside the screen and keep a readable label.
 /**
@@ -414,7 +414,7 @@ test('large text with Button Shapes and Bold Text keeps Settings Default Speed r
   await app.screenshot('a11y-layout-settings-default-speed');
 });
 
-// Slice 07: the Library tab gains a filter bar under the tab picker, and the search sheet a
+// The Library tab has a filter bar under the tab picker, and the search sheet a
 // Books | Moments picker and book rows. The suite otherwise runs at 402 pt, so the same checks
 // also run at the 320 pt of an iPhone SE or Display Zoom (`-e2e-root-width`, DEBUG), where the
 // header drops its title and every control must still fit.
@@ -538,7 +538,7 @@ for (const [label, rootWidth, large] of [
   });
 }
 
-// Slice 10: the Settings System section (Shortcuts, Permissions, Downloaded audio) and the About
+// The Settings System section (Shortcuts, Permissions, Downloaded audio) and the About
 // footer stack their labels above values and buttons instead of squeezing them.
 test('large text with Button Shapes and Bold Text keeps the Settings System section and version readable', async ({ device, screen, app }) => {
   setAccessibility(true);
@@ -549,7 +549,7 @@ test('large text with Button Shapes and Bold Text keeps the Settings System sect
   // At this size the title and its button may not share a screen; find each in turn.
   await dragUntilVisible(screen, screen.getByText('Shortcuts & Action Button').first());
   await expectReadable(screen, 'Shortcuts & Action Button');
-  // Slice 11: the explainer lines stay full-width and readable; nothing links out.
+  // The explainer lines stay full-width and readable; nothing links out.
   for (const id of ['settings.shortcuts.saveMoment', 'settings.shortcuts.playBook', 'settings.shortcuts.actionButton']) {
     await dragUntilVisible(screen, screen.getByTestId(id));
     const line = await screen.getByTestId(id).boundingBox();
@@ -575,7 +575,7 @@ test('large text with Button Shapes and Bold Text keeps the Settings System sect
   await expectReadable(screen, 'Downloaded audio');
   await app.screenshot('a11y-layout-settings-storage');
 
-  // Slice 11: the per-book page keeps each row on screen with its title readable.
+  // The per-book page keeps each row on screen with its title readable.
   await screen.getByTestId('settings.storage').tap();
   const bookRow = screen.getByTestId('downloadedAudio.row.E2E The Listening Book');
   await expect(bookRow).toBeVisible();

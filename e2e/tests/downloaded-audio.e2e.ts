@@ -6,7 +6,7 @@ import { test, tapVisibleCenter } from './native-actions.js';
 import { bundle, setSystemAppearance, terminate, udid } from '../support/simulator.js';
 import { downloadedAudioIDs as ids, filesIn, onDisk, transactionPath } from '../support/downloaded-audio.js';
 
-// Slice 13: Settings → Downloaded audio → Other files. `-e2e-downloaded-audio` (E2EDownloadedAudioFixtures)
+// Settings → Downloaded audio → Other files. `-e2e-downloaded-audio` (E2EDownloadedAudioFixtures)
 // writes real files with real dates, so every guard (claims, recency, the iCloud gate, Restore) runs on
 // what is on disk, not on a stub.
 const base = [

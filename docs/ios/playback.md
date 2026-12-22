@@ -86,7 +86,7 @@ Progress math in `Audiobook` compares `orderIndex` with the positional index int
 - **Rewind on expiry** applies to minute timers only, and only when `isPlaybackActive`, captured *before* the expiry pause, is true with no load, pending target or ABS reconcile in flight. `pause()` abandons a pending load, and `currentTime` would then belong to the old item. A finished book never rewinds. The amount is `sleepTimerRewindSeconds` (`SleepTimerRewindOption`), picked in the sheet's options.
   - The target comes from `RewindPosition.target` and follows Smart Rewind's non-destructive penalty rule. Same track: `seek`, then `persistPlayback(force: true)` and `reportAudiobookshelfProgress()`. Another track: `navigate(autoplay: false)` with `breakStart:`, whose commit persists and reports ABS; a `beginBackgroundTask` holds the app until the completion runs.
   - **The Smart Rewind anchor survives.** The expiry pause starts a break; the same-track path restores the anchor after its seek and the cross-track path threads it through `navigate` into `load`. The next Play applies the Smart Rewind tier on top: the sleep rewind covers dozing before expiry, Smart Rewind covers the break after it.
-  - End of chapter never rewinds on expiry (slice 04 decision); only Smart Rewind applies at the next Play.
+  - End of chapter never rewinds on expiry; only Smart Rewind applies at the next Play.
 
 ### Extend, last used and the DEBUG override
 

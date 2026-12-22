@@ -5,7 +5,7 @@ import { NATIVE_WORKER_SESSION } from '../session.js';
 import { test, tapVisibleCenter, expandEqualizerSheet, dragUntilVisible } from './native-actions.js';
 import { bundle } from '../support/simulator.js';
 
-// Slice 06: Volume Boost, Mono Audio and Loudness Leveling work with the EQ switch off, and the
+// Volume Boost, Mono Audio and Loudness Leveling work with the EQ switch off, and the
 // global speed/EQ defaults seed new books or rewrite every book. The DSP itself is covered by the
 // unit tests; these flows prove what a person can reach and what survives a relaunch.
 const fixture = ['-e2e-fixture', '-onboardingComplete', 'YES', '-startOnFreeBooks', 'NO', '-shelvesSource', 'librivox'];

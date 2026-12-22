@@ -2,7 +2,7 @@
 //  UnpagedRouteContentTests.swift
 //  PagelessTests
 //
-//  Book and moment links (slice 10, decision 6). Parsing and resolution are isolated because the
+//  Book and moment links. Parsing and resolution are isolated because the
 //  E2E link run covers one book; these pin the malformed links and the hidden/archived/deleted
 //  cases that would otherwise open the wrong screen or trap on a dead model.
 //

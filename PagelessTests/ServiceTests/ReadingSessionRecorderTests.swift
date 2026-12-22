@@ -9,7 +9,7 @@ import Testing
 @testable import Pageless
 
 /// Isolated on purpose: E2E never plays two books for more than 30 s each, so a recorder that
-/// silently drops the second book's time would pass every E2E run (slice 01 review round 1).
+/// silently drops the second book's time would pass every E2E run.
 @MainActor
 struct ReadingSessionRecorderTests {
     private func makeContainer() throws -> ModelContainer {

@@ -12,7 +12,7 @@ There is no channel-level acquisition or revenue evidence available in this rese
 
 The Romanian storefront currently shows Unpaged 1.4.0, iPhone/iOS 18+, a subtitle centered on 20,000 classic audiobooks, and four ratings. Its description confirms local files, LibriVox, Audiobookshelf streaming with progress sync, free playback features, and optional Plus for on-device AI and iCloud Sync. ABS offline downloads are not advertised. The storefront privacy disclosure says Data Not Collected. These observations are territory-specific and are not worldwide adoption figures. [Current App Store listing](https://apps.apple.com/ro/app/unpaged-audiobook-player/id6761081641)
 
-Local inspection of `site/src/pages/index.html`, `site/build.mjs`, and `site/site.config.json` shows an existing ABS section, English plus five translated home pages, canonical links, sitemap generation, and robots.txt generation. The public home URL could not be fetched by the web research tool; these are source observations, not proof of the currently deployed files. `screenshots/public/screenshots/en/05-shelves-audiobookshelf.png` already provides an ABS capture to reuse after checking it matches the shipping app.
+Local inspection of `site/src/content.mjs`, `site/build.mjs`, and `site/site.config.json` shows an existing ABS section, English plus five translated home pages, canonical links, sitemap generation, and robots.txt generation. The public home URL could not be fetched by the web research tool; these are source observations, not proof of the currently deployed files. `screenshots/public/screenshots/en/180-05-abs.png` already provides an ABS capture to reuse after checking it matches the shipping app.
 
 ## Ranked channels
 

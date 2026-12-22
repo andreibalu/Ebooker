@@ -20,7 +20,7 @@ Read the matching file before changing anything in its area:
 - An iOS feature: its reference under "Feature references" below.
 - A release, an App Store Connect upload or an Xcode Cloud build: `docs/ios/release.md`.
 - Marketing site (`site/`): `site/README.md`.
-- E2E suite (`e2e/`): `e2e/README.md`. Scope and latest results are in `e2e/COVERAGE.md`.
+- E2E suite (`e2e/`): `e2e/README.md`. What it covers and what it can't is in `e2e/COVERAGE.md`.
 - App Store performance (downloads, sales, subscriptions, ASO): pull App Store Connect data with the `app-store-connect-analytics` plugin when it is installed. Bundle id and SKU: `andreibaludev.Pageless`.
 - Issues and Wayfinder maps: `docs/agents/issue-tracker.md`.
 
@@ -158,6 +158,6 @@ iOS specifics:
 ## Keeping docs true
 
 - Write invariants and reasons. Point at the code for counts, ids, thresholds, prices, versions and file lists, because copies of them go stale without anyone noticing.
-- Implementation plans, design specs, handoff notes and validation logs are temporary. Keep only active work in the repo. Once the work merges, fold any durable decision into this file, `android/AGENTS.md` or the matching `docs/ios/` reference, then delete the artifact. Run evidence goes in the PR.
+- Implementation plans, design specs, handoff notes and validation logs are temporary. Keep only active work in the repo. Once the work merges, fold any durable decision into this file, `android/AGENTS.md` or the matching `docs/ios/` reference, then delete the artifact. Run evidence goes in the PR. `scripts/check-repo.mjs` fails on run logs, a finished roadmap, comments that cite a plan's slice number, and paths in docs that don't exist.
 - `docs/research/` holds dated research that is still actionable. Delete a note once its recommendation ships or is dropped.
 - `store-listing/` holds App Store listing drafts for the next version, not the submitted one.

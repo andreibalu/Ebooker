@@ -78,6 +78,41 @@ const fail = (rule, message) => failures.push(`${rule}: ${message}`);
   for (const name of inTests) if (!inCode.has(name)) fail('e2e-hooks', `${name} is used by an E2E test but not in the app.`);
 }
 
+// Docs point at files that exist, and finished plans and run logs don't stay in the repo.
+{
+  const roots = [...new Set(files.filter(file => file.includes('/')).map(file => file.split('/')[0]))].map(root => root.replace('.', '\\.'));
+  const pathInCode = new RegExp(`\`((?:\\.\\./)*(?:${roots.join('|')})/[\\w./+-]+)\``, 'g');
+  const ignored = target => {
+    try {
+      execFileSync('git', ['check-ignore', '-q', target], { cwd: repo });
+      return true;
+    } catch {
+      return false;
+    }
+  };
+  // Relative to the doc or to the repo root. Git-ignored output, such as a test report, only exists after a run.
+  const exists = (file, target) => [path.join(repo, path.dirname(file), target), path.join(repo, target)].some(candidate => fs.existsSync(candidate))
+    || (!target.startsWith('..') && ignored(target));
+  for (const file of files.filter(file => file.endsWith('.md'))) {
+    const text = read(file);
+    const links = matches(text, /\]\((?!https?:|mailto:|#|\/)([^)#\s]+)/g);
+    for (const target of unique([...links, ...matches(text, pathInCode)])) {
+      if (!exists(file, target)) fail('docs', `${file} points at ${target}, which doesn't exist.`);
+    }
+    if (/^#+ .*(validation, |\breview (round|log)\b)/im.test(text)) {
+      fail('docs', `${file} has a run or review log. Evidence goes in the pull request (AGENTS.md → Keeping docs true).`);
+    }
+  }
+  // A plan's slice numbers mean nothing once it is deleted.
+  for (const file of files.filter(file => /\.(swift|kt|ts|md)$/.test(file) && !file.startsWith('docs/roadmap/'))) {
+    for (const cited of unique(matches(read(file), /\b([Ss]lice \d+)\b/g))) fail('docs', `${file} cites "${cited}". Write the reason instead.`);
+  }
+  const roadmap = 'docs/roadmap/README.md';
+  if (files.includes(roadmap) && !/^\| \[ \]/m.test(read(roadmap))) {
+    fail('docs', `${roadmap} has no open slice. Fold lasting decisions into docs/ios/, then delete docs/roadmap/.`);
+  }
+}
+
 if (failures.length) {
   for (const failure of failures) console.error(process.env.GITHUB_ACTIONS ? `::error::${failure}` : `✗ ${failure}`);
   process.exit(1);

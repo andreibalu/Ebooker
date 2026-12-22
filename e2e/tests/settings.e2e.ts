@@ -4,9 +4,9 @@ import { expect, type Locator, type Screen } from 'e2e';
 import { test, tapVisibleCenter, expandSheet } from './native-actions.js';
 import { appDataPath, bundle, grantPrivacy, resetPrivacy, terminate, waitUntilRunning } from '../support/simulator.js';
 
-// Slice 10: the Settings essentials. Shortcuts, voice permissions, downloaded audio, the version
+// The Settings essentials. Shortcuts, voice permissions, downloaded audio, the version
 // and the Support link are all reachable from the Settings root, and none of them prompts.
-// Slice 11: Shortcuts is an explainer with no link out, and Downloaded audio opens a per-book list.
+// Shortcuts is an explainer with no link out, and Downloaded audio opens a per-book list.
 const fixture = ['-e2e-fixture', '-onboardingComplete', 'YES', '-startOnFreeBooks', 'NO'];
 const reset = [...fixture, '-e2e-reset-fixture'];
 const stagingFile = (): string => join(appDataPath(), 'Library', 'Application Support', 'ABSDownloads', 'e2e-settings-storage.bin');
