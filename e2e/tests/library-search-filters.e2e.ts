@@ -3,7 +3,7 @@ import { test, tapVisibleCenter, revealInGrid, typeInto, fillSearchWhenSettled, 
 import { setTimeout as delay } from 'node:timers/promises';
 import { bundle, openURL } from '../support/simulator.js';
 
-// Slice 07: book search beside Moment search, the Library filter bar, sort direction, series and
+// Book search beside Moment search, the Library filter bar, sort direction, series and
 // lists. `-e2e-library-mix` adds eight books to the two standard ones (see E2EFixtures.swift):
 //
 //   book                     source     files   status        series / list

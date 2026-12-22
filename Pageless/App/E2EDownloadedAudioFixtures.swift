@@ -6,7 +6,7 @@ import SwiftData
 
 /// `-e2e-downloaded-audio`: real files in Application Support plus the records that do and don't
 /// claim them, so Settings → Downloaded audio → Other files has every kind of entry on screen.
-/// Slice 13. Lives beside `E2EFixtures` because that file is already large; `E2EFixtures` calls
+/// Lives beside `E2EFixtures` because that file is already large; `E2EFixtures` calls
 /// `seedFiles()`, `seedRecords(_:)` and `launchHook()` and nothing else reaches in.
 ///
 /// Every id is a fixed UUID so a test can find an entry on disk (`e2e/support/downloaded-audio.ts`

@@ -96,7 +96,7 @@ and x86_64 libraries only, aligned for 16 KB pages. SDK level alone never
 establishes local-AI availability.
 
 `play/` holds the store listing text (`listings/en-US/`), release notes, the
-graphics generator (`tools/PlayGraphics.java`), `setup-wizard.sh` for the one-time
+graphics generator (`play/tools/PlayGraphics.java`), `setup-wizard.sh` for the one-time
 console and Google Cloud setup, and `publish.sh` for later uploads. Stage 2 offers
 to create an upload key when none exists, saves the password in macOS Keychain,
 and asks you to back up the key. It never replaces a key: if only the keystore,

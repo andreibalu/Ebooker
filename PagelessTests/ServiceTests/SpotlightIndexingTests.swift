@@ -2,7 +2,7 @@
 //  SpotlightIndexingTests.swift
 //  PagelessTests
 //
-//  Isolated on purpose (slice 10, decision 5). E2E can't read the Spotlight index, so two rules
+//  Isolated on purpose. E2E can't read the Spotlight index, so two rules
 //  live here: no private value reaches an indexed attribute, and a reconcile pass sends only what
 //  changed and removes what left.
 //

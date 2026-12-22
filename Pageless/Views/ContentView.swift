@@ -520,7 +520,7 @@ struct ContentView: View {
 
     // MARK: - Routing
 
-    /// Book and moment links (slice 10, decision 6). Never starts playback. Waits for onboarding,
+    /// Book and moment links. Never starts playback. Waits for onboarding,
     /// whose finish picks the home tab and would otherwise cover the book.
     private func openPendingContentRoute() {
         guard onboarding.isComplete, let route = router.pendingRoute,
@@ -596,7 +596,7 @@ struct ContentView: View {
         )
     }
 
-    /// Hands files opened from another app to the import pipeline (decision 3 of slice 08).
+    /// Hands files opened from another app to the import pipeline.
     /// With an import already running the view model refuses the handoff and says why, so the
     /// screen is left as it is.
     private func drainImportHandoff() {

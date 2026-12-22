@@ -8,189 +8,13 @@ This matrix covers every iOS feature except Apple Intelligence and CloudKit itse
 - `support/fake-audiobookshelf.ts` serves an Audiobookshelf server on localhost.
 - The local `Products.storekit` configuration stands in for the App Store.
 
-## Follow-up before the next iOS release
+## Open
 
-The full serial run at `d952184` for internal TestFlight 1.8.1 (143) finished with 249 E2E passes, three opt-in skips and one failure. Swift finished with 752 passes and one skip. The two player timing failures from the previous full run passed.
-
-- Investigate the remaining failure in `audiobookshelf.e2e.ts`, “ABS detail: series rows name the series, with the book number when there is one.” The iOS automation runner hit its main-thread watchdog while pressing `abs.browse.search`. Rerun the focused case on the dedicated simulator, preserve the series and book number assertions, then run the full serial release gate.
-- The run's reports were in a temporary folder that no longer exists, so reproduce the failure with a fresh run.
-
-## Validation, iOS 27.2 suite repair (Xcode 27.3, `agent-device` 0.21.45)
-
-`Unpaged e2e` (iPhone 18 Pro, iOS 27.2), branch `fix/import-book-title`, build installed from `a6e0d71` (app code unchanged since), files run serially one at a time. Across the 26 files: 250 of 253 passed and 3 skipped (the two opt-in real-model cases and `live-catalog.e2e.ts`).
-
-- The eight files that had 34 failures (`accessibility-layout`, `audiobookshelf`, `cover`, `deep-links`, `library-search-filters`, `local-import`, `moment-search`, `moments`): 106 of 106 at `e4299eb`.
-- The other 18 files at `e4299eb`: three cases failed there, each a tap or long press sent during an animation. After those test fixes, `equalizer-defaults`, `native-flows` and `onboarding` passed whole (24 of 24).
-- One pass, not repeated. The newer driver returns from an action sooner than the old one, so another tap that lands mid-animation may still show up in a later run.
-
-## Validation, slice 09 (Audiobookshelf and LibriVox polish, bookmark sync)
-
-`Unpaged e2e` (iPhone 18 Pro, iOS 27.2, Xcode 27.2), branch `feat/09-abs-and-librivox-polish`. The app was built and installed from `42a1399` plus the reset-key change in `E2EFixtures.swift` (committed as `21cc626`; no other app source changed through `990d32b`). Files ran serially. Evidence is outside Git: `/tmp/unpaged-s09-e2e-evidence/` (per run: revision, patch, log, JSON and JUnit reports, screenshots).
-
-**Two cases fail on an app defect and are left failing:** on an Audiobookshelf book detail, the series row and "View in Library" appear to do nothing. The destination is inserted under the detail and shows only after Back. The detail is pushed by a view-destination `NavigationLink` inside `ContentView`'s pathless `NavigationStack`, and both rows push by value. Seen on iOS 27.2 only.
-
-- Full run at `ac941b7` (`npm --prefix e2e test -- tests/audiobookshelf.e2e.ts tests/free-books.e2e.ts`, 47 min): 48 of 52. `free-books.e2e.ts` 12 of 12. `audiobookshelf.e2e.ts` 36 of 40: the two defect cases, plus two older cases this slice's UI had outdated (Disconnect now sits below the half-height Settings sheet; a downloaded tile's name ends in "Downloaded").
-- Those two after their test fix (`990d32b`), with the other cases that use the changed fake server (`smart-save.e2e.ts` streamed book, `welcome-back.e2e.ts` server book): 4 of 4. So `audiobookshelf.e2e.ts` is 38 of 40 across the two runs; it was not rerun whole after the fix.
-- `accessibility-layout.e2e.ts` (`npm --prefix e2e test -- tests/accessibility-layout.e2e.ts`): 11 of 12 in the full run (the iCloud screens case stopped with "swipe failed: scroll down moved nothing" on the onboarding page), then that case 1 of 1 alone.
-- New Audiobookshelf cases (12): series row labels (number, name alone, no series); series row and View in Library navigation (both fail, above); progress on All Books and author rows and the download badge; sort by Title, Recently Added, Author and Duration, kept across relaunch; narrator and series-name search; bookmark sync off sends no profile read or bookmark call; turning it on pulls once and adopts a server rename without writing back; create, rename and delete send one POST, PATCH and DELETE; a server delete removes an untouched import and keeps renamed moments without posting them again; Remove from Library and re-add send no DELETE; two moments in one second make one bookmark.
-- New LibriVox cases (5): In Library, Downloaded and Finished on result and collection rows; the sort menu with a genre filter, kept across relaunch, with Relevance for a new text query; the Clear pill; Saved for Later across relaunch, newest first, removal, without adding to the Library; an unresolvable saved id shown as Unavailable until removed.
-- Not asserted: bookmark sync against a real Audiobookshelf server, the offline outbox and its retry, error replies (400, 404, 401, 5xx) from the bookmark routes, two devices or two accounts, moments created by Siri or CarPlay, and sync triggered by connectivity changes.
-
-## Validation, slice 08 (local import: folders and Open In)
-
-`Unpaged e2e` (iPhone 18 Pro, iOS 27.0), branch `feat/08-local-import-folders-open-in` at `a6d826e`, build installed from that revision, five files in one serial run: 5 files, 50 of 50 passed in 27 min 44 s (`E2E_BUILD_DIR=/tmp/unpaged-e2e-build npm --prefix e2e test -- tests/local-import.e2e.ts tests/library.e2e.ts tests/extended-flows.e2e.ts tests/equalizer-defaults.e2e.ts tests/accessibility-layout.e2e.ts`). Per file: `local-import.e2e.ts` 10 of 10, `library.e2e.ts` 8 of 8, `extended-flows.e2e.ts` 13 of 13, `equalizer-defaults.e2e.ts` 7 of 7, `accessibility-layout.e2e.ts` 12 of 12; the single-file `-e2e-import` flow behind the four older files is unchanged. Evidence is outside Git: `/tmp/unpaged-s08-e2e/` (screenshots, run logs, `reports/`).
-
-- `local-import.e2e.ts` (new, 10 cases, no file copied in; the folder hooks generate the audio): a picked folder lists `Disc 1/Chapter 1`, `Chapter 2`, `Chapter 10`, then `Disc 2/Chapter 1` in natural order with the disc on every title (two titles collide), shows "1 file skipped" for the unreadable `broken.mp3` and nothing for `.DS_Store`, `notes.txt` or `__MACOSX`, and takes the folder's name as the title (Files 4, 12m). Edit mode deletes a row and drags another to the top with Files and Total length following (3, 10m), and the saved book's track list shows the edited order. Removing every track disables Save, Files reads 0 and Cancel adds no book; the plain single-file sheet shows "Add at least one file to import." at zero. The cover button opens the system picker, a picked and cropped photo shows "Use Original Cover", and tapping it brings back the generated cover. A 4.5 GB copy shows the progress row and the book lands. Cancel mid-copy (three sparse 4 GB parts, Cancel tapped as soon as Save returns) leaves no book, no new `Audiobooks/<uuid>` folder and an empty `.transactions`. Cancel from the preparing banner (500 files) leaves no book, no sheet, and the `+` button enabled again, and the button was disabled while the banner showed. Open In (`-e2e-open-in a,b`) from a cold launch whose home tab is Favorites lands on the Library tab with one sheet holding both files, and cancelling leaves the files where they were. `-e2e-import` still opens one file into one book. Review round 1 added two cases: a second Open In delivered while the sheet is up (`-e2e-open-in-late`) shows "Finish the current import first." inside the sheet and leaves the first import alone, and swiping the sheet down cancels the flow and re-enables `+`. Run at the round-1 fixes: `local-import.e2e.ts` 12 of 12 (`E2E_BUILD_DIR=/tmp/unpaged-e2e-build npm --prefix e2e test -- tests/local-import.e2e.ts`, 4 min 43 s, `Unpaged e2e` iOS 27); the refusal case failed on the unfixed app (the sheet was gone after the alert).
-- Timing: the driver needs a few seconds per action and the copy runs at about 1.7 GB a second here, so the two Cancel cases race a finish line. The first run of the Cancel-mid-copy case used 1.5 GB per part and the book had already landed when Cancel was tapped; the sizes in `e2e/README.md` come from measuring the copy against the tap latency (timestamps of Save, Cancel and the transaction folder's size). The preparing case passed three of three reruns after its steps were cut to single plain calls (one earlier run lost the banner to a finished prepare).
-- First run of the new file: 6 of 9. The three failures were tests: the all-removed footer reads the skipped-files text when files were skipped (see below), a swipe down on a short sheet dismissed it, and the selected tab shows a chevron rather than a selected state.
-- App behavior worth knowing, not a defect: when a folder had skipped files and every track is removed, the sheet's footer keeps the skipped-files text and does not show "Add at least one file to import." (the footer is an `if … else if`). Save is disabled either way. Two loose files with no album tag take their parent folder's name as the title (pre-existing rule), which in the E2E fixture is "E2EFixtures".
-- Not run: the system Files picker with a real folder, an iCloud folder that must download first (File Provider), the system share sheet or AirDrop (a physical device), and the background-time interruption notice. Open In is simulated by `-e2e-open-in` handing files to the router; the `onOpenURL` and Inbox-copy path is covered by the Swift tests only.
-
-## Validation, slice 07 (library search, filters, series and lists)
-
-Final gate before merge (2026-11-30): `Unpaged e2e` (iPhone 18 Pro, iOS 27.0) at `34eb553`, build installed from that revision, the four files in one serial run: 4 files, 47 of 47 passed in about 31 minutes (`npm --prefix e2e test -- tests/library-search-filters.e2e.ts tests/moment-search.e2e.ts tests/library.e2e.ts tests/accessibility-layout.e2e.ts`). Swift: `xcodebuild … test -parallel-testing-enabled NO` on iPhone 18 Pro (iOS 27.2), 543 tests in 83 suites plus 8 UI tests, `TEST SUCCEEDED`.
-
-`Unpaged e2e` (iPhone 18 Pro, iOS 27.0), branch `feat/07-library-search-filters-and-series` at `2a16c3d`, run serially (`E2E_BUILD_DIR=/tmp/unpaged-e2e-build`, build installed from that revision). Evidence is outside Git.
-
-- `library-search-filters.e2e.ts` (new): 12 of 12 passed. `moment-search.e2e.ts` (now opens the search sheet's Moments scope): 12 of 12. `library.e2e.ts` (Edit Details through the new form's ids): 8 of 8. Rerun: `npm --prefix e2e test -- tests/library-search-filters.e2e.ts tests/moment-search.e2e.ts tests/library.e2e.ts` (32 of 32, about 20 minutes).
-- `accessibility-layout.e2e.ts`: 12 of 12, including the three new cases (filter bar, empty state and search row at 402 pt with accessibility text, at 320 pt, and at 320 pt with accessibility text; the 320 pt ones use `-e2e-root-width`). Rerun: `npm --prefix e2e test -- tests/accessibility-layout.e2e.ts` (about 7 minutes).
-- `LibraryOrganizationTests` passed in `xcodebuild … test -parallel-testing-enabled NO -only-testing:PagelessTests/LibraryOrganizationTests` on the iPhone 18 Pro simulator after the last app change.
-- The first run of the new file passed 4 of 12. None of the eight failures was an app defect in the filters or navigation: a detail page opened under Not Started does stay open after Play moves the book out of the filter (the test had tapped a card the lazy grid had not rendered, so it never reached the page). They were tests driving the simulator's accessibility layer: its hit test reports the search sheet's scope segments, the header search button after a closed player, a row's Play and the Lists sheet's Add button as covered or behind the keyboard with nothing over them, so those are tapped by position (`tapVisibleCenter`); `fill` refuses or cannot confirm text in the sheets' fields, so `typeInto` focuses by position and types through the native keyboard; and `scrollUntilVisible` moves nothing up or down beside the filter bar, so `revealInGrid` drags along the screen's middle. The Edit Details field and the rename alert's field (no identifier, named by its value) are found by role and name.
-- One real defect, found by the new layout case: at the largest accessibility sizes "No Matching Books" filled the screen and pushed Clear Filters out of view. The state now caps Dynamic Type at accessibility 1.
-- Offline streaming rows: the fixture is offline unless `-e2e-online` is set, so a streaming book's search row says "Connect to the internet to stream" with Play disabled. That is the intended rule and the test asserts it.
-- The grid's lazy rows need about 120 s for the Status test, because each card is dragged into view.
-
-### Review round 1 (PR #114)
-
-Same simulator, build installed from the working tree at `84cff5d` (app code last changed in `a91dbc0`), run serially.
-
-- `library-search-filters.e2e.ts` 14 of 14 (two new) and `moment-search.e2e.ts` 12 of 12 in one run (26 of 26, about 17 minutes). New: a Play on a search row that finishes loading after the sheet closed (`-e2e-search-play-delay 12`) opens the player directly, and opening and closing search afterwards does not raise it again; a List filter set on Road Trip follows the list to its new name with no new choice, and the rename alert's Rename button is disabled while the field is empty. The first of these was run against the old closure first and failed (the player never opened), then passed with the fix.
-- `accessibility-layout.e2e.ts` 12 of 12 (the search-row case now also asserts the title takes nearly the whole row and Play sits below it at accessibility sizes; the three library cases were rerun alone after that threshold changed, 3 of 3). `library.e2e.ts` 8 of 8 (Edit Details now saves through `BookDetailsEdit.applyAndSave`).
-- Swift unit: the full suite, 542 tests in 83 suites, passed with `-parallel-testing-enabled NO`. New or changed tests: a hidden Source resets to All, a List filter takes the existing spelling, `LibraryListError` reads as sentences, a series page's book number fills only its own series, and `OrphanRestoreService.merge` keeps lists and series from both rows (the merge test already passed before any fix: `merge` called `absorb`; it pins that).
-- Not asserted by E2E: the hidden-Source reset (a Source chip hiding while its choice is set needs a source to leave the library mid-run; `LibraryOrganizationTests` covers the rule). The first run of `library-search-filters.e2e.ts` of this round stopped at an unrelated simulator hit-test flake in the search field and was rerun whole.
-
-## Validation, 2026-11-29 (slice 06: equalizer DSP and audio defaults)
-
-`Unpaged e2e` (iPhone 18 Pro, iOS 27.0), branch `feat/06-equalizer-dsp-and-audio-defaults` at `1226cb5`, run serially (`E2E_BUILD_DIR=/tmp/unpaged-e2e-build`). Evidence is outside Git.
-
-- `equalizer-defaults.e2e.ts` (new, 7 cases): Volume Boost moves and persists with the EQ off and lights the player's EQ button; Mono Audio and Loudness Leveling persist across relaunch with the EQ off; Reset to Flat works with the EQ off and leaves the three switches alone; Set as Default (speed, then Boost plus Mono) seeds a book added through the real import pipeline, and an untouched fixture book keeps its own settings; Apply to All Books changes another book's speed and audio settings (and Cancel changes nothing); Settings → Default Speed seeds a new book and Reset Audio Defaults returns to 1× and flat. Together with `extended-flows`, `native-flows` and `accessibility-layout` (two new cases: the equalizer sheet's Clarity switches and defaults actions, the speed sheet's defaults actions, Settings Default Speed, all at accessibility-XXXL with Button Shapes and Bold Text): 43 of 43 passed in the final run.
-- Not asserted by E2E: what the audio sounds like. The DSP is covered by the unit tests over synthetic buffers, and a listening pass on real speech stays with the owner. Nothing here exercises Apply to All across two devices.
-- Fixture notes: `-e2e-reset-fixture` clears the two default keys. A book that must pick the defaults up comes from a production creation site (`-e2e-import` with the Import button), never from the fixture seed.
-
-## Validation, 2026-11-28 (slice 05: universal welcome-back and AI opt-in)
-
-`Unpaged e2e` (iPhone 18 Pro, iOS 27.0), branch `feat/05-universal-welcome-back-and-ai-opt-in`. Evidence is outside Git.
-
-- `welcome-back.e2e.ts`: 14 passed, 1 skipped (the opt-in real-model test) at `4e104aa`; `audiobookshelf.e2e.ts` 28 passed after the sign-in helpers moved to `e2e/support/abs-signin.ts`. New: a streaming Audiobookshelf book (`-e2e-welcome-server-book`) hides the card offline and shows it once signed in to the fake server.
-- Earlier run: New: the card without any AI (elapsed, "Where you left off", chapter and percent, latest moment, no recap text), Not now across relaunch, the cards setting off by launch argument and by the Settings toggle, a streaming free book, and Resume with the default On Resume rewind. The recap scenarios now assert the card on every runtime and the recap text only where the AI gates hold.
-- `purchases.e2e.ts` `turning on local AI features…`: passed. A bought Plus trial, then one tap on the master toggle turned smart naming and smart summary on, and all three survived a relaunch.
-- `accessibility-layout.e2e.ts`: 5 of 6 in the first full run (`…iCloud screens readable` did not find the second book's `Locate…` button after scrolling), 6 of 6 once that test was rerun alone.
-
-## Validation, 2026-11-28 (slice 04: sleep timer comfort)
-
-`Unpaged e2e` (iPhone 18 Pro, iOS 27.0), branch `feat/04-sleep-timer-comfort`, run serially (`E2E_BUILD_DIR=/tmp/unpaged-e2e-build`). Evidence is outside Git.
-
-- `player.e2e.ts`: 19 of 20 in the final run. The four new sleep-timer flows (custom duration and Cancel, +5 min extend, 30 s expiry rewind, Last used after relaunch) passed in both full runs. `fine-tuned playback speed…` failed in all five runs this session on the iOS 27.0 accessibility snapshot watchdog (known, documented in `player.e2e.ts`); the slice doesn't touch the speed sheet.
-- `chapter sleep stops at the embedded chapter boundary` and `chapter sleep retargets after a chapter jump` failed on this branch until a test-side fix. `openApp` could return before the reset launch ran its fixture reset, so the next relaunch killed it and the test inherited the previous test's imported M4B ("Already in Library"). They passed on `main` (`d987b3a`) in the same order once this session, so the race is timing-dependent, and earlier runs saw it on `main` too. The helper now waits for the seeded library after a reset launch (`waitForResetLaunch`); after the fix both passed 2 of 2.
-- `accessibility-layout.e2e.ts`: 6 of 6 in both full runs.
-
-## Validation, 2026-11-28 (slice 03: Smart Rewind, cross-track skip back, Undo jump)
-
-`Unpaged e2e` (iPhone 18 Pro, iOS 27.0, UDID `E6A83627-2FF5-4EB6-B2EC-EDF23F1A3737`), branch `feat/03-smart-rewind-and-undo-scrub`, run serially (`E2E_BUILD_DIR=/tmp/unpaged-e2e-build`). Evidence is outside Git.
-
-- `player.e2e.ts`: 13 of 16 passed in two consecutive runs after final test edits. All four new/updated Slice 03 flows passed 2 of 2: Smart Rewind tiers (`-e2e-smart-rewind-elapsed` 600 / 10 / 60), cross-track skip backward (`E2E Chapter 2` -> `E2E Chapter 1` at `04:30`), Undo jump pill after scrubbing and chapter-list jump, and whole-book remaining line + chapter list duration halving at `2×` speed. The three remaining failures are pre-existing on `main`: `chapter sleep stops at the embedded chapter boundary` and `chapter sleep retargets after a chapter jump` (`getByPlaceholder("Title")` not found after `importButton`), and `fine-tuned playback speed persists across relaunch and adjusts remaining time` (iOS 27.0 accessibility snapshot watchdog overrun, documented in `player.e2e.ts`).
-- `accessibility-layout.e2e.ts`: 5 of 5 passed.
-
-## Validation, 2026-11-27 (slice 02: moment transcripts, inline metadata, sharing)
-
-`Unpaged e2e` (iPhone 18 Pro, iOS 27.0), branch `feat/02-moments-transcripts-inline-and-sharing` after three review rounds, run serially. Evidence is outside Git.
-
-- `moments` 8 of 8, `moment-search` 12 of 12 in three consecutive runs, `accessibility-layout` 5 of 5 (moments header and moment row at accessibility-XXXL with Button Shapes and Bold Text).
-- `moment-search` fills now wait for the search bar to settle (`fillSearchWhenSettled`). The sheet autofocuses its field and iOS then moves the bar from the drawer to the active position; a fill aimed at the first box found no text input. `main` fails the same way under load, so it predates the slice.
-- Full suite: the failures left all fail identically on `main` (one run each, same simulator): `audiobookshelf` storage controls, `cover` crop, `extended-flows` EQ preset, `native-flows` equalizer and reading activity, and `player` chapter sleep. `onboarding` and `purchases` pass on both.
-- Swift unit tests: 399 run. `StoreKitTransactionTests` is flaky (a different test fails from run to run, passes alone, also on `main`); this slice touches no StoreKit code.
-- Not asserted by E2E: the quote card's pixels and the exported Markdown text, because the share sheet's file isn't readable from the host. `MomentQuoteCardRenderTests` renders the card to PNG data (draft text taken, a deleted moment or book throws), and a person looked at the PNGs; `MomentMarkdownExporterTests` own the Markdown format.
-
-## Validation, 2026-10-18 (Apple Intelligence reliability)
-
-Branch `ai/reliability`. Moment naming and recaps now ask the model for plain text, because the permissive guardrails cover only `String` output (`docs/ios/ai.md`). `tools/ai-harness/` ran the app's AI sources on the host's on-device model over two sets of 96 public-domain passages, against `main`. On the held-out set, which was never used for tuning, moment naming went from 56 to 96 of 96 and recaps from 47 to 95 of 96. On the set the prompts were tuned on, naming went from 48 to 96 and recaps from 58 to 96. The PR has the run output.
-
-- `smart-save.e2e.ts`: a declined analysis opens with "Elizabeth in E2E Chapter n", the calm notice and the transcript's cast, and the name survives relaunch. A streamed Audiobookshelf book opens with "<chapter> at <time>" and a notice that smart naming needs a downloaded book. Both passed on iPhone SE (3rd generation) (iOS 18.0), iPhone 17 Pro Max (iOS 26.5) and iPhone 18 Pro Max (iOS 27.0). The declined case also passed earlier on iPhone 18 Pro (iOS 27.0), iPhone 17 Pro (iOS 26.5) and iPhone 16 Pro (iOS 18.0).
-- Opt-in real-model cases (`E2E_REAL_MODEL=1`, 12 corpus passages): on iOS 27.0, 12 of 12 moments got a model name and 12 of 12 recaps showed, on the tuned passages and again on 12 held-out ones (iPhone 18 Pro Max). On iOS 26.5 the runtime can't load the host's model, so every passage got the fallback name and the recap card stayed hidden.
-- `moments` and `welcome-back` passed on iOS 27.0. On iOS 18.0 the welcome-back cases assert that no card shows. `quote, mood and cast survive relaunch…` fails on iOS 18.0 (no software keyboard) and iOS 26.5 (a duplicate Done node) with a `main` build too. On iOS 27.0 it failed intermittently on both builds at the filter scroll, which ran while the edit sheet was still closing. It now waits for the sheet to close and passed 5 of 5 runs on both builds.
-- The UI launch tests run in each orientation and left the simulator in landscape, where sheets open full height with no grabber. The E2E runs after them then failed. The launch test now restores portrait.
-- `moment-search` fills the search field while it focuses itself and the keyboard moves it, so a fill can miss, on `main` too, and more often under load. Alone on iOS 18.0, `result opens the correct book and time` finds the player at the end of the track on both builds. In a full run it passes.
-
-## Validation, 2026-10-18 (rating prompt)
-
-`tests/rating-prompt.e2e.ts` (9 cases) covers the prompt's wiring: a book played to its end, a recorded finished book, the listening habit, and the cases that must stay quiet (first-day install, onboarding, a presented Settings sheet or Plus paywall, playing audio, a stream still loading, thin listening) plus the once-per-version limit across a relaunch. The decision rules have their own isolated tests (`RatingPromptPolicyTests`, written from a failure list at the top of that file). All 9 cases passed on five dedicated simulators: iPhone 16 Pro (iOS 18.0), iPhone 17 Pro (iOS 26.5), iPhone SE 3rd generation (iOS 26.5), iPhone 18 Pro (iOS 27.0) and iPhone 18 Pro Max (iOS 27.0). Requests are counted by the DEBUG `-e2e-rating-stub` label, not Apple's sheet. A manual launch without the stub raised the real "Enjoying Unpaged?" sheet on iOS 18.0, the SE and the Pro Max. A tenth case, added in review, starts a LibriVox stream through "play latest book" with the player closed while the fake feed holds the audio for seven seconds. It fails on the PR head (the prompt asked during the load) and passes with `isPreparingPlayback` counted as busy, on iPhone 18 Pro (iOS 27.0) and iPhone SE 3rd generation (iOS 18.0). Rerun with `E2E_SIMULATOR_UDID=<udid> E2E_BUILD_DIR=<build> npx e2e run tests/rating-prompt.e2e.ts` from `e2e/`.
-
-Known limits: the "played to its end" case retries on a fresh launch (up to eight times), because on loaded simulators AVPlayer sometimes runs past the end of the fixture's silent WAV and never finishes the book. That was seen before this change and was not checked on `main`. Nothing asserts what Apple does with the request (its own yearly limit, or showing nothing), and no device run was made.
-
-## Validation, 2026-10-14 (large text header)
-
-`tests/accessibility-layout.e2e.ts` sets the simulator to accessibility-extra-extra-extra-large text with Button Shapes and Bold Text, then asserts the "My Library" header title keeps a usable width, one row of height and a place in the top 20% of the screen, the three tabs stay short rows, each of the four header buttons opens its screen, and the Shelves "Collections" heading stays on one line. It restores `large` text and turns both switches off in `afterEach`, even on failure. The app relaunches, so no simulator reboot was needed. On `main` (before `66d8e9b`) it fails because the title's width is 0; on the fix it passes. At `98b5937` on the dedicated simulator (iPhone 18 Pro, iOS 27.0) it ran with `moment-search`, `library`, `native-flows`, `purchases` and `free-books`: 44 passed, 0 failed, in 12 minutes. `audiobookshelf` passed 28 of 28 at `28d4ca9`. Rerun with `E2E_SIMULATOR_UDID=<udid> E2E_BUILD_DIR=<build> npx e2e run tests/accessibility-layout.e2e.ts` from `e2e/`. Frames come from `boundingBox()`. The assertions use loose bounds, not exact sizes, and the test covers Moment Search, Plus, Settings and Import through their sheets, not the Files picker.
-
-## Validation, 2026-10-12 (release 1.5.0)
-
-Full native suite at `b02fdc5` on the same simulator (iPhone 18 Pro, iOS 27.0): 108 passed and `live-catalog.e2e.ts` skipped (opt-in), in 37 minutes. Rerun from `e2e/` with `E2E_SIMULATOR_UDID=<udid> E2E_BUILD_DIR=<build> npx e2e run`.
-
-Six code-review rounds on the release branch added these cases, most of them shown failing before their fix:
-
-- Cached Audiobookshelf shelves keep the offline banner when an overlapping load succeeds online (`cached shelves keep the offline banner…`).
-- A queued position is never sent to the server as a different user (`ABS durable progress never sends a queued position as a different user…`).
-- A local position saved before `absProgressWrittenAt` existed counts as of its last playback, so an older server position does not replace it (`ABS durable progress keeps a legacy local position played after the server position`).
-- Play Latest Book resumes an Audiobookshelf book from its saved marker, after reconciling with the server (`Play Latest Book resumes an ABS book from its saved marker…`).
-- Moment search disables rows for a disconnected Audiobookshelf server and for a missing track file (`moment-search.e2e.ts`).
-- A cached recap whose anchor is within 60 s of the saved position survives a relaunch (`welcome-back.e2e.ts`).
-- Play after an End of chapter expiry at a file end continues with the next file (`chapter sleep stops at a track end, and Play continues with the next file`).
-
-The last fix, `d3008fb`, changed only the legacy-progress fallback; `audiobookshelf.e2e.ts` passed on it apart from one failure in `a server book is added…` (the Remove dialog did not appear), which passed 3 of 3 reruns. The round-6 fix was checked with `player.e2e.ts` (11 of 11) and the native-flows, library, widget and moment-search files: 29 of 30 passed. The failure, `offline Shelves keeps cached books…`, stopped scrolling at the top of the chart; that code is unchanged, and the test passed 1 of 2 reruns. No E2E drives the Continue Listening widget refresh after an iCloud orphan merge or a mid-session CloudKit import.
-
-After merge, a seventh review round made the end-of-file advance depend on the item the sleep timer stopped, not on the playback position. `offline Shelves keeps cached books…` now checks the first chart row instead of scrolling to a specific book, and passed 4 of 4. `player.e2e.ts` and `native-flows.e2e.ts` passed 25 of 25. With the shared scheme set to serial testing, all 295 Swift tests and 8 UI tests pass.
-
-## Validation, 2026-10-11 (wave 1 features)
-
-Native suite on the dedicated `Unpaged e2e integration` simulator (iPhone 18 Pro, iOS 27.0) at `555d580`, 103 tests in 14 files. The full run passed 102, with `live-catalog.e2e.ts` skipped because it is opt-in. The run before it, at `a358666`, passed 100 of 101. Its one failure was a test fault: `local playback advances chapters and creates a persisted manual moment` tapped the moment sheet's Done button before SwiftUI enabled it, and failed about one run in three. The test now waits for Done to be enabled, and passed 5 of 5 on its own.
-
-A code review of the merged branch found three app bugs, fixed before the final run:
-
-- A queued offline progress report overwrote a newer position that another device had sent to the server. Covered by `ABS durable progress drops a queued stale position after newer server progress`.
-- Resuming after adopting a newer server position reported the old local position back to the server. Covered by `ABS durable progress resumes from a newer server position five minutes ahead`.
-- Cancelling an Audiobookshelf download could delete the manifest of a download restarted during the cancel. No E2E test drives that race.
-
-Manual checks on the same simulator, 2026-10-12:
-
-- **Continue Listening widget.** The small and medium widgets were added on the Home Screen through SpringBoard's widget gallery and checked in light and dark appearance. They show the empty state ("Start a book in Unpaged") when no snapshot exists. Tapping the widget cold-launches into the player at the saved position. The medium Play button resumes a paused book. The check found the cover overflowing into the widget margin and cropping the text. It now renders as a square cover clipped after framing. The circular and rectangular widgets were added through Lock Screen Customize. They show the book with matching progress (24 percent on the ring, 25% on the bar), and tapping the rectangular widget cold-launches the app into playback. While a book is loaded, iOS shows Now Playing in their place.
-- **App Group in signed profiles.** A Release build signed with automatic provisioning lists `group.andreibaludev.Pageless` in the entitlements of both `Pageless.app` and the `DownloadActivity` extension, and in both team provisioning profiles. A local `archive` and an `-exportArchive` with `method: app-store-connect` (not uploaded) signed both bundles with Apple Distribution and the "iOS Team Store" profiles (no device list). Both profiles and both signed binaries list the group, with `beta-reports-active` set.
-- **Welcome-back recap with the real model.** The Plus trial was bought through the local StoreKit sheet, with local AI on and the book last played 4 days ago. On the first try no card appeared, as designed for a failure: this simulator has no on-device speech recognition asset, the SpeechAnalyzer path fails, and the recap never requests speech permission for the fallback. With `-e2e-transcript-file` supplying the narrated chapter's text, the on-device model returned a headline and a correct recap in under 5 seconds, and the saved recap reappeared after a relaunch without the hook. Real transcription still needs a device.
-
-## Historical validation, 2026-10-07 (before test pruning)
-
-These results and test counts predate the test pruning.
-
-Unit suite on the iPhone 18 Pro simulator (iOS 27.0), 623 Swift Testing tests in 73 suites. One StoreKit test, `legacyAIUnlockStillGrantsPlusPermanently`, failed once and passed when `StoreKitTransactionTests` was rerun on its own (14 of 14). The XCTest UI groups ran 4 and 8 tests with no failures.
-
-Native suite on the dedicated `Unpaged e2e` simulator (iOS 27.0), 68 tests in 11 files, with `live-catalog.e2e.ts` skipped because it is opt-in. The final full run (`01a11326-a97b-74b1-bcfd-fba8a8cd70f8`) passed all 67. The run before it (`01a11309-db66-7f6f-bb7e-c26929b3043b`) passed 65 of 67, and both failures were test faults, fixed before the final run:
-
-- The Today's Pick helper counted one day short between midnight and 1 a.m. while daylight saving time is in effect.
-- The coffee row's subtitle is part of the button's label and is not always listed as separate text.
-
-Earlier full runs that day found and fixed these test faults:
-
-- A Plus trial left over from a purchase test run on its own. `purchases.e2e.ts` now clears the StoreKit ledger after each test as well.
-- Password AutoFill on the simulator blocked typing into the Audiobookshelf password field. The README now has the setup step that turns it off.
-- Locators that matched a node twice while a removed card animated out.
-
-The suite also found three app bugs, fixed in the same change:
-
-- Deleting the book loaded in the player left the mini player and Now Playing showing the deleted book.
-- Deleting a downloaded book while it was still preparing to play did not cancel the load. A Codex review found this one, and a unit test covers it.
-- The downloads link, `unpaged://library/downloads`, opened Library underneath a pushed detail screen instead of showing the download.
+- `audiobookshelf.e2e.ts`, "ABS detail: series rows name the series…": the iOS automation runner hit its main-thread watchdog while pressing `abs.browse.search`, the one failure in the full run for 1.8.1. Rerun it alone before the next full run, and keep the series and book number assertions.
 
 ## Flow matrix
 
-The second column lists what the native suite asserts. The third lists the isolated regressions retained after pruning and the remaining boundaries. The historical results above describe the earlier suite, not validation of the pruned suite.
+The second column lists what the native suite asserts. The third lists the isolated regressions retained after pruning and the remaining boundaries.
 
 | Flow | Native assertions | Swift coverage and remaining boundary |
 | --- | --- | --- |
@@ -226,7 +50,7 @@ The second column lists what the native suite asserts. The third lists the isola
 | Add a free book as a stream | Add to Library fetches no audio. View in Library plays the book from the fake feed, and "Remove from Library" removes it for good (`free-books.e2e.ts`) | LibriVoxBookDetailViewModelTests and FreeBookIdentityServiceTests retain archived-row reactivation, existing-target reuse, lookup failures and promotion rollback/cancellation. Native E2E adds a new stream. |
 | Download a free book | A chapter fails with an HTML 500, Try Again finishes the download, the book plays from disk with the feed stopped, and "Remove Download" removes it (`free-books.e2e.ts`) | LibriVoxDownloadManagerTests retains overlapping starts, cancellation/cleanup races and stale attempt events. LibriVoxBackgroundDownloadCoordinatorTests covers cancellation boundaries and crash recovery; LibriVoxDownloadManifestStoreTests covers malformed manifests, migration and attempt-specific deletion. Delivery while the app is suspended needs a device. |
 | Downloads link and cancel | With a download in progress on the book's detail screen, `unpaged://library/downloads` (the Live Activity's link) pops to Library with the download in view. Cancel download removes it, and nothing remains after relaunch (`free-books.e2e.ts`) | The URL route uses native E2E only. DownloadLiveActivityControllerTests covers request/update/end decisions through a fake activity client; BackgroundSessionRoutingTests covers completion-handler ordering. The actual Live Activity display needs a device. |
-| Audiobookshelf sign-in and browsing | Username and password sign-in shows the shelf, Continue Listening at 40%, search, a no-match message and a library switch. Podcast libraries never appear. The login and chosen library survive relaunch with one `/login` request (`audiobookshelf.e2e.ts`) All Books and series rows show progress, downloads are badged, sort persists, search matches narrators and series names, and the detail names the series. Opening that series, and View in Library, are asserted and currently fail on an app defect (slice 09 validation). | AudiobookshelfClientTests retains token refresh/refresh races, pagination and expanded payload decoding. AudiobookshelfLibraryTests retains duplicate insertion and multi-track progress mapping. Native E2E covers ordinary sign-in and browsing. |
+| Audiobookshelf sign-in and browsing | Username and password sign-in shows the shelf, Continue Listening at 40%, search, a no-match message and a library switch. Podcast libraries never appear. The login and chosen library survive relaunch with one `/login` request (`audiobookshelf.e2e.ts`) All Books and series rows show progress, downloads are badged, sort persists, search matches narrators and series names, and the detail names the series. Opening that series, and View in Library, are asserted. | AudiobookshelfClientTests retains token refresh/refresh races, pagination and expanded payload decoding. AudiobookshelfLibraryTests retains duplicate insertion and multi-track progress mapping. Native E2E covers ordinary sign-in and browsing. |
 | Audiobookshelf playback | A server book is added and streams with the session token on every audio request. Pausing sends a progress PATCH with the 60 s duration. The detail then offers Resume. "Remove from Library" removes it from Unpaged and sends no DELETE to the server (`audiobookshelf.e2e.ts`) | AudiobookshelfClientTests retains origin checks, token stripping and connection changes during refresh/playback. AudiobookshelfLibraryTests rejects credential-bearing stored URLs and checks multi-track progress and cloud/orphan classification. A real server and Tailscale need a configured account. |
 | Audiobookshelf bookmark sync | Off by default and silent. On: pull, server rename, POST, PATCH, DELETE, server-side delete keeping renamed moments, Remove from Library and re-add without DELETE, one bookmark per second, and no token in the response cache (`audiobookshelf.e2e.ts`) | `ABSBookmarkPlannerTests` and `ABSBookmarkSyncTests` retain the planning rules and service behavior. A real server, offline retry and server error replies are not driven natively. |
 | Audiobookshelf errors and settings | An API key connects and Settings shows the server. Disconnect forgets it after relaunch. A wrong password errors on the password field. Plain http to a public host warns before sending credentials. An unreachable server shows Retry, which recovers. A malformed address fails locally (`audiobookshelf.e2e.ts`, `extended-flows.e2e.ts`) | AudiobookshelfClientTests retains malformed responses, missing login routes, inactive API keys, address/private-host classification and warnings. HostileMetadataFormattingTests covers huge/nonfinite remote values. Native E2E covers ordinary error presentation and disconnect persistence. |
@@ -238,7 +62,10 @@ The second column lists what the native suite asserts. The third lists the isola
 - Real speech transcription for smart save and recaps (the transcript hooks stand in for it), CloudKit carrying records between devices, the iCloud Drive daemon moving real audio, and the restore match. Retained isolated tests cover AI fallback/cancellation, recap invalidation, CloudKit schema constraints, restoration confirmation and file/model rollback; they do not qualify these complete native journeys.
 - CarPlay, Control Center, lock screen metadata and background audio. These need a physical device.
 - The system Files picker, for files and for folders. The import hooks replace only the picker, and `-e2e-open-in` replaces the system's hand-off of a file to the app.
-- Real App Store and Audiobookshelf accounts.
+- Real App Store and Audiobookshelf accounts, two devices or two accounts syncing bookmarks, and the bookmark outbox's retries and error replies.
+- What the audio sounds like. Unit tests cover the equalizer's processing on synthetic buffers.
+- The quote card's pixels and the exported Markdown. The share sheet's file isn't readable from the host, so `MomentQuoteCardRenderTests` and `MomentMarkdownExporterTests` cover them.
+- Downloads by the real background `URLSession`, relaunch included. The card and storage tests use scripted downloads.
 
 ## Isolation and safety
 

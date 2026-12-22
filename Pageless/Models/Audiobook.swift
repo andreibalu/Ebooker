@@ -136,7 +136,7 @@ final class Audiobook: Identifiable {
         set { _isFavorite = newValue }
     }
 
-    // Series and user lists (slice 07). Nullable backing fields for lightweight migration and CloudKit,
+    // Series and user lists. Nullable backing fields for lightweight migration and CloudKit,
     // like `Moment._categoriesRaw`. The setters below normalize, so every writer stores the same shape.
     private var _seriesName: String?
     private var _seriesSequence: String?
