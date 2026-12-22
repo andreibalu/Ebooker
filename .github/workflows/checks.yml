@@ -1,7 +1,8 @@
 name: Checks
 
-# Every pull request gets these checks. "PR gate" is the one result to require: it passes when every
-# check that applies to the changed files passed. Docs-only changes skip the iOS and Android builds.
+# Every pull request gets these checks. "PR gate" passes when every check that applies to the changed
+# files passed. The iOS build and Swift tests are not here: they need Xcode 27, and GitHub's free
+# Xcode 27 machines were not available (actions/runner-images#15291).
 on:
   pull_request:
   push:
@@ -22,7 +23,6 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     outputs:
-      ios: ${{ steps.areas.outputs.ios }}
       android: ${{ steps.areas.outputs.android }}
     steps:
       - uses: actions/checkout@v7
@@ -35,16 +35,13 @@ jobs:
           # A PR checkout is a merge commit whose first parent is the base branch.
           # Anything else (main, manual) checks every area.
           if [ "$EVENT" != pull_request ]; then
-            printf 'ios=true\nandroid=true\n' | tee -a "$GITHUB_OUTPUT"
+            echo android=true | tee -a "$GITHUB_OUTPUT"
             exit 0
           fi
           files=$(git diff --name-only --no-renames HEAD^1 HEAD)
           echo "$files"
           touched() { if grep -qE "$1" <<<"$files"; then echo true; else echo false; fi; }
-          {
-            echo "ios=$(touched '^(Pageless|Info\.plist|\.github/workflows/checks\.yml)')"
-            echo "android=$(touched '^(android/|\.github/workflows/checks\.yml)')"
-          } | tee -a "$GITHUB_OUTPUT"
+          echo "android=$(touched '^(android/|\.github/workflows/checks\.yml)')" | tee -a "$GITHUB_OUTPUT"
 
   repo:
     name: Repo rules, lint, E2E types, site
@@ -70,41 +67,6 @@ jobs:
       - name: Site build
         if: ${{ !cancelled() }}
         run: node site/build.mjs
-
-  ios:
-    name: iOS build and Swift tests
-    needs: changes
-    if: needs.changes.outputs.ios == 'true'
-    runs-on: xcode-27
-    timeout-minutes: 90
-    env:
-      DEVELOPER_DIR: /Applications/Xcode_27.3.app/Contents/Developer
-      DESTINATION: platform=iOS Simulator,name=iPhone 18 Pro,OS=27.2
-    steps:
-      - uses: actions/checkout@v7
-      - name: Build
-        run: >-
-          xcodebuild build-for-testing -quiet -project Pageless.xcodeproj -scheme Pageless
-          -configuration Debug -destination "$DESTINATION" -derivedDataPath "$RUNNER_TEMP/dd"
-      - name: Swift tests
-        run: >-
-          xcodebuild test-without-building -project Pageless.xcodeproj -scheme Pageless
-          -configuration Debug -destination "$DESTINATION" -derivedDataPath "$RUNNER_TEMP/dd"
-          -resultBundlePath "$RUNNER_TEMP/tests.xcresult" -parallel-testing-enabled NO
-      - name: Test summary
-        if: ${{ !cancelled() }}
-        run: |
-          [ -d "$RUNNER_TEMP/tests.xcresult" ] || exit 0
-          xcrun xcresulttool get test-results summary --path "$RUNNER_TEMP/tests.xcresult" | tee summary.json
-          jq -r '"**\(.result)**: \(.passedTests) passed, \(.failedTests) failed, \(.skippedTests) skipped",
-            (.testFailures[]? | "- `\(.testIdentifierString)`: \(.failureText)")' summary.json >> "$GITHUB_STEP_SUMMARY"
-      - uses: actions/upload-artifact@v7
-        if: failure()
-        with:
-          name: ios-test-results
-          path: ${{ runner.temp }}/tests.xcresult
-          if-no-files-found: ignore
-          retention-days: 7
 
   android:
     name: Android build, lint and unit tests
@@ -141,7 +103,7 @@ jobs:
 
   gate:
     name: PR gate
-    needs: [changes, repo, ios, android]
+    needs: [changes, repo, android]
     if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 5
