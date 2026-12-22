@@ -75,7 +75,7 @@ Standing request (owner, 2026-11-29): every feature merged to `main` goes to int
 
 ## Xcode Cloud
 
-Xcode Cloud builds start only when the owner asks for a TestFlight or App Store build; pushes start nothing. `scripts/xcode-cloud-build.sh` with no argument lists each workflow, whether it starts on push, and the branch it builds. With a workflow name it starts that workflow on its branch: `External` tests and archives for the App Store, `Internal` archives for internal TestFlight. `Internal` builds the `dev` branch, so point `dev` at the commit to ship first (`git push origin <sha>:refs/heads/dev`, adding `--force` when `dev` holds older commits).
+TestFlight and App Store builds start only when the owner asks; pushes start none. The `PR` workflow is the exception: it runs the Swift tests on pull requests that change iOS files and uploads nothing (`AGENTS.md` → Pull request checks), so leave it out of releases. `scripts/xcode-cloud-build.sh` with no argument lists each workflow, whether it starts on push, and the branch it builds. With a workflow name it starts that workflow on its branch: `External` tests and archives for the App Store, `Internal` archives for internal TestFlight. `Internal` builds the `dev` branch, so point `dev` at the commit to ship first (`git push origin <sha>:refs/heads/dev`, adding `--force` when `dev` holds older commits).
 
 The `External` workflow builds `main`, so merge the version bump before starting it. An External run has three actions, and only the archive decides a release:
 
