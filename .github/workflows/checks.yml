@@ -25,7 +25,7 @@ jobs:
       ios: ${{ steps.areas.outputs.ios }}
       android: ${{ steps.areas.outputs.android }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           fetch-depth: 2
       - id: areas
@@ -51,8 +51,8 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
         with:
           node-version: 24
           cache: npm
@@ -81,7 +81,7 @@ jobs:
       DEVELOPER_DIR: /Applications/Xcode_27.3.app/Contents/Developer
       DESTINATION: platform=iOS Simulator,name=iPhone 18 Pro,OS=27.2
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Build
         run: >-
           xcodebuild build-for-testing -quiet -project Pageless.xcodeproj -scheme Pageless
@@ -98,7 +98,7 @@ jobs:
           xcrun xcresulttool get test-results summary --path "$RUNNER_TEMP/tests.xcresult" | tee summary.json
           jq -r '"**\(.result)**: \(.passedTests) passed, \(.failedTests) failed, \(.skippedTests) skipped",
             (.testFailures[]? | "- `\(.testIdentifierString)`: \(.failureText)")' summary.json >> "$GITHUB_STEP_SUMMARY"
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: failure()
         with:
           name: ios-test-results
@@ -116,14 +116,22 @@ jobs:
       run:
         working-directory: android
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-java@v4
+      - uses: actions/checkout@v7
+      - uses: actions/setup-java@v6
         with:
           distribution: temurin
           java-version: 21
           cache: gradle
+      # Lint's OldTargetApi compares targetSdk with the newest installed platform, and GitHub's image
+      # installs newer ones. Keep only the platform the app compiles against.
+      - name: Keep only the pinned SDK platform
+        run: |
+          sdk=$(sed -nE 's/^ *compileSdk = ([0-9]+)$/\1/p' app/build.gradle.kts)
+          [ -d "$ANDROID_HOME/platforms/android-$sdk" ]
+          find "$ANDROID_HOME/platforms" -mindepth 1 -maxdepth 1 ! -name "android-$sdk" -exec rm -rf {} +
+          ls "$ANDROID_HOME/platforms"
       - run: ./gradlew --no-daemon :app:assembleDebug :app:lintDebug :app:testDebugUnitTest
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: failure()
         with:
           name: android-reports
