@@ -88,6 +88,11 @@ export async function expandEqualizerSheet(options: { allowVisibleControls?: boo
   }
 }
 
+/** A rising keyboard can push a row out of its list, and out of the tree, for a moment. */
+function isMissing(error: unknown): boolean {
+  return (error as { code?: string }).code === 'LOCATOR_NOT_FOUND';
+}
+
 /**
  * Waits until `target`'s box reads the same three times running, and `ready` (if given) holds. A node
  * is visible as soon as its sheet, cover or kinetic scroll starts moving, and a tap or drag sent then
@@ -100,7 +105,10 @@ export async function waitUntilStill(target: Locator, ready?: () => Promise<bool
   let previous = '';
   let still = 0;
   while (still < 2 && Date.now() < deadline) {
-    const box = await target.boundingBox();
+    const box = await target.boundingBox().catch((error: unknown) => {
+      if (isMissing(error)) return null;
+      throw error;
+    });
     const current = box ? `${box.x},${box.y},${box.width},${box.height}` : '';
     still = current && current === previous ? still + 1 : 0;
     previous = current;
@@ -113,13 +121,21 @@ export async function waitUntilStill(target: Locator, ready?: () => Promise<bool
  * The simulator AX ref hit test falsely reports uncovered Settings controls as
  * covered; direct XCTest presses at their current bounds were verified. Use the
  * documented locator position action, deriving the point from a fresh box.
+ * A target that goes missing before the tap was never tapped, so it waits for it again.
  */
 export async function tapVisibleCenter(target: Locator): Promise<void> {
-  await expect(target).toBeVisible();
-  await waitUntilStill(target);
-  const box = await target.boundingBox();
-  if (!box || box.width <= 0 || box.height <= 0) throw new Error('Visible native control has no actionable bounds');
-  await target.tap({ position: { x: box.width / 2, y: box.height / 2 } });
+  for (let attempt = 1; ; attempt += 1) {
+    await expect(target).toBeVisible();
+    await waitUntilStill(target);
+    try {
+      const box = await target.boundingBox();
+      if (!box || box.width <= 0 || box.height <= 0) throw new Error('Visible native control has no actionable bounds');
+      await target.tap({ position: { x: box.width / 2, y: box.height / 2 } });
+      return;
+    } catch (error) {
+      if (attempt >= 3 || !isMissing(error)) throw error;
+    }
+  }
 }
 
 /**
