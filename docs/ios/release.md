@@ -48,6 +48,7 @@ Screenshot display types in the API lag device names: the 6.9" set (1320×2868) 
 - The IAP review screenshot and review notes match the shipping UI. A screenshot that still shows removed copy is a review risk.
 - The public docs (`support.md`, `privacy-policy.md`, `EULA.md`) and their Gists reflect the release (see `AGENTS.md` → Hard rules).
 - Release notes are saved on the version.
+- The support, marketing and privacy policy URLs of every locale point at `https://getunpaged.app/…`. A new version copies the previous one's, and those up to 1.8.0 use the old `github.io` address, which only redirects. They can be edited only before the version is submitted.
 - `store-listing/` holds the drafted listing text for the next version.
 
 ## Internal build after a feature
