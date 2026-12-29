@@ -2,8 +2,8 @@
 
 **App:** Unpaged
 **Developer:** Andrei Baluta
-**Contact:** andrei.baluta@yahoo.com
-**Last updated:** October 18, 2026
+**Contact:** support@getunpaged.app
+**Last updated:** December 29, 2026
 
 This End User License Agreement ("Agreement") is a legal agreement between you
 ("you") and Andrei Baluta ("Developer," "we," "us") for the use of the Unpaged
@@ -84,7 +84,7 @@ The Developer is solely responsible for providing any maintenance and support
 services for the Application, as specified in this Agreement or as required by
 applicable law. Apple has no obligation whatsoever to furnish any maintenance and
 support services with respect to the Application. For support, contact
-andrei.baluta@yahoo.com.
+support@getunpaged.app.
 
 ## 5. Warranty
 
@@ -153,7 +153,7 @@ directed to:
 
 Andrei Baluta
 Surorile Martir Caceu 7, Timisoara, Timis, Romania
-Email: andrei.baluta@yahoo.com
+Email: support@getunpaged.app
 
 ## 12. Third Party Terms of Agreement
 

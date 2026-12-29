@@ -42,7 +42,7 @@ listing() {
     '{language:"en-US", title:$t, shortDescription:$s, fullDescription:$f}' \
     | call PUT "$API/edits/$EDIT/listings/$LANG_CODE" -H 'Content-Type: application/json' --data-binary @- >/dev/null
   echo "Listing text updated"
-  jq -n '{defaultLanguage:"en-US", contactEmail:"andrei.baluta@yahoo.com", contactWebsite:"https://unpaged.app/support/"}' \
+  jq -n '{defaultLanguage:"en-US", contactEmail:"support@getunpaged.app", contactWebsite:"https://getunpaged.app/support/"}' \
     | call PATCH "$API/edits/$EDIT/details" -H 'Content-Type: application/json' --data-binary @- >/dev/null
   echo "Contact details updated"
 

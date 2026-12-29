@@ -1,10 +1,10 @@
 # Unpaged — Support
 
-_Last updated: December 3, 2026_
+_Last updated: December 29, 2026_
 
 Unpaged is a free, private audiobook player for iPhone and CarPlay, built for iOS 18 and later, and for Android 8.0 and later. Android users: see [Unpaged for Android](#unpaged-for-android) first. This page is the support hub — start here if something isn't working or if you have a question.
 
-**Contact:** [andrei.baluta@yahoo.com](mailto:andrei.baluta@yahoo.com)
+**Contact:** [support@getunpaged.app](mailto:support@getunpaged.app)
 
 I read every message. Please include your iOS version and iPhone model so I can reproduce the issue faster.
 
@@ -322,7 +322,7 @@ Unpaged does not collect, sell, or share your personal data with the developer. 
 
 ## Reporting a bug or requesting a feature
 
-Email [andrei.baluta@yahoo.com](mailto:andrei.baluta@yahoo.com) with:
+Email [support@getunpaged.app](mailto:support@getunpaged.app) with:
 
 - A short description of what happened (or what you'd like to see)
 - iOS version (Settings → General → About → Software Version, must be iOS 18 or later)
